@@ -1,0 +1,24 @@
+#!/bin/sh
+# git-leak-scan dispatcher. It holds no rules: it runs every .githooks/<event>.d/[0-9][0-9]-* in name order, with sh,
+# the event's arguments and (pre-push) one saved copy of its stdin, from the repository's top level, and stops at
+# the first check that refuses. The event is this file's own name; the contract is in .githooks/README.md.
+event=$(basename -- "$0")
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+if [ "${GITHOOKS_CANARY:-}" = 1 ]; then
+  echo "git-leak-scan: $event fired (canary: no check ran, so this refuses)" >&2
+  exit 1
+fi
+top=$(git rev-parse --show-toplevel) && cd "$top" || exit 1
+input=$(mktemp) || exit 1
+trap 'rm -f "$input"' EXIT
+[ "$event" = pre-push ] && cat > "$input"
+for check in "$dir/$event.d"/[0-9][0-9]-*; do
+  [ -f "$check" ] || continue
+  sh "$check" "$@" < "$input"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "git-leak-scan: refused by \`$event.d/$(basename -- "$check")\` (exit $rc): fix the cause, or stop and report; never bypass the hook" >&2
+    exit "$rc"
+  fi
+done
+exit 0
