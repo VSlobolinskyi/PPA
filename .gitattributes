@@ -1,0 +1,2 @@
+tools/git-leak-scan/** text eol=lf
+.githooks/** text eol=lf

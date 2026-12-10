@@ -1,0 +1,173 @@
+#!/bin/sh
+# git-leak-scan's hooks status: how git runs hooks in this clone, and a canary per event proving git reaches the
+# dispatcher. Usage: python tools/git-leak-scan/scan.py --hooks, or sh tools/git-leak-scan/status (from anywhere: it
+# reports on the checkout it sits in)
+# A project on husky keeps husky's key (.husky/_): its hook is bridged when the first command line of .husky/<event>
+# (blank lines and # comments skipped) is exactly `sh .githooks/<event> "$@"`; the canary then runs through husky.
+# Exit 1 when a canary is silent or not verified (the hook git runs is neither the dispatcher nor bridged to it),
+# when a dispatcher is not in HEAD as 100755 (a POSIX clone would skip it, or would not have it), or when the
+# relative key (.githooks, or husky's .husky/_) leaves another worktree of this repository without hooks (its branch
+# holds no .githooks/, or no install has made its .husky/_/); when the code root's package.json names husky (the
+# literal "husky", as scan.py --bridge reads it) and an event is not bridged: husky's install (npm ci, npm install)
+# repoints the key to .husky/_ and nothing scans from then on; when a .husky/<event> bridged here is not so in HEAD (a
+# fresh clone's install would leave it unscanned); everything else is reported, with exit 0.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+top=$(cd "$here" && git rev-parse --show-toplevel 2>/dev/null) || { echo "git-leak-scan: $here is not in a git repository"; exit 1; }
+cd "$top" || exit 1
+real() { (CDPATH= cd -- "$1" 2>/dev/null && pwd -P); }
+ours=$(real "$top/.githooks")
+husky=$(real "$top/.husky/_")
+# first: the first command line on stdin (blank lines and # comments skipped)
+first() { sed -n -e '/^[[:space:]]*$/d' -e '/^[[:space:]]*#/d' -e p -e q; }
+# bridged <event>: 0 when .husky/<event>'s first command line is exactly the bridge line; 2 when the file is missing
+bridged() {
+  [ -f "$top/.husky/$1" ] || return 2
+  [ "$(first < "$top/.husky/$1")" = "sh .githooks/$1 \"\$@\"" ]
+}
+# committed <event>: 0 when HEAD's .husky/<event> has the bridge line first
+committed() { [ "$(git show "HEAD:.husky/$1" 2>/dev/null | first)" = "sh .githooks/$1 \"\$@\"" ]; }
+# why_not <event>: why .husky/<event> is not bridged
+why_not() {
+  if [ -f "$top/.husky/$1" ]; then echo "the first command line of .husky/$1 is not exactly sh .githooks/$1 \"\$@\""
+  else echo ".husky/$1 is missing, so husky passes every $1 silently"; fi
+}
+uses_husky=0
+[ -f "$top/package.json" ] && grep -q '"husky"' "$top/package.json" && uses_husky=1
+husky_key=0
+common=$(git rev-parse --git-common-dir)
+hooks=$(git rev-parse --git-path hooks)
+hp=$(git config --get core.hooksPath)
+[ -n "$husky" ] && [ "$(real "$hooks")" = "$husky" ] && husky_key=1
+unbridged=0
+echo "git-leak-scan hooks status: $top"
+if [ -z "$hp" ]; then
+  echo "hooks path: unset, so git runs $common/hooks: not armed (git config core.hooksPath .githooks)"
+elif [ -z "$ours" ]; then
+  echo "hooks path: $hp: this checkout holds no .githooks/"
+elif [ "$(real "$hooks")" = "$ours" ]; then
+  if [ "$uses_husky" = 1 ] && ! { bridged pre-commit && bridged pre-push; }; then
+    echo "hooks path: $hp: armed, but not bridged: package.json names husky, whose install (npm ci, npm install) repoints core.hooksPath to .husky/_, and from then on nothing scans"
+    for e in pre-commit pre-push; do bridged "$e" || echo "  $(why_not "$e")"; done
+    echo "  fix: python tools/git-leak-scan/scan.py --bridge, then commit .husky/pre-commit and .husky/pre-push"
+    unbridged=1
+  else
+    echo "hooks path: $hp: armed"
+  fi
+elif [ "$husky_key" = 1 ]; then
+  if bridged pre-commit && bridged pre-push; then echo "hooks path: $hp: bridged through husky"
+  else echo "hooks path: $hp: husky's, not bridged for every event (the canaries below say which)"; fi
+else
+  echo "hooks path: $hp: not this checkout's .githooks (another manager, or another checkout's hooks)"
+fi
+# A relative key resolves in each worktree: one that lacks the folder it names runs no hook, silently (.githooks/ on
+# a branch that holds none; husky's .husky/_/, git-ignored and made per checkout by the project's install).
+lost=0
+holes() {
+  wts=$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  while IFS= read -r wt; do
+    [ -n "$wt" ] && [ -e "$wt/.git" ] || continue          # a bare entry, or a worktree whose folder is gone
+    [ "$(real "$wt")" = "$(real "$top")" ] && continue     # this checkout: reported above
+    [ -d "$wt/$1" ] && continue
+    echo "worktree $wt: holds no $1/, and the relative hooks path resolves there: git runs no hook in it"; lost=1
+  done <<EOF
+$wts
+EOF
+}
+case "$hp" in
+  .githooks|./.githooks|.githooks/)
+     holes .githooks
+     [ "$lost" = 1 ] && echo '  fix: an absolute key into the checkout that holds it; from that checkout: git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"' ;;
+  .husky/_|./.husky/_|.husky/_/)
+     holes .husky/_
+     [ "$lost" = 1 ] && echo "  fix: run the project's install there (it makes .husky/_/); until then that worktree commits and pushes unscanned" ;;
+esac
+for f in "$common/hooks"/*; do
+  [ -f "$f" ] || continue
+  case "$f" in *.sample) continue ;; esac
+  if [ -n "$hp" ]; then echo "shadowed: $f does not run while core.hooksPath is set: keep its job as a .d/ check, or drop it with the operator"
+  else echo "shadowed once armed: $f stops running when core.hooksPath is set: keep its job as a .d/ check, or drop it with the operator"; fi
+done
+modes=0; bit=0
+for e in pre-commit pre-push; do
+  found=""
+  for f in "$top/.githooks/$e.d"/[0-9][0-9]-*; do [ -f "$f" ] && found="$found $(basename -- "$f")"; done
+  echo "checks $e.d:${found:- none}"
+  [ -f "$top/.githooks/$e" ] || continue   # no dispatcher in this checkout (a hooks path into another one)
+  m=$(git ls-tree HEAD -- ".githooks/$e" 2>/dev/null); m=${m%% *}
+  if [ -n "$m" ]; then
+    [ "$m" = 100755 ] || { echo "exec bit: .githooks/$e is $m in HEAD, so a POSIX clone skips it"; modes=1; bit=1; }
+  else
+    m=$(git ls-files -s -- ".githooks/$e"); m=${m%% *}
+    case "$m" in
+      100755) echo "not committed yet: .githooks/$e is staged 100755, not in HEAD: a fresh clone has no hook" ;;
+      '') echo "not committed yet: .githooks/$e is untracked: a fresh clone has no hook"; bit=1 ;;
+      *) echo "exec bit: .githooks/$e is $m in the index, so a POSIX clone would skip it"; bit=1 ;;
+    esac
+    modes=1
+  fi
+done
+if [ "$modes" = 1 ]; then
+  d=".githooks/pre-commit .githooks/pre-push"
+  [ "$bit" = 1 ] && echo "  fix: git add --chmod=+x -- $d"
+  if git diff --cached --quiet -- ':!.githooks/pre-commit' ':!.githooks/pre-push'; then
+    echo "  then: git commit -i -F <msg> -- $d   (-i keeps the staged bit; a plain pathspec commit drops it where core.filemode is false)"
+  else
+    echo "  then: other changes are staged, and git commit -i would take them too: commit them first, or ask the operator, then git commit -i -F <msg> -- $d"
+  fi
+fi
+
+# A bridge only in this checkout reaches no fresh clone: its install leaves that event unscanned there.
+pending=0
+if [ "$uses_husky" = 1 ] || [ "$husky_key" = 1 ]; then
+  for e in pre-commit pre-push; do
+    if bridged "$e" && ! committed "$e"; then
+      echo "not committed yet: .husky/$e is bridged here, not in HEAD: a fresh clone's install leaves $e unscanned"
+      pending=1
+    fi
+  done
+  [ "$pending" = 1 ] && echo "  fix: git commit -F <msg> -- .husky/pre-commit .husky/pre-push"
+fi
+
+# The canary runs only our own dispatcher, or husky's hook when its first command line is the bridge line (the
+# dispatcher refuses there before the project's own lines run). Any other hook git runs here (a .git/hooks script,
+# another manager's, husky's in any other form) is reported, never run: it could be a foreign tool that changes the
+# index (a formatter on staged files).
+route() {
+  f="$hooks/$1"
+  case "$f" in /*|[A-Za-z]:*) ;; *) f="$top/$f" ;; esac
+  [ -f "$f" ] || return 2
+  case "$(cat "$f")" in *"git-leak-scan dispatcher"*) return 0 ;; esac
+  if [ -n "$husky" ] && [ "$(real "$hooks")" = "$husky" ]; then
+    bridged "$1"
+    case $? in
+      0) return 3 ;;
+      2) why="$(why_not "$1"): python tools/git-leak-scan/scan.py --bridge lays it" ;;
+      *) why="$(why_not "$1")" ;;
+    esac
+  else
+    why="the $1 hook git runs here is not .githooks/$1"
+  fi
+  return 1
+}
+silent=0
+for e in pre-commit pre-push; do
+  route "$e"
+  r=$?
+  case $r in
+    1) echo "canary $e: hand-wired: not verified ($why)"; silent=1; continue ;;
+    2) echo "canary $e: silent: git finds no $e hook here"; silent=1; continue ;;
+  esac
+  out=$(GITHOOKS_CANARY=1 git hook run "$e" < /dev/null 2>&1); rc=$?
+  ok="fired"; [ "$r" = 3 ] && ok="bridged"
+  case "$out" in
+    *"$e fired"*) if [ "$rc" -ne 0 ]; then echo "canary $e: $ok"
+                  else echo "canary $e: fired, but its refusal does not reach git (the route swallows the exit)"; silent=1; fi ;;
+    *) if [ "$r" = 3 ] && [ "${HUSKY:-}" = 0 ]; then echo "canary $e: silent: HUSKY=0 is set, so husky runs no hook"
+       else echo "canary $e: silent: git does not reach .githooks/$e here"; fi; silent=1 ;;
+  esac
+done
+[ "$modes" = 1 ] && exit 1
+[ "$unbridged" = 1 ] && exit 1
+[ "$pending" = 1 ] && exit 1
+[ "$lost" = 1 ] && exit 1
+exit "$silent"
