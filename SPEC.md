@@ -12,7 +12,8 @@ then:
 - **Invariant:** what is always true because of it.
 - **Prevents:** the bug the invariant rules out.
 - **Test:** the test that proves it, by kind (section 10) and name.
-- **Source:** a primary source by its label in section 12, or "design choice" with the analogue it follows.
+- **Source:** a primary source by its label in section 12, or "design choice" with the analogue it follows or its
+  reason.
 
 Japanese, French and Spanish quotes are in section 12, verbatim from the documents. Every English line beside them is
 the agents' reading, checked against the source, not a translation of record. "Design choice" always names its
@@ -74,7 +75,8 @@ Writer: the seed job. Unique: (`TenantId`, `Code`). The generating plant whose o
 | `Code` | `string` | Stable code |
 
 ### Contract
-Writer: the seed job. Unique: `CustomerId`. One per customer: one plant, the customer's sites, the prices and the allocation configuration.
+Writer: the seed job. Unique: `CustomerId`. One per customer: one plant, the customer's sites, the prices and the
+allocation configuration.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -96,7 +98,8 @@ Writer: the seed job. Unique: (`ContractId`, `Code`). A supply point of the cust
 | `Name` | `string` | |
 
 ### FixedRatio
-Writer: the seed job. Unique: (`SiteId`, `BillingMonth`). A site's fixed share of the plant's output for one billing month (rule E3).
+Writer: the seed job. Unique: (`SiteId`, `BillingMonth`). A site's fixed share of the plant's output for one billing
+month (rule E3).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -127,8 +130,8 @@ half-hour; versions as for `GenerationReading`.
 | `EnergyWh` | `long` | Whole Wh, 0 or more |
 
 ### SettlementRun
-Writer: the settlement command. One computation of one customer's month, from the readings in force when it ran.
-Never updated; a new run is a new row.
+Writer: the settlement command. Unique: none beyond `Id` (several runs per month by design). One computation of one
+customer's month, from the readings in force when it ran. Never updated; a new run is a new row.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -163,9 +166,9 @@ half-hour.
 | `TopUpWh` | `long` | `ConsumptionWh - PpaWh` |
 
 ### Invoice
-Writer: the invoicing command. Unique: (`TenantId`, `Number`). Written once; while it has no approval, the same command may delete it to rebuild it
-(rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued** with one, **superseded**
-when another issued invoice corrects it.
+Writer: the invoicing command. Unique: (`TenantId`, `Number`). Written once; while it has no approval, the same command
+may delete it to rebuild it (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued**
+with one, **superseded** when another issued invoice corrects it.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -212,15 +215,17 @@ Writer: the approval command. Unique: `InvoiceId`. Never updated or deleted.
 
 ### Commands, the seed job and the routes
 
-Every write goes through one of four commands. Each takes the tenant first, runs in one database transaction, and
-either succeeds with the result named below or fails with a typed error (a code such as `NotFound`,
-`MissingReadings`, `InvalidRatios` or `AlreadyApproved`, and a message naming the cause) and writes nothing.
+The reference data (tenants, customers, plants, contracts, sites, fixed ratios) is written only by the seed job or a
+scenario. Every other record is written through one of four commands. Each takes the tenant first, runs in one
+database transaction, and either succeeds with the result named below or fails with a typed error (a code such as
+`NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun` or `AlreadyApproved`, and a message naming the cause) and
+writes nothing.
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
 | Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version` | the count written |
 | Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations | the run's id |
-| Invoicing | a settlement run | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
+| Invoicing | a settlement run, which must be the customer's latest for the month (else `StaleRun`) | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
 | Approval | an invoice, the approver's name | one `Approval` | the approval's id |
 
 - **The seed job** is a console entry point. It runs once against an empty database, at deployment and at the start
@@ -229,10 +234,13 @@ either succeeds with the result named below or fails with a typed error (a code 
   approval, then one corrected reading and the correction's run, invoice and approval (rule I5). On a database that
   already holds a tenant it stops without writing.
 - **The public deployment** is the service running on its public URL. It exposes these read routes only, all `GET`:
-  `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}` (lines, tax lines,
-  approval, and the correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus); `/health`. A
+  `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}` (the items of rule
+  I2: seller name and registration number, period, buyer name, and the issue date once issued; with the lines, tax
+  lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus); `/health`. A
   missing record is 404 with a problem-details body.
-- **A scenario** is a set of reference data and readings that a test seeds through the same path as the seed job.
+- **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
+  same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
+  a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
 
 **R1. Commands, not public writes.**
 - Rule: the public deployment exposes the read routes above only. The commands are run by the seed job and the tests.
@@ -252,7 +260,8 @@ either succeeds with the result named below or fails with a typed error (a code 
 
 **R3. This section is the model.**
 - Rule: the EF Core model has exactly the records of this section, with these property names and types, and the
-  precision and unique keys stated.
+  precision and unique keys stated. Only scalar properties are compared; navigation properties are allowed and not
+  compared.
 - Invariant: as stated.
 - Prevents: a field that the code has and the rules never mention, or the reverse.
 - Test: model conformance `SpecRecordsMatchModel` (parses this section's tables and compares them with the model).
@@ -436,7 +445,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   6. the buyer's name: `Customer.Name`.
 - Invariant: an invoice cannot be issued with any of these empty.
 - Prevents: an invoice the buyer cannot use for its input-tax credit.
-- Test: integration `IssuedInvoiceHasQualifiedItems`.
+- Test: integration `IssuedInvoiceHasQualifiedItems` (checks the body of `GET /t/{key}/invoices/{id}`).
 - Source: [NTA-1].
 
 **I3. Approval issues the invoice.**
@@ -465,10 +474,12 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   a new invoice from that run with `CorrectsInvoiceId` set to the current invoice; in this model the seed job and the
   tests run these commands. It restates every item in full, with the next number in the month.
   Once approved it becomes the current invoice, and the one it corrects reads as superseded. Only the current invoice
-  can be corrected.
+  can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
-- Test: integration `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`.
+- Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
+  each new invoice's `CorrectsInvoiceId` names the invoice current at that moment, never a superseded one);
+  `StaleRunRefused`.
 - Source: a seller who finds an error must issue a corrected qualified invoice [NTA-32], for example a document that
   restates all items with the error corrected [NTA-33]. The other accepted forms are not modelled (section 11).
 
@@ -542,7 +553,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
 | One approval, who and when | I3 | integration | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
-| Correction is a new issue; one chain | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected` |
+| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
 | Synthetic registration numbers | I7 | unit | `SeedRegistrationNumbersAreSynthetic` |
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
@@ -621,8 +632,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 - **Tests are sorted into named kinds:** unit; property (FsCheck, generated inputs against an invariant); anchor (a
   worked example computed by hand); pinned run; integration (SQL Server in a container through Testcontainers);
-  isolation (the cross-tenant test); model conformance. Each test carries its kind as an xUnit trait, and the test
-  report (the summary the CI run writes for each test job) counts passes per kind.
+  isolation (the cross-tenant test); model conformance. Each test carries its kind as an xUnit trait with key
+  `Kind`, and the test report, the summary of the repository's GitHub Actions test job, counts passes per kind.
 - **Anchors are computed by hand from the cited source, or from this document's rules where the rule is a design
   choice,** never with the code's own formula, and their arithmetic is shown (section 9). The anchors are scored
   beside the property tests, and the pass count of each is quoted in the test report.
@@ -662,8 +673,9 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 ## 12. Sources
 
 Each was opened and read on 2026-12-10. Labels are cited in the rules above. English lines are the agents'
-readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that PDF text extraction inserts
-between Japanese characters and digits; the items of [NTA-1] are separated by a space where the source breaks lines.
+readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
+PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
+where the source breaks lines.
 
 **National Tax Agency, 消費税の仕入税額控除制度における適格請求書等保存方式に関するＱ＆Ａ** (revised 令和８年５月),
 https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf. On 2026-12-10 the
