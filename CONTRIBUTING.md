@@ -48,9 +48,9 @@ as a merge commit, like any back-merge, never squashed.
 ### What a merge needs
 
 1. The checks pass: build, format, tests (unit, property, integration) and the leak scan.
-2. On work and hotfix pull requests: the CI review job passes. An AI review that did not write the change judges it
-   against its request and the `SPEC.md` rules it cites, and posts its findings on the pull request. A failing review
-   is fixed on the same branch, and the review runs again on the new commits.
+2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
+   judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
+   reviewed again on the new commits.
 3. On promotions to `integration` and `main`: no commit of `main` other than a merge commit is missing from the head
    (a CI check: `git rev-list --no-merges origin/main ^HEAD` is empty). A hotfix is a squashed commit, so a missed
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
