@@ -1,8 +1,9 @@
 # SPEC: PPA settlement
 
-The domain rules of this service, the invariants they imply, and the tests that prove them. The code implements this
-document. Where the code and this document disagree, the code is wrong, or this document is changed first in its own
-pull request.
+The domain rules of this service, the invariants they imply, and the tests that prove them. AI agents wrote this
+document and the code from the owner's decisions; the owner approves this document before any code exists. The code
+implements this document. Where the two disagree, the code is wrong, or this document is changed first in its own pull
+request. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL Server, xUnit with FsCheck, and Testcontainers.
 
 How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records), and
 then:
@@ -14,7 +15,8 @@ then:
 - **Source:** a primary source by its label in section 12, or "design choice" with the analogue it follows.
 
 Japanese, French and Spanish quotes are in section 12, verbatim from the documents. Every English line beside them is
-a reading by the author, not a translation of record.
+the agents' reading, checked against the source, not a translation of record. "Design choice" always names its
+analogue or its reason.
 
 ## 1. What this models, and what it does not
 
@@ -30,7 +32,7 @@ system.
 Out of scope, each because it is a dated rate table, a market feed or another party's settlement, which a real product
 adds as data rather than as new logic in this core:
 
-- the renewable energy levy (再エネ賦課金);
+- the renewable energy levy, 再生可能エネルギー発電促進賦課金 (再エネ賦課金);
 - wheeling and balancing charges (inside the retailer's price in this form of PPA);
 - FIT and FIP premiums (paid to the generator, not on the buyer's invoice);
 - prices linked to the wholesale market (JEPX), including virtual-PPA difference settlement;
@@ -43,12 +45,12 @@ adds as data rather than as new logic in this core:
 ## 2. The records
 
 Every record has `Id` (`Guid`), and every record but `Tenant` carries `TenantId` (`Guid`, rule T1); the tables list
-the other fields. Each record has exactly one writer, named under its heading; no other code path inserts, updates or
-deletes it. Property names are the C# names; the model-conformance test (section 10) checks this section, with `Id`
-and `TenantId`, against the EF Core model, record by record and field by field.
+the other fields, with the C# property names. Each record has one writer, named under its heading (rule R2), and its
+unique keys. Column precision: Wh as `bigint`; ratios `decimal(7,6)`; unit prices in yen per kWh `decimal(9,4)`;
+amounts in yen `decimal(18,0)`. Calculations in between use C# `decimal` and are not rounded until the rule says so.
 
 ### Tenant
-Writer: the seed job. A retailer using the service.
+Writer: the seed job. Unique: `Key`. A retailer using the service.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -57,22 +59,22 @@ Writer: the seed job. A retailer using the service.
 | `RegistrationNumber` | `string` | The seller's registration number, `T` and 13 digits (synthetic, rule I7) |
 
 ### Customer
-Writer: the seed job. The corporate buyer.
+Writer: the seed job. Unique: (`TenantId`, `Code`). The corporate buyer.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `Code` | `string` | Stable code, unique within the tenant |
+| `Code` | `string` | Stable code |
 | `Name` | `string` | The buyer's name on the invoice (synthetic) |
 
 ### Plant
-Writer: the seed job. The generating plant whose output the contract sells.
+Writer: the seed job. Unique: (`TenantId`, `Code`). The generating plant whose output the contract sells.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `Code` | `string` | Stable code, unique within the tenant |
+| `Code` | `string` | Stable code |
 
 ### Contract
-Writer: the seed job. One per customer: one plant, the customer's sites, the prices and the allocation configuration.
+Writer: the seed job. Unique: `CustomerId`. One per customer: one plant, the customer's sites, the prices and the allocation configuration.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -85,16 +87,16 @@ Writer: the seed job. One per customer: one plant, the customer's sites, the pri
 | `RemainderSiteId` | `Guid?` | The designated site; set exactly when the mode is `DesignatedSite` |
 
 ### Site
-Writer: the seed job. A supply point of the customer, covered by the contract.
+Writer: the seed job. Unique: (`ContractId`, `Code`). A supply point of the customer, covered by the contract.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `ContractId` | `Guid` | |
-| `Code` | `string` | Stable code, unique within the contract; orders ties (rule E4) |
+| `Code` | `string` | Stable code; orders ties (rule E4) |
 | `Name` | `string` | |
 
 ### FixedRatio
-Writer: the seed job. A site's fixed share of the plant's output for one billing month (rule E3).
+Writer: the seed job. Unique: (`SiteId`, `BillingMonth`). A site's fixed share of the plant's output for one billing month (rule E3).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -103,25 +105,30 @@ Writer: the seed job. A site's fixed share of the plant's output for one billing
 | `Ratio` | `decimal` | Between 0 and 1 inclusive |
 
 ### GenerationReading
-Writer: the seed job (standing in for meter-data ingestion). The plant's output in one half-hour.
+Writer: the reading command. Unique: (`PlantId`, `IntervalStartUtc`, `Version`). The plant's output in one half-hour.
+Never updated: a corrected value is a new row with the next `Version`, and the highest version is the one in force.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `PlantId` | `Guid` | |
 | `IntervalStartUtc` | `DateTime` | Start of the half-hour, UTC (rule H1) |
+| `Version` | `int` | 1 for the first value, one more per correction |
 | `EnergyWh` | `long` | Whole Wh, 0 or more |
 
 ### ConsumptionReading
-Writer: the seed job. A site's consumption in one half-hour.
+Writer: the reading command. Unique: (`SiteId`, `IntervalStartUtc`, `Version`). A site's consumption in one
+half-hour; versions as for `GenerationReading`.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `SiteId` | `Guid` | |
 | `IntervalStartUtc` | `DateTime` | Start of the half-hour, UTC |
+| `Version` | `int` | |
 | `EnergyWh` | `long` | Whole Wh, 0 or more |
 
 ### SettlementRun
-Writer: the settlement command. One computation of one customer's month. Never updated; a new run is a new row.
+Writer: the settlement command. One computation of one customer's month, from the readings in force when it ran.
+Never updated; a new run is a new row.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -132,8 +139,8 @@ Writer: the settlement command. One computation of one customer's month. Never u
 | `SurplusWh` | `long` | The month's surplus, the sum of its intervals (rule E6) |
 
 ### SettlementInterval
-Writer: the settlement command. The run's copy of one half-hour's generation and its surplus, so a run can be
-recomputed and checked after readings change.
+Writer: the settlement command. Unique: (`SettlementRunId`, `IntervalStartUtc`). The run's copy of one half-hour's
+generation and its surplus, so a run can be checked after readings change.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -143,7 +150,8 @@ recomputed and checked after readings change.
 | `SurplusWh` | `long` | Generation not allocated to any site |
 
 ### Allocation
-Writer: the settlement command. One site's share of one half-hour.
+Writer: the settlement command. Unique: (`SettlementRunId`, `SiteId`, `IntervalStartUtc`). One site's share of one
+half-hour.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -155,7 +163,7 @@ Writer: the settlement command. One site's share of one half-hour.
 | `TopUpWh` | `long` | `ConsumptionWh - PpaWh` |
 
 ### Invoice
-Writer: the invoicing command. Written once; while it has no approval, the same command may delete it to rebuild it
+Writer: the invoicing command. Unique: (`TenantId`, `Number`). Written once; while it has no approval, the same command may delete it to rebuild it
 (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued** with one, **superseded**
 when another issued invoice corrects it.
 
@@ -170,7 +178,7 @@ when another issued invoice corrects it.
 | `TotalYen` | `decimal` | Taxable amounts plus tax, over all rates (rule M3) |
 
 ### InvoiceLine
-Writer: the invoicing command, with its invoice.
+Writer: the invoicing command, with its invoice. Unique: (`InvoiceId`, `SiteId`, `Kind`).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -184,7 +192,7 @@ Writer: the invoicing command, with its invoice.
 | `AmountYen` | `decimal` | Whole yen, tax-exclusive (rule M1) |
 
 ### InvoiceTaxLine
-Writer: the invoicing command, with its invoice. One per tax rate on the invoice.
+Writer: the invoicing command, with its invoice. Unique: (`InvoiceId`, `TaxRatePercent`).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -194,21 +202,61 @@ Writer: the invoicing command, with its invoice. One per tax rate on the invoice
 | `TaxYen` | `decimal` | Rule M2 |
 
 ### Approval
-Writer: the approval command. At most one per invoice; never updated or deleted.
+Writer: the approval command. Unique: `InvoiceId`. Never updated or deleted.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `InvoiceId` | `Guid` | Unique |
+| `InvoiceId` | `Guid` | |
 | `ApprovedBy` | `string` | The approver's name, as given to the command (synthetic) |
 | `ApprovedAtUtc` | `DateTime` | The issue date on the invoice is this instant's JST date |
 
+### Commands, the seed job and the routes
+
+Every write goes through one of four commands. Each takes the tenant first, runs in one database transaction, and
+either succeeds with the result named below or fails with a typed error (a code such as `NotFound`,
+`MissingReadings`, `InvalidRatios` or `AlreadyApproved`, and a message naming the cause) and writes nothing.
+
+| Command | Input | Writes | Returns |
+|---|---|---|---|
+| Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version` | the count written |
+| Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations | the run's id |
+| Invoicing | a settlement run | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
+| Approval | an invoice, the approver's name | one `Approval` | the approval's id |
+
+- **The seed job** is a console entry point. It runs once against an empty database, at deployment and at the start
+  of each integration test fixture. It writes the reference data (tenants, customers, plants, contracts, sites, fixed
+  ratios) directly, then runs the four commands: a month of readings for each tenant, its settlement, invoice and
+  approval, then one corrected reading and the correction's run, invoice and approval (rule I5). On a database that
+  already holds a tenant it stops without writing.
+- **The public deployment** is the service running on its public URL. It exposes these read routes only, all `GET`:
+  `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}` (lines, tax lines,
+  approval, and the correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus); `/health`. A
+  missing record is 404 with a problem-details body.
+- **A scenario** is a set of reference data and readings that a test seeds through the same path as the seed job.
+
 **R1. Commands, not public writes.**
-- Rule: the public deployment exposes read endpoints only. The settlement, invoicing and approval commands are run by
-  the seed job and by the tests.
+- Rule: the public deployment exposes the read routes above only. The commands are run by the seed job and the tests.
 - Invariant: no HTTP route writes.
 - Prevents: an anonymous visitor approving or rewriting an invoice on the live URL.
 - Test: integration `PublicRoutesAreReadOnly`.
-- Source: design choice.
+- Source: design choice, because the live URL has no sign-in (section 11), so a write route would let anyone issue an
+  invoice.
+
+**R2. One writer per record.**
+- Rule: each record is inserted, updated or deleted only by the writer named under its heading in this section.
+- Invariant: running a command changes only the records it is the writer of.
+- Prevents: two code paths writing one record, so neither can be trusted to keep its rules.
+- Test: integration `CommandsWriteOnlyTheirRecords` (runs each command and compares every other table before and
+  after).
+- Source: design choice, because each rule above is enforced in one place only, the record's writer.
+
+**R3. This section is the model.**
+- Rule: the EF Core model has exactly the records of this section, with these property names and types, and the
+  precision and unique keys stated.
+- Invariant: as stated.
+- Prevents: a field that the code has and the rules never mention, or the reverse.
+- Test: model conformance `SpecRecordsMatchModel` (parses this section's tables and compares them with the model).
+- Source: design choice, because the rules refer to fields by name, so the names must exist.
 
 ## 3. Time
 
@@ -229,7 +277,8 @@ Writer: the approval command. At most one per invoice; never updated or deleted.
 - Invariant: a month's half-hours number 48 × its days, and every reading belongs to exactly one month.
 - Prevents: the first nine hours of a month billed in the previous month.
 - Test: unit `NovemberHas1440HalfHours`, `MonthBoundaryIsUtc15`; property `EachIntervalInOneMonth`.
-- Source: design choice; the retail terms sum the half-hourly values over the billing period [SB-20].
+- Source: design choice, following the retail terms, which sum the half-hourly values over the billing period
+  [SB-20].
 
 **H3. A run needs complete data.**
 - Rule: a run for a customer and month requires the plant's reading and every site's reading for every half-hour of
@@ -238,7 +287,8 @@ Writer: the approval command. At most one per invoice; never updated or deleted.
   half-hour.
 - Prevents: a month settled on partial data that looks complete.
 - Test: integration `RunWithMissingReadingWritesNothing`.
-- Source: design choice; real data carries estimated and missing values, which this model leaves out (section 11).
+- Source: design choice, because the model has no rule for estimating a missing value; real data carries estimates
+  and missing values (section 11).
 
 ## 4. Energy rules
 
@@ -260,8 +310,8 @@ down still gives at least C_i, and the cap gives each site exactly its consumpti
 - Invariant: for each half-hour, Σ a_i + S = G, with every a_i, t_i and S a whole number of Wh, 0 or more.
 - Prevents: allocation that loses or creates energy when it rounds each site's share separately.
 - Test: property `EnergyConservedPerHalfHour`; property `AllQuantitiesWholeAndNonNegative`.
-- Source: design choice. The grid settlement body treats energy "lost in the rounding" as a settlement error [ELX];
-  the model conserves at the finest unit it carries, whole Wh, finer than the whole kWh of high-voltage billing
+- Source: design choice, because the grid settlement body treats energy "lost in the rounding" as a settlement error
+  [ELX]; the model conserves at the finest unit it carries, whole Wh, finer than the whole kWh of high-voltage billing
   [SB-4.3].
 
 **E2. Proportional to consumption, per half-hour.**
@@ -277,8 +327,8 @@ down still gives at least C_i, and the cap gives each site exactly its consumpti
 - Rule: a contract may give its sites fixed ratios for a month. Then every site of the contract has one for that
   month, the ratios sum to exactly 1, and e_i = G × r_i, replacing the proportional share. A month either has fixed
   ratios for all sites or for none; the settlement command refuses anything else and writes nothing.
-- Invariant: in a fixed-ratio month, a'_i depends only on G, the ratios and the site codes, never on any site's
-  consumption.
+- Invariant: in a fixed-ratio month, a'_i depends only on G, the ratios, the remainder mode, the designated site and
+  the site codes, never on any site's consumption.
 - Prevents: a site's share moving with its neighbours' demand when the customer agreed a fixed split; ratios that
   silently give away or invent energy (a sum other than 1).
 - Test: property `FixedShareIgnoresOtherConsumption`; unit `RatiosNotSummingToOneRefused`,
@@ -297,8 +347,9 @@ down still gives at least C_i, and the cap gives each site exactly its consumpti
 - Prevents: a sum off by a few Wh from per-site rounding; results that change with the order sites are loaded in.
 - Test: property `IntegeriseSumsExactly`; property `LargestRemainderWithinOne`; property
   `DesignatedSiteTakesWholeRemainder`; property `ResultIndependentOfSiteOrder`.
-- Source: design choice. The designated site follows the grid operator's split of one supply point between two
-  suppliers, where one takes a stated quantity and the other the metered value minus it [KTD-31].
+- Source: design choice. Largest remainder is the standard apportionment method that keeps a total exact while
+  moving no share by a whole unit or more; the designated site follows the grid operator's split of one supply point
+  between two suppliers, where one takes a stated quantity and the other the metered value minus it [KTD-31].
 
 **E5. No site receives more than it consumed.**
 - Rule: the cap of step 3.
@@ -306,8 +357,8 @@ down still gives at least C_i, and the cap gives each site exactly its consumpti
   implies S = 0.
 - Prevents: a site invoiced for PPA energy it never used.
 - Test: property `ShareCappedAtConsumption`; property `NoSurplusWhileSitesShort`.
-- Source: the French rule: the production allocated to a consumer in each metering interval may not exceed what was
-  metered [EN-5.2.1].
+- Source: design choice, following the French rule: the production allocated to a consumer in each metering interval
+  may not exceed what was metered [EN-5.2.1].
 
 **E6. Surplus is recorded on the run, not invoiced.**
 - Rule: S is stored per half-hour on `SettlementInterval` and summed on `SettlementRun`. Under fixed ratios, what a
@@ -336,13 +387,14 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Rule: each site has two lines per invoice, `Ppa` and `TopUp`, emitted even when their energy is 0. A line's amount
   is floor(EnergyWh × UnitPriceYenPerKwh / 1000), where EnergyWh is the site's month total of that kind. Unit prices
   are tax-exclusive. Nothing is rounded before this step: no per-half-hour yen, no kWh rounding.
-- Invariant: `AmountYen` is a whole number and 0 ≤ exact − `AmountYen` < 1.
+- Invariant: `AmountYen` is a whole number and 0 ≤ exact − `AmountYen` < 1, exact being the unrounded value above.
 - Prevents: yen rounded at several points so totals drift; a price applied to rounded energy.
-- Test: property `LineAmountIsFloorOfExact`; anchor `InvoiceExample` (section 9.3).
-- Source: amounts in whole yen with the fraction truncated [SB-4.5]; where tax is added on top, the taxable amount
-  and the tax each truncated [LP-4.4]; the month's energy is the sum of its half-hourly values [SB-20].
-  Tax-exclusive prices are a design choice: retail terms use both conventions, and one supplier states its unit
-  prices include tax [SB-3.15].
+- Test: property `LineAmountIsFloorOfExact`; anchor `AnchorInvoice` (section 9.3).
+- Source: retail terms truncate each calculated total amount to whole yen [SB-4.5], and where tax is added on top,
+  the taxable amount and the tax each [LP-4.4]; applying that truncation to each invoice line is this project's
+  design choice, because each line is a calculated total. The month's energy is the sum of its half-hourly values
+  [SB-20]. Tax-exclusive prices are a design choice following [LP-4.4]; other terms state their unit prices include
+  tax [SB-3.15].
 
 **M2. Tax once per invoice per rate, rounded down.**
 - Rule: for each rate on an invoice, `TaxableAmountYen` is the sum of the line amounts at that rate, and `TaxYen` =
@@ -350,7 +402,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Invariant: one `InvoiceTaxLine` per rate present on the invoice, with the values above.
 - Prevents: tax computed per line, which the tax authority does not accept as the invoice's tax, and which can fall
   short of the correct figure by up to one yen less than the number of lines (section 9.3 shows a case).
-- Test: property `TaxOncePerRate`; anchor `InvoiceExample`.
+- Test: property `TaxOncePerRate`; anchor `AnchorInvoice`.
 - Source: rounding once per invoice per rate, never per item [NTA-57]; several contracts billed together with the tax
   on the total [NTA-66]. The direction of rounding is free [NTA-57]; down follows the retail terms [LP-4.4].
 
@@ -359,7 +411,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Invariant: as stated, and equal to Σ `AmountYen` over the lines plus Σ `TaxYen`.
 - Prevents: a total that disagrees with its own lines.
 - Test: property `TotalEqualsLinesPlusTax`.
-- Source: design choice.
+- Source: design choice, because a buyer checks the total against the lines and tax lines it is printed with.
 
 ## 6. Invoices and approval
 
@@ -371,7 +423,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Prevents: two live invoices for one month; a buyer billed twice.
 - Test: integration `OneCurrentInvoicePerCustomerMonth`.
 - Source: billing several contracts together on one invoice is accepted [NTA-66]; the monthly shape is a design
-  choice.
+  choice, following monthly billing periods in the retail terms [SB-20].
 
 **I2. The qualified-invoice items.**
 - Rule: an issued invoice shows the six items the Q&A lists [NTA-1]:
@@ -394,7 +446,8 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Invariant: every issued invoice has exactly one approval, naming who and when.
 - Prevents: an invoice sent with no record of who approved it.
 - Test: integration `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`.
-- Source: design choice.
+- Source: design choice, following the approval step billing teams run before an invoice goes out, with the name and
+  time kept as its audit record.
 
 **I4. An issued invoice never changes.**
 - Rule: an invoice with an approval, its lines, its tax lines and the approval are never updated or deleted. Before
@@ -407,9 +460,10 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   model keeps them for good.
 
 **I5. A correction is a new issue.**
-- Rule: to correct an issued invoice (a meter value corrected after issue, for example), the operator runs a new
-  settlement for the same customer and month, and the invoicing command builds a new invoice from it with
-  `CorrectsInvoiceId` set to the current invoice. It restates every item in full, with the next number in the month.
+- Rule: to correct an issued invoice (a meter value corrected after issue, for example), the reading command appends
+  the corrected value, the settlement command runs the same customer and month again, and the invoicing command builds
+  a new invoice from that run with `CorrectsInvoiceId` set to the current invoice; in this model the seed job and the
+  tests run these commands. It restates every item in full, with the next number in the month.
   Once approved it becomes the current invoice, and the one it corrects reads as superseded. Only the current invoice
   can be corrected.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
@@ -421,10 +475,11 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **I6. A settlement run never changes.**
 - Rule: a run and its intervals and allocations are written once. A later run for the same month is a new row; an
   invoice keeps pointing at the run it priced.
-- Invariant: an issued invoice's lines can be recomputed from its own run alone, with the same result.
+- Invariant: an issued invoice's lines can be recomputed from its own run's allocations and the unit prices and rate
+  copied onto its lines, with the same result.
 - Prevents: an issued invoice that can no longer be explained because the data under it moved.
 - Test: integration `InvoiceRecomputesFromItsRun`.
-- Source: design choice.
+- Source: design choice, because an issued invoice must stay explainable after a reading is corrected (rule I5).
 
 **I7. Registration numbers are synthetic and cannot be a company's.**
 - Rule: the seed data uses `T0000000000001` and `T0000000000002`.
@@ -440,11 +495,12 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **T1. Every query is scoped to the tenant in the URL.**
 - Rule: the tenant is resolved from the route segment `/t/{key}/`. Every tenant-owned record carries `TenantId`, and
   every query on one is filtered by the resolved tenant (an EF Core global query filter). The commands take the
-  tenant the same way, and write only that tenant's rows.
+  tenant as their first input, are filtered the same way, and write only that tenant's rows.
 - Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's.
 - Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data.
 - Test: isolation `CrossTenantLeak` (below).
-- Source: design choice.
+- Source: design choice, following the common shared-database pattern: a tenant column on every row and a filter on
+  every query.
 
 **T2. Another tenant's record is not found.**
 - Rule: asking tenant A's routes for a record id that belongs to tenant B returns 404, the same response as for an id
@@ -454,16 +510,17 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 - Test: isolation `CrossTenantLeak`: seeds both tenants on SQL Server, requests every read route of tenant A with
   every id of tenant B, and runs every command of tenant A with tenant B's ids; expects 404 or not-found each time and
   no changed row.
-- Source: design choice.
+- Source: design choice, following the common practice of answering "not found" rather than "forbidden", so ids cannot
+  be probed.
 
 **T3. Tenants differ by configuration only.**
-- Rule: tenant A's contracts have no fixed ratios and use `LargestRemainder`; tenant B's have fixed ratios for every
-  site and month and use `DesignatedSite`. No code path branches on which tenant it serves.
-- Invariant: the same customer data under either tenant's id, with the same contract configuration, settles and
-  invoices to the same quantities and amounts.
+- Rule: any contract may use fixed ratios or none, and either remainder mode. The seed job configures tenant A's
+  contracts without fixed ratios and with `LargestRemainder`, and tenant B's with fixed ratios for every site and month
+  and with `DesignatedSite`. No code path branches on which tenant it serves.
+- Invariant: the same scenario seeded under either tenant settles and invoices to the same quantities and amounts.
 - Prevents: per-tenant code that the tests of one tenant never reach.
-- Test: integration `ConfigurationNotTenantDecidesResult` (loads tenant B's scenario under tenant A's id and compares).
-- Source: design choice.
+- Test: integration `ConfigurationNotTenantDecidesResult` (seeds tenant B's scenario under tenant A and compares).
+- Source: design choice, because tenants that differ by data can be added without code.
 
 ## 8. Invariants and their tests
 
@@ -476,8 +533,8 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | 0 ≤ a_i ≤ C_i; no surplus while short (proportional) | E5 | property | `ShareCappedAtConsumption`, `NoSurplusWhileSitesShort` |
 | Surplus recorded, not invoiced; fixed excess to surplus | E6 | property | `SurplusRecordedNotInvoiced`, `FixedRatioExcessGoesToSurplus` |
 | PPA + top-up = consumption per site and month | E7 | property | `PpaPlusTopUpEqualsConsumption` |
-| Line amount = floor of exact | M1 | property, anchor | `LineAmountIsFloorOfExact`, `InvoiceExample` |
-| Tax once per rate on the total, rounded down | M2 | property, anchor | `TaxOncePerRate`, `InvoiceExample` |
+| Line amount = floor of exact | M1 | property, anchor | `LineAmountIsFloorOfExact`, `AnchorInvoice` |
+| Tax once per rate on the total, rounded down | M2 | property, anchor | `TaxOncePerRate`, `AnchorInvoice` |
 | Total = lines + tax | M3 | property | `TotalEqualsLinesPlusTax` |
 | Half-hours aligned, UTC, 48 per JST day | H1, H2 | property, unit, integration | `IntervalsAlignToHalfHours`, `NovemberHas1440HalfHours`, `MonthBoundaryIsUtc15`, `EachIntervalInOneMonth`, `IntervalsRoundTripAsUtc` |
 | Incomplete data writes nothing | H3 | integration | `RunWithMissingReadingWritesNothing` |
@@ -491,13 +548,17 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
 | Configuration, not tenant, decides results | T3 | integration | `ConfigurationNotTenantDecidesResult` |
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
-| This section 2 matches the EF Core model | R | model conformance | `SpecRecordsMatchModel` |
-| Each command writes only its own records | R | integration | `CommandsWriteOnlyTheirRecords` |
+| Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
+| Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
+| Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
+| Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
+| Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |
 | Pinned run per tenant unchanged | all | pinned run | `PinnedRunTenantA`, `PinnedRunTenantB` |
 
 ## 9. Worked examples
 
-Computed by hand from the rules above, not with the code. Each is an anchor test (section 10). All data is synthetic.
+Computed by hand from the rules above, not with the code; the anchor tests `AnchorTenantA`, `AnchorTenantB` and
+`AnchorInvoice` assert these numbers (section 10). All data is synthetic.
 
 ### 9.1 Tenant A: one half-hour, proportional, largest remainder
 
@@ -536,7 +597,7 @@ S03, which is still 200 Wh short and takes that as top-up.
 ### 9.3 One invoice: lines, and tax once on the total
 
 A customer's month totals (synthetic), PPA at ¥18.40/kWh and top-up at ¥24.85/kWh, both tax-exclusive, tax at 10%.
-Exact = Wh ÷ 1,000 × price; amount = exact rounded down.
+"Exact" is the line's value before any rounding, Wh ÷ 1,000 × price; the amount is exact rounded down.
 
 | Site | Line | Wh | Exact (¥) | Amount (¥) | 10% of amount |
 |---|---|---|---|---|---|
@@ -560,17 +621,17 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 - **Tests are sorted into named kinds:** unit; property (FsCheck, generated inputs against an invariant); anchor (a
   worked example computed by hand); pinned run; integration (SQL Server in a container through Testcontainers);
-  isolation (the cross-tenant test); model conformance. Each test's kind is in its name or its category, and the
-  test report counts passes per kind.
-- **Anchors are computed by hand from the cited source or from this document's rules,** never with the code's own
-  formula, and their arithmetic is shown (section 9). The anchors are scored beside the property tests, and the pass
-  count of each is quoted in the test report.
-- **One pinned run per chain:** for each tenant, one full chain on fixed seed data (readings, run, invoice, approval,
-  correction) whose outputs are pinned in a checked-in file. A pinned value is changed only in a pull request that
-  says why the numbers moved.
-- **The records in section 2 are checked against the EF Core model:** same records, same property names, same types.
-- **One writer per record:** an integration test runs each command and asserts that only that command's records
-  changed.
+  isolation (the cross-tenant test); model conformance. Each test carries its kind as an xUnit trait, and the test
+  report (the summary the CI run writes for each test job) counts passes per kind.
+- **Anchors are computed by hand from the cited source, or from this document's rules where the rule is a design
+  choice,** never with the code's own formula, and their arithmetic is shown (section 9). The anchors are scored
+  beside the property tests, and the pass count of each is quoted in the test report.
+- **One pinned run per chain:** for each tenant, the seed job's full chain (readings, run, invoice, approval,
+  correction) with its outputs pinned in a checked-in JSON file beside the pinned-run tests: each site's month totals
+  (consumption, PPA and top-up Wh), the surplus, and every invoice's lines, tax lines and total. A pinned value is
+  changed only in a pull request that says why the numbers moved.
+- **The records in section 2 are checked against the EF Core model** (rule R3), and **each command writes only its own
+  records** (rule R2).
 - **The time model is explicit** (section 3), and tests build instants in UTC, never from the machine's local time.
 - **Tests never reach live state:** no test connects to the deployed database, Key Vault or any Azure resource.
   Integration tests use a SQL Server container only; no in-memory database provider stands in for SQL Server.
@@ -586,9 +647,9 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 - **Whole Wh, not whole kWh.** High-voltage billing rounds each half-hourly value to 1 kWh, half up [SB-4.3]. The
   model keeps whole Wh, so it conserves energy at a finer unit; switching units would change the anchors, not the
   rules.
-- **Readings are complete and final.** Real meter data includes estimates, missing values and corrections after the
-  fact. Here a corrected value replaces the seeded reading, and a correction run (rule I5) carries it to a new
-  invoice.
+- **Readings are complete, and corrected only by a new version.** Real meter data includes estimates and missing
+  values. Here a run refuses incomplete data (rule H3), and a corrected value is a new reading version that a
+  correction run (rule I5) carries to a new invoice.
 - **One tax rate.** Electricity is taxed at the standard 10% rate; the rules and the tax lines are written per rate.
 - **Corrections only as full reissues.** The Q&A also accepts, for example, a document tied to the original that
   shows only what changed [NTA-33]; other forms are not modelled.
@@ -600,8 +661,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 ## 12. Sources
 
-Each was opened and read on 2026-12-10. Labels are cited in the rules above. English lines are the author's
-readings, not translations of record. Japanese quotes are given without the spaces that PDF text extraction inserts
+Each was opened and read on 2026-12-10. Labels are cited in the rules above. English lines are the agents'
+readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that PDF text extraction inserts
 between Japanese characters and digits; the items of [NTA-1] are separated by a space where the source breaks lines.
 
 **National Tax Agency, 消費税の仕入税額控除制度における適格請求書等保存方式に関するＱ＆Ａ** (revised 令和８年５月),
@@ -614,15 +675,15 @@ To be re-read against the NTA site once it is back.
 - **[NTA-1]** 問1, the items of a qualified invoice.
   - Quote: 「① 適格請求書発行事業者の氏名又は名称及び登録番号 ② 課税資産の譲渡等を行った年月日 ③ 課税資産の譲渡等に係る資産又は役務の内容…④ 課税資産の譲渡等の税抜価額又は税込価額を税率ごとに区分して合計した金額及び適用税率 ⑤ 税率ごとに区分した消費税額等…⑥ 書類の交付を受ける事業者の氏名又は名称」
   - Reading: (1) the issuer's name and registration number; (2) the date of the supply; (3) what was supplied;
-    (4) the tax-exclusive or tax-inclusive total per rate, and the rate; (5) the consumption tax per rate; (6) the
-    recipient's name.
+    (4) the tax-exclusive or tax-inclusive total per rate, and the rate; (5) the consumption tax and local
+    consumption tax per rate; (6) the recipient's name.
 - **[NTA-18]** 問18, the registration number.
   - Quote: 「「Ｔ」（ローマ字）＋法人番号（数字13桁）」
   - Reading: "T" followed by the corporate number (13 digits).
 - **[NTA-32]** 問32, an error in an issued invoice.
   - Quote: 「記載事項に誤りがあったときは、買手である課税事業者に対して、修正した適格請求書、適格簡易請求書又は適格返還請求書を交付しなければなりません」
-  - Reading: where an item was wrong, the seller must issue the buyer a corrected qualified invoice (or corrected
-    simplified invoice or return invoice).
+  - Reading: where an item was wrong, the seller must issue a corrected qualified invoice (or corrected simplified
+    invoice or return invoice) to a buyer that is a taxable business.
 - **[NTA-33]** 問33, how a corrected invoice is issued.
   - Quote: 「誤りがあった事項を修正し、改めて記載事項の全てを記載したものを交付する方法」
   - Reading: one way is to correct the wrong item and issue a document that states all the items again.
@@ -632,7 +693,7 @@ To be re-read against the NTA site once it is back.
   - Quote: 「一の適格請求書につき、税率ごとに１回の端数処理を行う必要があります」
   - Reading: the fraction of a yen is rounded once per qualified invoice per tax rate.
   - Quote: 「切上げ、切捨て、四捨五入などの端数処理の方法については、任意の方法とすることができます」
-  - Reading: the method, up, down or half up, is the seller's choice.
+  - Reading: the method of rounding, such as rounding up, down or half up, is the seller's choice.
   - Quote: 「個々の商品ごとに消費税額等を計算し、１円未満の端数処理を行い、その合計額を消費税額等として記載することは認められません」
   - Reading: computing the tax per item, rounding each, and stating their sum as the tax is not accepted.
   - The answer's own example is a monthly invoice headed 「10月分（10/1～10/31）」 ("for October, 10/1 to 10/31").
@@ -642,7 +703,8 @@ To be re-read against the NTA site once it is back.
     prices within one invoice and stating that total as the invoice's item is no problem at all.
 - **[NTA-79]** 問79, keeping copies.
   - Quote: 「交付した日又は提供した日の属する課税期間の末日の翌日から２月を経過した日から７年間」
-  - Reading: for seven years from the day two months after the end of the tax period in which the invoice was issued.
+  - Reading: for seven years from the day two months have passed since the day after the end of the tax period in
+    which it was issued or provided.
 
 **Cabinet Order, 行政手続における特定の個人を識別するための番号の利用等に関する法律施行令**, article 35 (法人番号の構成),
 e-Gov, https://laws.e-gov.go.jp/law/426CO0000000155 (read through the e-Gov law API, version in force 2026-07-10).
@@ -663,7 +725,7 @@ https://www.softbank.jp/business/service/other/energy/pdf/cidna-high-p-terms.pdf
     rounded half up at the first decimal place.
 - **[SB-4.5]** article 4(5).
   - Quote: 「電気料金その他の計算における合計金額の単位は、1円とし、その端数は、切り捨てます。」
-  - Reading: amounts in any charge calculation are in whole yen, the fraction truncated.
+  - Reading: total amounts in the calculation of charges and the like are in whole yen, the fraction truncated.
 - **[SB-20]** article 20(1).
   - Quote: 「料金の算定期間の使用電力量は、30分ごとの使用電力量を、料金の算定期間…において合計した値といたします。」
   - Reading: the billing period's energy is the sum of the half-hourly energy over the billing period.
@@ -713,8 +775,8 @@ French collective self-consumption: an analogue, not a corporate PPA.
   - Reading: or the organiser opts for static allocation coefficients that it sets itself.
 - **[EN-5.1.2]** section 5.1.2.
   - Quote: "Enedis calcule les Coefficients de Répartition de la production autoconsommée, à chaque Pas de Mesure, au prorata de la consommation de chacun des consommateurs, dans la limite de leur quantité d’électricité consommée."
-  - Reading: Enedis computes the allocation coefficients at each metering interval, in proportion to each consumer's
-    consumption, up to the quantity each consumed.
+  - Reading: by default (failing other coefficients), Enedis computes the allocation coefficients at each metering
+    interval, in proportion to each consumer's consumption, up to the quantity each consumed.
 - **[EN-5.2.1]** section 5.2.1.
   - Quote: "la quantité de production affectée à un Consommateur participant à l’opération d’autoconsommation ne peut être supérieure au soutirage physique mesuré au PRM du Consommateur."
   - Reading: the production allocated to a consumer may not exceed the consumption metered at its delivery point.
@@ -733,7 +795,8 @@ https://www.boe.es/boe/dias/2021/11/16/pdfs/BOE-A-2021-18706.pdf. Spanish collec
   - Quote: "sea la unidad para cada hora del periodo de facturación"
   - Reading: the coefficients must sum to one for every hour of the billing period.
   - Quote: "con un solo valor para cada uno de ellos"
-  - Reading: the coefficient file may hold a single value for each consumer, a fixed share.
+  - Reading: where all participants choose constant coefficients for the whole year, they must send a file with a
+    single value for each consumer.
 
 **Elexon, BSC Change Proposal CP1464, "Requiring HH consumption data to be processed to appropriate precision"**
 (form dated 2016-05-17),
