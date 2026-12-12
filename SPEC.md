@@ -682,7 +682,8 @@ https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/0
 NTA site returned HTTP 503 (service suspended), so the document was read from the Internet Archive's copy of
 2026-11-14:
 https://web.archive.org/web/20261114211641/https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf.
-To be re-read against the NTA site once it is back.
+On 2026-12-12 every NTA quote below was re-read against the live document (the same 令和８年５月 edition) and
+matches it.
 
 - **[NTA-1]** 問1, the items of a qualified invoice.
   - Quote: 「① 適格請求書発行事業者の氏名又は名称及び登録番号 ② 課税資産の譲渡等を行った年月日 ③ 課税資産の譲渡等に係る資産又は役務の内容…④ 課税資産の譲渡等の税抜価額又は税込価額を税率ごとに区分して合計した金額及び適用税率 ⑤ 税率ごとに区分した消費税額等…⑥ 書類の交付を受ける事業者の氏名又は名称」
