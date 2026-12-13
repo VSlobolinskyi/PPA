@@ -32,7 +32,7 @@ as `hotfix/<short-slug>`.
 
 | Pull request                              | Title                              | Merge method  | Then                                                |
 | ----------------------------------------- | ---------------------------------- | ------------- | --------------------------------------------------- |
-| work branch → `development`               | `type(scope): summary`             | squash        | the work branch is deleted                          |
+| work branch → `development`               | `type(scope): summary`             | squash        | the work branch is deleted (`--delete-branch`)      |
 | `development` → `integration`             | `release: vX.Y.Z-rc.N`             | merge commit  | tag `vX.Y.Z-rc.N` on `integration`                  |
 | `integration` → `main`                    | `release: vX.Y.Z`                  | merge commit  | tag `vX.Y.Z` on `main`, GitHub release              |
 | `hotfix/*` → `main`                       | `fix(scope): summary`              | squash        | tag the next patch version on `main`, GitHub release |
@@ -41,7 +41,9 @@ as `hotfix/<short-slug>`.
 Promotions and back-merges are never squashed or rebased, so each branch's history is contained in the next one's. A
 promotion's body lists the pull requests it carries; it does not use the template. Merges are made with
 `gh pr merge`, giving the subject (the title) and a body that ends with the agent's `Co-Authored-By` trailer, so the
-commits GitHub writes carry it too. A back-merge with conflicts goes through a branch `chore/back-merge-vX.Y.Z` made
+commits GitHub writes carry it too. A work or hotfix merge also passes `--delete-branch`, which deletes its branch; a
+promotion or a back-merge never does. The repository's automatic deletion of head branches is off, because with no
+branch rules it would delete `development` when a promotion from it merges. A back-merge with conflicts goes through a branch `chore/back-merge-vX.Y.Z` made
 from `main`, with the target merged into it and resolved there, so nothing is committed to `main` itself; it merges
 as a merge commit, like any back-merge, never squashed.
 
