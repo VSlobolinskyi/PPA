@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PpaSettlement.Api/PpaSettlement.Api.csproj" />
+    <Project Path="src/PpaSettlement.Core/PpaSettlement.Core.csproj" />
+    <Project Path="src/PpaSettlement.Data/PpaSettlement.Data.csproj" />
+    <Project Path="src/PpaSettlement.Seed/PpaSettlement.Seed.csproj" />
+  </Folder>
+</Solution>
