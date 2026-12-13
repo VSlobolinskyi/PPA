@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.Tests.Api;
@@ -24,16 +25,24 @@ public sealed class ApiHost : WebApplicationFactory<Program>
 
     public ProbeHandler ProbeHandler { get; } = new();
 
+    /// <summary>Everything the host logs.</summary>
+    public LogRecorder Log { get; } = new();
+
     /// <summary>How many times the host has resolved a <see cref="SettlementDbContext"/>.</summary>
     public int ContextsResolved => Volatile.Read(ref _contextsResolved);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", UnreachableDatabase);
+        builder.ConfigureLogging(logging => logging.AddProvider(Log));
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IValidator<ProbeRequest>>(ProbeValidator);
             services.AddSingleton<IRequestHandler<ProbeRequest, ProbeResponse>>(ProbeHandler);
+            services.AddTransient<IValidator<PairRequest>, PairNameValidator>();
+            services.AddTransient<IValidator<PairRequest>, PairSiteValidator>();
+            services.AddTransient<IRequestHandler<PairRequest, ProbeResponse>, PairHandler>();
+            services.AddTransient<IRequestHandler<MalformedQuery, ProbeResponse>, MalformedHandler>();
             services.AddTransient<IRequestHandler<RecordRequest, RecordResponse>, RecordHandler>();
             // The last registration wins: the host's own context, counted as it is made.
             services.AddScoped(provider =>

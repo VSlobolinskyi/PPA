@@ -13,7 +13,7 @@ namespace PpaSettlement.IntegrationTests;
 public sealed class PublicRoutesTests(SqlServerFixture sql)
 {
     /// <summary>The methods a public route may accept: reads only.</summary>
-    private static readonly HashSet<string> ReadMethods = new(StringComparer.OrdinalIgnoreCase) { "GET", "HEAD" };
+    private static readonly string[] ReadMethods = ["GET", "HEAD"];
 
     private static readonly string[] WriteMethods = ["POST", "PUT", "PATCH", "DELETE"];
 
@@ -46,13 +46,21 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
             {
                 wrong.Add($"any method {Display(route)}: the route accepts every method");
             }
-            wrong.AddRange(methods.Where(m => !ReadMethods.Contains(m)).Select(m => $"{m} {Display(route)}"));
+            wrong.AddRange(methods
+                .Where(m => !ReadMethods.Contains(m, StringComparer.OrdinalIgnoreCase))
+                .Select(m => $"{m} {Display(route)}"));
         }
 
         var before = await TableStatesAsync(database, cancel);
         foreach (var route in routes)
         {
             var path = SamplePath(route.RoutePattern);
+            // The reads run inside the comparison too: a GET that writes breaks R1 as surely as a POST. Any status.
+            foreach (var method in ReadMethods)
+            {
+                using var read = new HttpRequestMessage(new HttpMethod(method), path);
+                using var answered = await client.SendAsync(read, cancel);
+            }
             foreach (var method in WriteMethods)
             {
                 using var request = new HttpRequestMessage(new HttpMethod(method), path)
@@ -97,12 +105,17 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
         var connection = context.Database.GetDbConnection();
         await connection.OpenAsync(cancel);
         var states = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var table in context.Model.GetEntityTypes().Select(e => e.GetTableName()!).Distinct())
+        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
+        var tables = context.Model.GetEntityTypes()
+            .Where(e => e.GetTableName() is not null)
+            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
+            .Distinct();
+        foreach (var (schema, name) in tables)
         {
+            var table = $"{Bracket(schema)}.{Bracket(name)}";
             await using var command = connection.CreateCommand();
-            // The names come from the model, not from input; QUOTENAME's brackets are written out here.
-            command.CommandText =
-                $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM [dbo].[{table.Replace("]", "]]")}]";
+            // The names come from the model, not from input, bracketed as QUOTENAME would.
+            command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {table}";
             await using var reader = await command.ExecuteReaderAsync(cancel);
             await reader.ReadAsync(cancel);
             var checksum = reader.IsDBNull(1) ? "none" : reader.GetInt32(1).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -110,4 +123,6 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
         }
         return states;
     }
+
+    private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
 }

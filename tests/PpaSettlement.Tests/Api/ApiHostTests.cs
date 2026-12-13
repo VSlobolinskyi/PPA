@@ -1,6 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using FluentValidation.Results;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.Tests.Api;
@@ -57,19 +61,100 @@ public sealed class ApiHostTests
         Assert.Equal(1, host.ProbeHandler.Runs);
     }
 
+    /// <summary>Two validators failing on different fields: each field's message is answered once.</summary>
+    [Fact]
+    public async Task EachFailureIsAnsweredOnce()
+    {
+        await using var host = new ApiHost();
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync("/test-only/pair", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = await ReadJsonAsync(response);
+        var errors = body.RootElement.GetProperty("errors");
+        Assert.Equal(["name", "site"], errors.EnumerateObject().Select(e => e.Name).Order().ToArray());
+        Assert.Equal(1, errors.GetProperty("name").GetArrayLength());
+        Assert.Equal(1, errors.GetProperty("site").GetArrayLength());
+    }
+
+    /// <summary>
+    /// Input that fails to bind answers the same 400 as input that fails validation: the same <c>type</c> and
+    /// <c>title</c>, and a <c>traceId</c>.
+    /// </summary>
     [Fact]
     public async Task UnboundInputIsProblemDetails()
     {
         await using var host = new ApiHost();
         using var client = host.CreateClient();
+        var cancel = TestContext.Current.CancellationToken;
 
-        using var response = await client.GetAsync("/test-only/records/not-a-guid", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/test-only/records/not-a-guid", cancel);
+        using var invalid = await client.GetAsync("/test-only/probe", cancel);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
         using var body = await ReadJsonAsync(response);
         var errors = body.RootElement.GetProperty("errors");
         Assert.Contains(errors.EnumerateObject(), e => string.Equals(e.Name, "id", StringComparison.OrdinalIgnoreCase));
+
+        using var pipeline = await ReadJsonAsync(invalid);
+        foreach (var field in new[] { "type", "title" })
+        {
+            Assert.Equal(pipeline.RootElement.GetProperty(field).GetString(), body.RootElement.GetProperty(field).GetString());
+        }
+        Assert.Equal(400, body.RootElement.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrEmpty(body.RootElement.GetProperty("traceId").GetString()));
+        Assert.False(string.IsNullOrEmpty(pipeline.RootElement.GetProperty("traceId").GetString()));
+    }
+
+    /// <summary>A failure that names no field is listed under the empty key, not an exception of its own.</summary>
+    [Fact]
+    public void FailureWithoutFieldHasEmptyKey()
+    {
+        var errors = ProblemResponses.Errors([new ValidationFailure(null!, "The request is not valid.")]);
+
+        Assert.Equal(["The request is not valid."], errors[""]);
+    }
+
+    /// <summary>A request the server refuses as malformed keeps its own status, as problem details, and is no error.</summary>
+    [Fact]
+    public async Task MalformedRequestKeepsItsStatus()
+    {
+        await using var host = new ApiHost();
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync("/test-only/malformed", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
+        using var body = await ReadJsonAsync(response);
+        Assert.Equal(413, body.RootElement.GetProperty("status").GetInt32());
+        Assert.DoesNotContain(host.Log.Entries, e => e.Level >= LogLevel.Error);
+    }
+
+    /// <summary>A request the client aborted gets no body, and nothing is logged as an error.</summary>
+    [Fact]
+    public async Task AbortedRequestIsNoError()
+    {
+        var log = new LogRecorder();
+        using var loggers = new LoggerFactory([log]);
+        var handler = new ProblemExceptionHandler(loggers.CreateLogger<ProblemExceptionHandler>());
+        await using var services = new ServiceCollection().AddLogging().AddProblemDetails().BuildServiceProvider();
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var httpContext = new DefaultHttpContext { RequestAborted = aborted.Token, RequestServices = services };
+        using var responseBody = new MemoryStream();
+        httpContext.Response.Body = responseBody;
+
+        var handled = await handler.TryHandleAsync(
+            httpContext, new OperationCanceledException(aborted.Token), TestContext.Current.CancellationToken);
+
+        Assert.True(handled);
+        // No response at all: the status a new context starts with, and no body.
+        Assert.Equal(StatusCodes.Status200OK, httpContext.Response.StatusCode);
+        Assert.Equal(0, responseBody.Length);
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error);
     }
 
     [Fact]
@@ -104,7 +189,7 @@ public sealed class ApiHostTests
 
     /// <summary>
     /// <c>/health</c> answers 200 with the database on a host that cannot exist, and the host resolves no database
-    /// context to answer it (D29: only the data routes touch the database).
+    /// context to answer it (SPEC.md section 2, "The public deployment": <c>/health</c> is not a data route).
     /// </summary>
     [Fact]
     public async Task HealthNeverTouchesTheDatabase()

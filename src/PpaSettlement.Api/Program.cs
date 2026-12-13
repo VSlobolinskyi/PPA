@@ -34,7 +34,7 @@ app.UseFastEndpoints(config =>
     // Input that fails to bind (a malformed id, say) answers in the pipeline's 400 shape.
     config.Errors.ContentType = "application/problem+json";
     config.Errors.ProducesMetadataType = typeof(HttpValidationProblemDetails);
-    config.Errors.ResponseBuilder = (failures, _, status) => ProblemResponses.Validation(failures, status);
+    config.Errors.ResponseBuilder = (failures, httpContext, status) => ProblemResponses.Validation(failures, status, httpContext);
 });
 
 app.Run();

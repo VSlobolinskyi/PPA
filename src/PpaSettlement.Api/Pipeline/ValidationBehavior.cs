@@ -16,11 +16,18 @@ public sealed class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidat
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        var failures = new List<ValidationFailure>();
-        var context = new ValidationContext<TRequest>(request);
-        foreach (var validator in validators)
+        var all = validators as IValidator<TRequest>[] ?? validators.ToArray();
+        if (all.Length == 0)
         {
-            var result = await validator.ValidateAsync(context, cancellationToken);
+            return await next(cancellationToken);
+        }
+
+        var failures = new List<ValidationFailure>();
+        foreach (var validator in all)
+        {
+            // A context of its own per validator: a result's Errors is its context's list, so a shared context would
+            // hand each later validator's result the earlier failures again.
+            var result = await validator.ValidateAsync(new ValidationContext<TRequest>(request), cancellationToken);
             failures.AddRange(result.Errors);
         }
         if (failures.Count > 0)

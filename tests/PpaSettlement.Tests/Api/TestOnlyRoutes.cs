@@ -2,6 +2,7 @@ using FastEndpoints;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using Microsoft.AspNetCore.Http;
 using PpaSettlement.Api.Pipeline;
 
 namespace PpaSettlement.Tests.Api;
@@ -60,6 +61,60 @@ public sealed class ProbeEndpoint : MediatorEndpoint<ProbeRequest, ProbeResponse
     public override void Configure()
     {
         Get("/test-only/probe");
+        AllowAnonymous();
+    }
+}
+
+/// <summary>A request with two fields, each required by a validator of its own.</summary>
+public sealed class PairRequest : IRequest<ProbeResponse>
+{
+    public string? Name { get; init; }
+
+    public string? Site { get; init; }
+}
+
+public sealed class PairNameValidator : AbstractValidator<PairRequest>
+{
+    public PairNameValidator() => RuleFor(r => r.Name).NotEmpty();
+}
+
+public sealed class PairSiteValidator : AbstractValidator<PairRequest>
+{
+    public PairSiteValidator() => RuleFor(r => r.Site).NotEmpty();
+}
+
+public sealed class PairHandler : IRequestHandler<PairRequest, ProbeResponse>
+{
+    public Task<ProbeResponse> Handle(PairRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new ProbeResponse(request.Name!));
+}
+
+/// <summary><c>GET /test-only/pair?name=...&amp;site=...</c></summary>
+public sealed class PairEndpoint : MediatorEndpoint<PairRequest, ProbeResponse>
+{
+    public override void Configure()
+    {
+        Get("/test-only/pair");
+        AllowAnonymous();
+    }
+}
+
+/// <summary>A request whose handler meets a request the server refuses as malformed.</summary>
+public sealed class MalformedQuery : IRequest<ProbeResponse>;
+
+/// <summary>Throws what the server throws for a request body over its limit.</summary>
+public sealed class MalformedHandler : IRequestHandler<MalformedQuery, ProbeResponse>
+{
+    public Task<ProbeResponse> Handle(MalformedQuery request, CancellationToken cancellationToken) =>
+        throw new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge);
+}
+
+/// <summary><c>GET /test-only/malformed</c></summary>
+public sealed class MalformedEndpoint : MediatorEndpointWithoutInput<MalformedQuery, ProbeResponse>
+{
+    public override void Configure()
+    {
+        Get("/test-only/malformed");
         AllowAnonymous();
     }
 }
