@@ -25,6 +25,15 @@ public sealed class TestDatabase : IAsyncDisposable
     public SettlementDbContext NewContext() =>
         new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options);
 
+    /// <summary>A new database with every migration applied.</summary>
+    public static async Task<TestDatabase> MigratedAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
+    {
+        var database = new TestDatabase(sql, purpose);
+        await using var context = database.NewContext();
+        await context.Database.MigrateAsync(cancel);
+        return database;
+    }
+
     public async ValueTask DisposeAsync()
     {
         await using var context = NewContext();

@@ -38,6 +38,9 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     private const int UnitPricePrecision = 9, UnitPriceScale = 4;
     private const int YenPrecision = 18, YenScale = 0;
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Tenant>(e =>
