@@ -26,6 +26,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PpaSettlement.Core\PpaSettlement.Core.csproj" />
+    <!-- The model-conformance test reads Data's design-time model, which needs no database. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
   </ItemGroup>
 
   <ItemGroup>
