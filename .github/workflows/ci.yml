@@ -40,8 +40,6 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
-    env:
-      REPORTS: ${{ runner.temp }}/test-reports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +58,8 @@ jobs:
       - name: Run the tests
         id: tests
         run: |
-          mkdir -p "$REPORTS"
+          reports="$RUNNER_TEMP/test-reports"
+          mkdir -p "$reports"
           mapfile -t projects < <(dotnet sln PpaSettlement.slnx list | tr -d '\r' | grep -E '\.csproj$')
           status=0
           ran=0
@@ -72,7 +71,7 @@ jobs:
             assembly="$(dotnet msbuild "$project" -getProperty:TargetPath | tr -d '\r\n')"
             name="$(basename "$assembly" .dll)"
             echo "::group::$name"
-            dotnet "$assembly" -noLogo -noColor -noAutoReporters -result-xml "$REPORTS/$name.xml" || status=1
+            dotnet "$assembly" -noLogo -noColor -noAutoReporters -result-xml "$reports/$name.xml" || status=1
             echo "::endgroup::"
             ran=$((ran + 1))
           done
@@ -85,7 +84,7 @@ jobs:
       # summary and its log, written whether the tests passed or failed.
       - name: Count the tests per kind
         if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
-        run: python3 .github/scripts/kind_summary.py "$REPORTS"/*.xml
+        run: python3 .github/scripts/kind_summary.py "$RUNNER_TEMP"/test-reports/*.xml
 
   migrations:
     runs-on: ubuntu-24.04
