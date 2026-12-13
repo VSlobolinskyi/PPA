@@ -22,12 +22,15 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="FsCheck.Xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PpaSettlement.Core\PpaSettlement.Core.csproj" />
     <!-- The model-conformance test reads Data's design-time model, which needs no database. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The host's own tests run the API in memory, with no database reachable. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>

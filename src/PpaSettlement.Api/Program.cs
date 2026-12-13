@@ -1,4 +1,47 @@
+using FastEndpoints;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Data;
+
 var builder = WebApplication.CreateBuilder(args);
+
+// The database is named by configuration only (ConnectionStrings:Settlement), never in a committed file. Nothing
+// connects until a handler that takes the context runs a query.
+builder.Services.AddDbContext<SettlementDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString(Program.ConnectionStringName)));
+
+builder.Services.AddMediatR(config =>
+{
+    config.RegisterServicesFromAssemblyContaining<Program>();
+    config.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+
+// FastEndpoints runs no validator of its own: only its Validator<T> type would be, and none exists, and
+// AbstractValidator<T> stays with the MediatR pipeline, the one place a request is validated.
+builder.Services.AddFastEndpoints(options => options.IncludeAbstractValidators = false);
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
+
 var app = builder.Build();
 
+app.UseExceptionHandler();
+app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
+app.UseFastEndpoints(config =>
+{
+    // Input that fails to bind (a malformed id, say) answers in the pipeline's 400 shape.
+    config.Errors.ContentType = "application/problem+json";
+    config.Errors.ProducesMetadataType = typeof(HttpValidationProblemDetails);
+    config.Errors.ResponseBuilder = (failures, _, status) => ProblemResponses.Validation(failures, status);
+});
+
 app.Run();
+
+/// <summary>The API's entry point; public, so the tests can host it.</summary>
+public partial class Program
+{
+    /// <summary>The name of the connection string the API reads from configuration.</summary>
+    public const string ConnectionStringName = "Settlement";
+}
