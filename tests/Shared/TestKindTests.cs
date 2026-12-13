@@ -47,13 +47,16 @@ public sealed class TestKindTests
     {
         var assemblyKinds = Kinds(assembly.GetCustomAttributes(inherit: false)).ToList();
         var wrong = new List<string>();
-        foreach (var type in assembly.GetTypes().Where(t => t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters))
+        // The classes xUnit runs tests under: concrete ones and static ones (abstract and sealed), never open generics.
+        var testClasses = assembly.GetTypes()
+            .Where(t => t.IsClass && (!t.IsAbstract || t.IsSealed) && !t.ContainsGenericParameters);
+        foreach (var type in testClasses)
         {
             var classKinds = ClassChain(type).SelectMany(c => Kinds(c.GetCustomAttributes(inherit: false))).ToList();
-            var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
-            foreach (var method in methods)
+            foreach (var method in MethodsRunUnder(type))
             {
-                var attributes = method.GetCustomAttributes(inherit: false);
+                // inherit: true, so an override is a test when the method it overrides is one, as xUnit runs it.
+                var attributes = method.GetCustomAttributes(inherit: true);
                 if (!attributes.OfType<IFactAttribute>().Any())
                 {
                     continue;
@@ -69,6 +72,27 @@ public sealed class TestKindTests
             }
         }
         return wrong;
+    }
+
+    /// <summary>
+    /// Every method a test class has, as xUnit sees it: public and non-public, instance and static, its own and its
+    /// base classes'. A method overridden lower in the chain is taken once, as the override.
+    /// </summary>
+    private static IEnumerable<MethodInfo> MethodsRunUnder(Type type)
+    {
+        const BindingFlags all = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
+            | BindingFlags.Instance | BindingFlags.Static;
+        // Walked from the class itself up, so an override is met before the method it overrides; both share the
+        // virtual method's first declaration, the key here.
+        var seen = new HashSet<(Module, int)>();
+        foreach (var method in ClassChain(type).SelectMany(c => c.GetMethods(all)))
+        {
+            var root = method.GetBaseDefinition();
+            if (seen.Add((root.Module, root.MetadataToken)))
+            {
+                yield return method;
+            }
+        }
     }
 
     private static IEnumerable<Type> ClassChain(Type type)
