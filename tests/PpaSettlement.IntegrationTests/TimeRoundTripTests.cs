@@ -62,4 +62,60 @@ public sealed class TimeRoundTripTests(SqlServerFixture sql)
         Assert.All(readBack, r => Assert.Equal(DateTimeKind.Utc, r.Kind));
         Assert.Equal(["2026-10-31T14:30:00", "2026-10-31T15:00:00", "2026-11-30T14:30:00", "2026-11-30T15:00:00"], stored);
     }
+
+    /// <summary>
+    /// Rule H1 on write: a reading whose instant is <c>Local</c> or <c>Unspecified</c> is refused, naming its kind,
+    /// and nothing is written. Its clock value is a valid half-hour start, so only the kind is wrong.
+    /// </summary>
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public async Task NonUtcInstantNotWritten(DateTimeKind kind)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.MigratedAsync(sql, "nonutc", cancel);
+        var tenant = new Tenant
+        {
+            Id = Guid.NewGuid(),
+            Key = "tenant-nonutc",
+            LegalName = "Time Test Retail",
+            RegistrationNumber = "T0000000000002",
+        };
+        var plant = new Plant { Id = Guid.NewGuid(), TenantId = tenant.Id, Code = "nonutc-P01" };
+        await using (var setup = database.NewContext())
+        {
+            setup.Tenants.Add(tenant);
+            setup.Plants.Add(plant);
+            await setup.SaveChangesAsync(cancel);
+        }
+
+        await using (var write = database.NewContext())
+        {
+            write.GenerationReadings.Add(new GenerationReading
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenant.Id,
+                PlantId = plant.Id,
+                IntervalStartUtc = new DateTime(2026, 11, 1, 0, 0, 0, kind),
+                Version = 1,
+                EnergyWh = 100,
+            });
+
+            var refused = await Assert.ThrowsAnyAsync<Exception>(() => write.SaveChangesAsync(cancel));
+
+            var reason = Assert.Single(Chain(refused).OfType<ArgumentException>());
+            Assert.Contains($"A {kind} DateTime cannot be stored", reason.Message, StringComparison.Ordinal);
+        }
+
+        await using var read = database.NewContext();
+        Assert.Equal(0, await read.GenerationReadings.CountAsync(cancel));
+    }
+
+    private static IEnumerable<Exception> Chain(Exception? e)
+    {
+        for (; e is not null; e = e.InnerException)
+        {
+            yield return e;
+        }
+    }
 }

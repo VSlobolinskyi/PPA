@@ -124,7 +124,7 @@ namespace PpaSettlement.Data.Migrations
                     CustomerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     SettlementRunId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     BillingMonth = table.Column<DateOnly>(type: "date", nullable: false),
-                    Number = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
+                    Number = table.Column<string>(type: "nvarchar(147)", maxLength: 147, nullable: false),
                     CorrectsInvoiceId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
                     TotalYen = table.Column<decimal>(type: "decimal(18,0)", precision: 18, scale: 0, nullable: false)
@@ -297,6 +297,7 @@ namespace PpaSettlement.Data.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Contracts", x => x.Id);
+                    table.CheckConstraint("CK_Contracts_RemainderSite", "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)");
                     table.ForeignKey(
                         name: "FK_Contracts_Customers_CustomerId",
                         column: x => x.CustomerId,

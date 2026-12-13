@@ -11,10 +11,25 @@ namespace PpaSettlement.Data;
 public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> options) : DbContext(options)
 {
     /// <summary>
-    /// The length of the strings that are unique keys. SQL Server cannot index <c>nvarchar(max)</c>, so these columns
-    /// need a length; section 2 states none, and the other strings stay unbounded.
+    /// The length of the tenant key and the codes, strings that are unique keys. SQL Server cannot index
+    /// <c>nvarchar(max)</c>, so the strings in a unique key need a length; section 2 states none, and the strings in no
+    /// unique key stay unbounded.
     /// </summary>
     public const int KeyLength = 64;
+
+    /// <summary>
+    /// The length of <c>Invoice.Number</c>, <c>&lt;tenant key&gt;-&lt;yyyyMM&gt;-&lt;customer code&gt;-&lt;n&gt;</c> (SPEC.md
+    /// section 2): a key and a code of up to <see cref="KeyLength"/> each, the six-digit month, the sequence's at most
+    /// ten digits (an <c>int</c>), and three hyphens: 147.
+    /// </summary>
+    public const int InvoiceNumberLength = KeyLength + 1 + 6 + 1 + KeyLength + 1 + 10;
+
+    /// <summary>
+    /// <c>Contract.RemainderSiteId</c> is set exactly when the mode is <c>DesignatedSite</c> (SPEC.md section 2), whose
+    /// stored number is 1; <c>LargestRemainder</c>'s is 0.
+    /// </summary>
+    public const string RemainderSiteCheck =
+        "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)";
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Customer> Customers => Set<Customer>();
@@ -67,6 +82,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.Property(x => x.PpaUnitPriceYenPerKwh).HasPrecision(UnitPricePrecision, UnitPriceScale);
             e.Property(x => x.TopUpUnitPriceYenPerKwh).HasPrecision(UnitPricePrecision, UnitPriceScale);
+            e.ToTable(t => t.HasCheckConstraint("CK_Contracts_RemainderSite", RemainderSiteCheck));
             e.HasIndex(x => x.CustomerId).IsUnique();
             References<Contract, Tenant>(e, x => x.TenantId);
             References<Contract, Customer>(e, x => x.CustomerId);
@@ -127,7 +143,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
 
         modelBuilder.Entity<Invoice>(e =>
         {
-            e.Property(x => x.Number).HasMaxLength(KeyLength);
+            e.Property(x => x.Number).HasMaxLength(InvoiceNumberLength);
             e.Property(x => x.TotalYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             References<Invoice, Tenant>(e, x => x.TenantId);

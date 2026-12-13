@@ -12,7 +12,7 @@ using PpaSettlement.Data;
 namespace PpaSettlement.Data.Migrations
 {
     [DbContext(typeof(SettlementDbContext))]
-    [Migration("20261213222701_Initial")]
+    [Migration("20261213224400_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -167,7 +167,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("Contracts");
+                    b.ToTable("Contracts", t =>
+                        {
+                            t.HasCheckConstraint("CK_Contracts_RemainderSite", "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.Customer", b =>
@@ -276,8 +279,8 @@ namespace PpaSettlement.Data.Migrations
 
                     b.Property<string>("Number")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
+                        .HasMaxLength(147)
+                        .HasColumnType("nvarchar(147)");
 
                     b.Property<Guid>("SettlementRunId")
                         .HasColumnType("uniqueidentifier");
