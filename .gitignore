@@ -5,7 +5,15 @@ bin/
 obj/
 TestResults/
 
-# Local settings and secrets; only the example file is committed
+# Editors and IDEs
+.vs/
+.idea/
+*.user
+
+# Local settings, secrets and certificates; only the example file is committed
 .env
 .env.*
 !.env.example
+appsettings.*.local.json
+secrets.json
+*.pfx
