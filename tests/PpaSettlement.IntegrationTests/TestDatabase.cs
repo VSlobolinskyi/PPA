@@ -1,0 +1,33 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Data;
+
+namespace PpaSettlement.IntegrationTests;
+
+/// <summary>
+/// A database of its own for one test, on the shared container of <see cref="SqlServerFixture"/>: a new name each
+/// time, so tests never see each other's rows. It is created by the first migration and dropped on dispose.
+/// </summary>
+public sealed class TestDatabase : IAsyncDisposable
+{
+    private readonly string _connectionString;
+
+    public TestDatabase(SqlServerFixture sql, string purpose)
+    {
+        Name = $"{purpose}_{Guid.NewGuid():N}";
+        _connectionString = new SqlConnectionStringBuilder(sql.ConnectionString) { InitialCatalog = Name }.ConnectionString;
+    }
+
+    /// <summary>The database's name on the container.</summary>
+    public string Name { get; }
+
+    /// <summary>A new context on this database. Its connection string holds the password: never print it.</summary>
+    public SettlementDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options);
+
+    public async ValueTask DisposeAsync()
+    {
+        await using var context = NewContext();
+        await context.Database.EnsureDeletedAsync();
+    }
+}
