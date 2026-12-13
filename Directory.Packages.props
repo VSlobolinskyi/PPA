@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Every package's version is set here, once, as an exact version ([x.y.z]); the projects name packages without a
+    version. Each project's packages.lock.json records the resolved graph with each package's content hash.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Data">
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="[10.0.15]" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="[10.0.15]" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[18.11.1]" />
+    <PackageVersion Include="xunit.v3" Version="[4.0.3]" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="[4.0.1]" />
+    <PackageVersion Include="FsCheck.Xunit.v3" Version="[3.6.0]" />
+    <PackageVersion Include="Testcontainers.MsSql" Version="[4.17.0]" />
+  </ItemGroup>
+
+</Project>

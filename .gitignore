@@ -1,1 +1,19 @@
 .local/
+
+# Build output
+bin/
+obj/
+TestResults/
+
+# Editors and IDEs
+.vs/
+.idea/
+*.user
+
+# Local settings, secrets and certificates; only the example file is committed
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+secrets.json
+*.pfx
