@@ -176,18 +176,19 @@ only, named last. How this repository does it today:
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
   restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
   not hold. `nuget.config` takes packages from nuget.org only.
-- **GitHub Actions:** each action in `.github/workflows/ci.yml` is pinned to a full commit SHA, its version in a
-  comment.
+- **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
+  commit SHA, its version in a comment.
 - **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
   integrity hash.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
   version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI; actionlint v1.7.12,
   which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in `ci.yml`.
-- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/`, its Linux binary checked against its
-  SHA-256 in `ci.yml`.
+- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
+  its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
   records no hash, so a local `dotnet tool restore` checks the version only. CI checks the hash: the migrations job
   pins the version and the package's SHA-512 as nuget.org publishes it, fails when the manifest names another
   version, restores the tool into its own empty package folder, and compares the downloaded package with that
-  SHA-512 before the tool, extracted from that download, runs.
+  SHA-512 before the tool, extracted from that download, runs. The deployment checks it the same way before it
+  builds the migrations bundle.
