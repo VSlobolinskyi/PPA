@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using PpaSettlement.Data;
 using Testcontainers.MsSql;
 
 namespace PpaSettlement.IntegrationTests;
@@ -24,7 +25,23 @@ public sealed class SqlServerFixture : IAsyncLifetime
     /// <summary>The container's connection string. It holds the password: never print or log it.</summary>
     public string ConnectionString => _container.GetConnectionString();
 
-    public async ValueTask InitializeAsync() => await _container.StartAsync();
+    /// <summary>
+    /// The database the tests share, migrated and written by the seed job when the container starts (SPEC.md section
+    /// 2: the seed job runs at the start of each integration test fixture). A test that writes, or needs an empty
+    /// database, makes its own <see cref="TestDatabase"/> instead.
+    /// </summary>
+    public TestDatabase Seeded { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+        Seeded = await TestDatabase.MigratedAsync(this, "seeded", CancellationToken.None);
+        await using var context = Seeded.NewContext();
+        if (await ReferenceDataSeed.RunAsync(context, CancellationToken.None) != SeedResult.Written)
+        {
+            throw new InvalidOperationException($"The seed job wrote nothing to the new database {Seeded.Name}");
+        }
+    }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
 
