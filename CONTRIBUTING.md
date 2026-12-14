@@ -1,7 +1,7 @@
 # How changes land
 
-This repository is written by AI coding agents (Claude) under the owner's direction, and reviewed by an AI review
-that did not write the change. Commits carry a `Co-Authored-By` trailer naming the agent.
+Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
+agent reviews judge each change. Commits carry a `Co-Authored-By` trailer naming the agent.
 
 ## Branches
 
@@ -49,7 +49,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 
 ### What a merge needs
 
-1. The checks pass: build, format, tests (unit, property, integration) and the leak scan.
+1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
+   check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
+   idempotent script applied twice to an empty SQL Server; and the leak scan over the pushed or proposed commits.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -77,3 +79,78 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
   type, promotions and back-merges left out. A hotfix adds its own entry in its pull request.
 - **Tags:** annotated (`git tag -a`), created and pushed first; the GitHub release is then made on that tag
   (`gh release create <tag> --verify-tag`), its notes the changelog entry.
+
+## Testing
+
+The rule is [`SPEC.md` section 10](SPEC.md#10-testing-rule); this section does not restate it. It names the kinds as
+the tests carry them, and how to run each.
+
+Every test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower case
+and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values.
+
+| Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
+|---|---|---|
+| `unit` | unit | yes |
+| `property` | property | yes |
+| `anchor` | anchor | none yet |
+| `pinned-run` | pinned run | none yet |
+| `integration` | integration | yes |
+| `isolation` | isolation | none yet |
+| `model-conformance` | model conformance | yes |
+
+Run every test, or one kind, from the repository's root:
+
+```sh
+dotnet test PpaSettlement.slnx
+dotnet test PpaSettlement.slnx --filter Kind=<kind>
+```
+
+The kinds with tests today:
+
+```sh
+dotnet test PpaSettlement.slnx --filter Kind=unit
+dotnet test PpaSettlement.slnx --filter Kind=property
+dotnet test PpaSettlement.slnx --filter Kind=model-conformance
+dotnet test PpaSettlement.slnx --filter Kind=integration
+```
+
+The filter of a kind with no tests yet runs none and exits 0. Integration and isolation tests start SQL Server in a
+container through Testcontainers, so Docker must be running for them. On CI the test job runs every test project and
+writes the passes and failures per kind to the job's summary.
+
+## Third-party code
+
+Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
+on it) is trusted by tier, and the build takes it only pinned.
+
+### Trust tiers
+
+| Tier | What | Before it is used |
+|---|---|---|
+| 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned, like everything else |
+| 2, established | Open-source packages, actions and tools with a public repository, a known maintainer, a licence that allows this use, and active releases | Its pull request names why it is needed and its licence; pinned |
+| 3, everything else | Anything that does not meet tier 2: a new or single-maintainer project, a fork, a copied script | Its source is read before use; it enters the build only once it meets tier 2 |
+
+**MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher would place them:
+they run with the developer's or the agent's access, not inside the build, so a tier 2 publisher's MCP server is
+treated as tier 3, and a tier 1 publisher's as tier 2.
+
+**A cloned repository is inspected before it is trusted:** its `.claude/` folder, its `.mcp.json`, and its git hooks
+(a hooks folder such as `.githooks/` or `.husky/`, and any `core.hooksPath` it asks for) are read before an agent or a
+developer works in it, because each can run commands as soon as the repository is trusted.
+
+### Pinned by hash
+
+NuGet packages, npm packages and GitHub Actions are pinned by hash. How this repository does it today:
+
+- **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
+  commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
+  restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
+  not hold. `nuget.config` takes packages from nuget.org only.
+- **GitHub Actions:** each action in `.github/workflows/ci.yml` is pinned to a full commit SHA, its version in a
+  comment.
+- **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
+  integrity hash.
+- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture; gitleaks, at the
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI. The `dotnet-ef`
+  local tool is pinned by exact version in `.config/dotnet-tools.json`, which records no hash.
