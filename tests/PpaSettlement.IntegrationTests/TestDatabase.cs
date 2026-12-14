@@ -46,6 +46,18 @@ public sealed class TestDatabase : IAsyncDisposable
         return database;
     }
 
+    /// <summary>A new database with every migration applied and the seed job's reference data written.</summary>
+    public static async Task<TestDatabase> SeededAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
+    {
+        var database = await MigratedAsync(sql, purpose, cancel);
+        await using var context = database.NewContext();
+        if (await ReferenceDataSeed.RunAsync(context, cancel) != SeedResult.Written)
+        {
+            throw new InvalidOperationException($"The seed job wrote nothing to the new database {database.Name}");
+        }
+        return database;
+    }
+
     /// <summary>
     /// Each table of the model with its row count and the checksum of its rows, read with plain SQL, so no tenant
     /// filter applies: two equal results mean no row was inserted, updated or deleted between them.
