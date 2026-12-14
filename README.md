@@ -32,7 +32,9 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
   "What a merge needs"). Commits carry a `Co-Authored-By` trailer naming the agent.
 - **Rules first:** `SPEC.md` holds every rule with its invariant, the bug it prevents, its test and its source. In its
-  own words: "Where the two disagree, the code is wrong, or this document is changed first in its own pull request."
+  own words: "Where the code and this document disagree, the code is wrong or this document changes: a change to
+  section 2's records lands in one pull request with the EF Core model and its migration, because rule R3's test fails
+  a pull request that changes one without the other; any other rule change lands first, in its own pull request."
 
 ## Layout
 

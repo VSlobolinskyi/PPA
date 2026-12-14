@@ -2,7 +2,9 @@
 
 The domain rules of this service, the invariants they imply, and the tests that prove them. AI agents wrote this
 document and the code from the owner's decisions; the owner approves this document before any code exists. The code
-implements this document. Where the two disagree, the code is wrong, or this document is changed first in its own pull
+implements this document. Where the code and this document disagree, the code is wrong or this document changes: a
+change to section 2's records lands in one pull request with the EF Core model and its migration, because rule R3's
+test fails a pull request that changes one without the other; any other rule change lands first, in its own pull
 request. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL Server, xUnit with FsCheck, and Testcontainers.
 
 How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records), and
