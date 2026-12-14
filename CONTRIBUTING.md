@@ -16,9 +16,9 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 Nothing is committed directly to these three; every change reaches them by pull request.
 
 GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan` and
-`bicep` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is not a
-promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to date
-with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
+`bicep` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is
+not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to
+date with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
 opens and merges every pull request, and GitHub lets no author approve their own; the independent review is the
 agents' (see "What a merge needs").
 
@@ -65,7 +65,7 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
    checks against its pinned SHA-512 whether or not a migration exists; the leak scan over the pushed or proposed
    commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
-   `infra/main.bicepparam` compiled, and the lint with every warning a failure.
+   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
