@@ -21,6 +21,12 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>The database's name on the container.</summary>
     public string Name { get; }
 
+    /// <summary>
+    /// The connection string, for a host under test to read from its configuration. It holds the password: never print
+    /// or log it.
+    /// </summary>
+    public string ConnectionString => _connectionString;
+
     /// <summary>A new context on this database. Its connection string holds the password: never print it.</summary>
     public SettlementDbContext NewContext() =>
         new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options);

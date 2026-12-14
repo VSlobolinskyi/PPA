@@ -17,10 +17,13 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The API, hosted in memory on a container database, for the tests of its routes. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>
