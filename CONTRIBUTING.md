@@ -15,8 +15,8 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations` and `leak-scan`
-to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is not a
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan` and
+`bicep` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is not a
 promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to date
 with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
 opens and merges every pull request, and GitHub lets no author approve their own; the independent review is the
@@ -63,8 +63,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
    check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
    idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
-   checks against its pinned SHA-512 whether or not a migration exists; and the leak scan over the pushed or
-   proposed commits.
+   checks against its pinned SHA-512 whether or not a migration exists; the leak scan over the pushed or proposed
+   commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
+   `infra/main.bicepparam` compiled, and the lint with every warning a failure.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -73,8 +74,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations` and `leak-scan` on that
-   exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan` and `bicep` on
+   that exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
    on pull requests only).
 
 ## Versions
