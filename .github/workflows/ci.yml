@@ -21,9 +21,9 @@ env:
   # SQL Server 2022 CU28 GDR1, pinned by digest: the image the integration tests' fixture names.
   SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
 
-# The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`, `migrations` and
-# `leak-scan` on all three branches, `promotion` on `integration` and `main` only. Renaming a job needs the rules
-# changed too.
+# The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`, `migrations`,
+# `leak-scan` and `bicep` on all three branches, `promotion` on `integration` and `main` only. Renaming a job needs the
+# rules changed too.
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -288,10 +288,9 @@ jobs:
           echo "$BICEP_SHA256  $dir/bicep" | sha256sum --check --strict
           chmod +x "$dir/bicep"
           echo "$dir" >> "$GITHUB_PATH"
-      - name: Build infra/main.bicep
-        run: bicep build infra/main.bicep --stdout > /dev/null
       # main.bicepparam reads every value from the environment. Placeholders of the right shape let it compile here,
-      # so a parameter renamed or added in main.bicep without the same change in main.bicepparam fails this job.
+      # together with main.bicep, the template it names: an error in either fails this job, and so does a parameter
+      # renamed or added in main.bicep without the same change in main.bicepparam.
       # PPA_PROFILE stays unset: the default profile is the one compiled.
       - name: Build infra/main.bicepparam with placeholder values
         env:
