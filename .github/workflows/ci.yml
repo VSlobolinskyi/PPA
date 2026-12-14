@@ -21,8 +21,9 @@ env:
   # SQL Server 2022 CU28 GDR1, pinned by digest: the image the integration tests' fixture names.
   SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
 
-# The job names `build`, `test`, `migrations`, `leak-scan` and `promotion` are the required checks of the branch rules
-# (CONTRIBUTING.md, "Branches"): renaming a job needs the rules changed too.
+# The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`, `migrations` and
+# `leak-scan` on all three branches, `promotion` on `integration` and `main` only. Renaming a job needs the rules
+# changed too.
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -136,10 +137,17 @@ jobs:
       # version must be the pinned one. The restore then downloads the package into this job's own package folder,
       # empty until now, and extracts the tool from that download; the downloaded package is hashed and compared with
       # the pinned SHA-512 before the tool runs, so the files that run come from the package checked. This check
-      # depends on an empty package folder: never add a NuGet cache to this job. The later steps use the same folder
-      # (NUGET_PACKAGES, through GITHUB_ENV: a job's own env cannot name the runner's temporary folder).
+      # depends on an empty package folder: never add a NuGet cache to this job. A fresh CLI home keeps a tool resolver
+      # cache from skipping the download. The later steps use the same folder and home (NUGET_PACKAGES and
+      # DOTNET_CLI_HOME, through GITHUB_ENV: a job's own env cannot name the runner's temporary folder). The manifest
+      # holds dotnet-ef alone: the restore would install any other tool unchecked.
       - name: Restore dotnet-ef, checked against its SHA-512
         run: |
+          tools="$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["tools"])))' .config/dotnet-tools.json)"
+          if [ "$tools" != "dotnet-ef" ]; then
+            echo "::error::.config/dotnet-tools.json lists a tool besides dotnet-ef, which the restore would install unchecked: add its version and SHA-512 here first."
+            exit 1
+          fi
           version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::.config/dotnet-tools.json names a dotnet-ef version that is not of the form x.y.z."
@@ -154,7 +162,10 @@ jobs:
             echo "::error::The package folder $NUGET_PACKAGES is not empty: the check needs the restore to download the package."
             exit 1
           fi
+          export DOTNET_CLI_HOME="$RUNNER_TEMP/dotnet-cli-home"
+          mkdir -p "$DOTNET_CLI_HOME"
           echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_HOME=$DOTNET_CLI_HOME" >> "$GITHUB_ENV"
           dotnet tool restore
           package="$NUGET_PACKAGES/dotnet-ef/$version/dotnet-ef.$version.nupkg"
           if [ ! -f "$package" ]; then

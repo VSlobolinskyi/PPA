@@ -29,7 +29,7 @@ The checks, all always:
   `<path>:<rule>:<line>` drops it wherever it is found, in the staged lines and in any commit;
   `<commit>:<path>:<rule>:<line>` drops it in that commit only (a push or `--range`), `<commit>` the full id, of
   which the hit line prints the first 8 characters. `<path>`, `<line>` and `<rule>` are as the hit line prints
-  them, a gitleaks rule without its `gitleaks:`;
+  them, a gitleaks rule without its `gitleaks:` (a path the hit line masks as `***` gives no fingerprint to copy);
 - this machine's paths (the checkout, the main checkout, home, temp) in every spelling (back, forward and doubled
   slashes; `/d/...`, `/mnt/d/...`, `/cygdrive/d/...`; any case), the login name as a word;
 - the developer's own deny file, untracked: `git-leak-scan/deny.txt` in the main checkout's `.local` folder; one

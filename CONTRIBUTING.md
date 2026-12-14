@@ -1,9 +1,9 @@
 # How changes land
 
 Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
-agent reviews judge each change. Commits carry a trailer naming the agent as their last line, today
-`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; "the agent's `Co-Authored-By` trailer" below means this
-line.
+agent reviews judge each change. Commits end with the agent's `Co-Authored-By` trailer, a line of the form
+`Co-Authored-By: <the agent> <noreply@anthropic.com>`; today's, for example, reads
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Branches
 
@@ -73,8 +73,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: every job on that exact commit, every suite and the
-   migrations applied to a scratch database among them.
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations` and `leak-scan` on that
+   exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
+   on pull requests only).
 
 ## Versions
 
@@ -87,7 +88,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 - **Release candidates:** the version is fixed before the first promotion of a release, by its `chore(release):
   prepare vX.Y.Z` pull request (see "Changelog"); that promotion is `rc.1`, each later promotion of the same version
   raises N by one, and a new version starts again at `rc.1`. A later promotion that carries a change raising the
-  version further starts that new version at `rc.1`. Any promotion after the first updates the changelog entry
+  version further starts that new version at `rc.1`, fixed by a new `chore(release): prepare vX.Y.Z` work pull
+  request whose entry replaces the candidate's. Any promotion after the first updates the changelog entry
   first, by a `chore(release)` work pull request: a later promotion of the same version opens once that pull request
   has merged since the previous candidate, its entry then holding the work since the last release.
 - **Changelog:** before the first promotion of a version, a work pull request `chore(release): prepare vX.Y.Z` adds
