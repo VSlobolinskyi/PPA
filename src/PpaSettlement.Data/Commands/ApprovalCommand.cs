@@ -9,7 +9,7 @@ namespace PpaSettlement.Data.Commands;
 /// issues the invoice. Returns the approval's id.
 /// </summary>
 [Writer("the approval command")]
-public sealed record ApprovalCommand(Guid TenantId, Guid InvoiceId, string ApprovedBy) : ICommand<Guid>;
+public sealed record ApprovalCommand(Guid TenantId, Guid InvoiceId, string ApprovedBy) : ISettlementCommand<Guid>;
 
 public sealed class ApprovalCommandValidator : CommandValidator<ApprovalCommand>
 {

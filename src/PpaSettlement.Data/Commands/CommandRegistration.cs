@@ -1,4 +1,3 @@
-using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,20 +10,20 @@ public static class CommandRegistration
     /// Registers the four commands' handlers and validators, and the pipeline every command runs through: its
     /// validators first (<see cref="CommandValidationBehavior{TRequest,TResponse}"/>), then its tenant and transaction
     /// (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/>). The caller registers
-    /// <see cref="SettlementDbContext"/>, scoped, and sends each command in a scope of its own. The commands and
-    /// validators of <paramref name="more"/> are registered too, with the same pipeline. Today the integration tests
-    /// call it; no route does (rule R1).
+    /// <see cref="SettlementDbContext"/>, scoped, and sends each command in a scope of its own. The behaviours apply
+    /// to every <see cref="ISettlementCommand"/> the container has a handler for. Today the integration tests call it;
+    /// no route does (rule R1).
     /// </summary>
-    public static IServiceCollection AddSettlementCommands(this IServiceCollection services, params Assembly[] more)
+    public static IServiceCollection AddSettlementCommands(this IServiceCollection services)
     {
-        Assembly[] assemblies = [typeof(CommandRegistration).Assembly, .. more];
+        var assembly = typeof(CommandRegistration).Assembly;
         services.AddMediatR(config =>
         {
-            config.RegisterServicesFromAssemblies(assemblies);
+            config.RegisterServicesFromAssembly(assembly);
             config.AddOpenBehavior(typeof(CommandValidationBehavior<,>));
             config.AddOpenBehavior(typeof(CommandTransactionBehavior<,>));
         });
-        services.AddValidatorsFromAssemblies(assemblies);
+        services.AddValidatorsFromAssembly(assembly);
         return services;
     }
 }

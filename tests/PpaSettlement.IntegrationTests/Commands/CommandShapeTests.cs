@@ -34,6 +34,12 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.Equal(TestOnlyCommandHandlers.Failure, thrown.Message);
         Assert.Equal(before, await database.TableStatesAsync(cancel));
 
+        // The rollback after this one fails (its transaction is gone with the connection); the handler's own
+        // exception is still the one that reaches the caller.
+        var lost = await Record.ExceptionAsync(() => host.SendAsync(new WritesThenLosesTheConnection(tenant), cancel));
+        Assert.IsType<ConnectionLost>(lost);
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+
         var invalid = await host.SendAsync(new WritesWhenValid(tenant, EnergyWh: -1), cancel);
         Assert.Equal((CommandErrorCode?)CommandErrorCode.InvalidInput, invalid.Error?.Code);
         // Ignoring case: FluentValidation's property-name resolver is process-wide, and the API's host, which other
@@ -45,6 +51,88 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.True(written.Succeeded, written.ToString());
         var after = await database.TableStatesAsync(cancel);
         Assert.Equal(before["GenerationReadings"].Rows + 1, after["GenerationReadings"].Rows);
+    }
+
+    /// <summary>
+    /// SPEC.md section 2: a validator's failure is <c>InvalidInput</c>, decided before anything else, so no database
+    /// transaction starts and nothing is written. Among the inputs: a null reading in a reading command's values, and a
+    /// settlement command with no billing month (<c>default(DateOnly)</c>). The same host then starts one transaction
+    /// for a valid command, so the count is read.
+    /// </summary>
+    [Fact]
+    public async Task InvalidInputStartsNoTransaction()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "invalid", cancel);
+        await using var host = new CommandHost(database);
+        var a = Seeded.Tenant("tenant-a");
+        var before = await database.TableStatesAsync(cancel);
+
+        var invalid = new List<(string Case, ISettlementCommand Command)>
+        {
+            ("a null reading", new ReadingCommand(a.Id, [null!])),
+            ("a reading off the half-hour", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval.AddMinutes(10), 1)])),
+            ("no billing month", new SettlementCommand(a.Id, a.Customer, default)),
+            ("a billing month not on day 1", new SettlementCommand(a.Id, a.Customer, Month.AddDays(1))),
+            ("no tenant id", new SettlementCommand(Guid.Empty, a.Customer, Month)),
+            ("a test-only command's own rule", new WritesWhenValid(a.Id, EnergyWh: -1)),
+        };
+        var wrong = new List<string>();
+        foreach (var (name, command) in invalid)
+        {
+            var error = (await host.SendAsync(command, cancel)).Error;
+            if (error?.Code != CommandErrorCode.InvalidInput)
+            {
+                wrong.Add($"{name}: expected InvalidInput, got {error?.ToString() ?? "success"}");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, "Commands that answered otherwise:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
+        Assert.Equal(0, host.TransactionsStarted);
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+
+        Assert.True((await host.SendAsync(new WritesWhenValid(a.Id), cancel)).Succeeded);
+        Assert.Equal(1, host.TransactionsStarted);
+    }
+
+    /// <summary>
+    /// Rule T1: a command never changes the tenant of the context it runs on. On a context already scoped to tenant A,
+    /// a command for tenant B is refused before it runs, writing nothing, and the context stays tenant A's; a command
+    /// for tenant A runs, and the context is tenant A's after it. On a context with no tenant, a command leaves it with
+    /// none.
+    /// </summary>
+    [Fact]
+    public async Task CommandKeepsTheContextsTenant()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "keeptenant", cancel);
+        await using var host = new CommandHost(database);
+        var a = Seeded.Tenant("tenant-a");
+        var b = Seeded.Tenant("tenant-b");
+        var before = await database.TableStatesAsync(cancel);
+
+        await host.InScopeAsync(async (context, mediator) =>
+        {
+            context.CurrentTenantId = a.Id;
+            var refused = await Record.ExceptionAsync(() => mediator.Send(new WritesWhenValid(b.Id, EnergyWh: 5), cancel));
+            Assert.IsType<InvalidOperationException>(refused);
+            Assert.DoesNotContain(a.Id.ToString(), refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(b.Id.ToString(), refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(a.Id, context.CurrentTenantId);
+            Assert.Equal(before, await database.TableStatesAsync(cancel));
+
+            Assert.True((await mediator.Send(new WritesWhenValid(a.Id, EnergyWh: 5), cancel)).Succeeded);
+            Assert.Equal(a.Id, context.CurrentTenantId);
+        });
+
+        await host.InScopeAsync(async (context, mediator) =>
+        {
+            Assert.True((await mediator.Send(new WritesWhenValid(b.Id, EnergyWh: 5), cancel)).Succeeded);
+            Assert.Null(context.CurrentTenantId);
+        });
+
+        var after = await database.TableStatesAsync(cancel);
+        Assert.Equal(before["GenerationReadings"].Rows + 2, after["GenerationReadings"].Rows);
     }
 
     /// <summary>
@@ -69,7 +157,7 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
 
         var none = Guid.NewGuid();
         var noTenant = Guid.NewGuid();
-        var expected = new List<(string Case, ICommand Command, CommandErrorCode Code, string? Message)>
+        var expected = new List<(string Case, ISettlementCommand Command, CommandErrorCode Code, string? Message)>
         {
             ("a plant of no record", Reading(a.Id, ReadingSource.Plant, none), CommandErrorCode.NotFound, NotFound(nameof(Plant), none)),
             ("a site of no record", Reading(a.Id, ReadingSource.Site, none), CommandErrorCode.NotFound, NotFound(nameof(Site), none)),

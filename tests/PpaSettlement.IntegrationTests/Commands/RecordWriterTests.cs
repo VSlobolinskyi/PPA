@@ -18,18 +18,21 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// <summary>
     /// Rule R2: running a command changes only the records it is the writer of. Nothing here is a list: the tables come
     /// from the model, each record's writer from its <c>Writer:</c> line in SPEC.md section 2, and the commands from
-    /// the code (every <see cref="ICommand"/> of the data project and of this test project, each naming its writer
+    /// the code (every <see cref="ISettlementCommand"/> of the data project and of this test project, each naming its writer
     /// with <see cref="WriterAttribute"/>). On a seeded database, it runs each command under each tenant, whatever the
     /// command answers, then the seed job a second time, and after each compares every table: a table that changed
-    /// is named with its record when the record's writer is not the one that ran. A <c>Writer:</c> line naming a
-    /// writer the code does not have, a record of the model with no such line, and a command named as no record's
-    /// writer fail too.
+    /// is named with its record when the record's writer is not the one that ran. The commands run in the chain's
+    /// order, the order in which SPEC.md section 2 lists each one's first record (readings, then the run, the invoice,
+    /// the approval), each with an input built from the rows there just before it runs, so each one finds what the one
+    /// before it wrote. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no
+    /// such line, and a command named as no record's writer fail too.
     /// </summary>
     [Fact]
     public async Task CommandsWriteOnlyTheirRecords()
     {
         var cancel = TestContext.Current.CancellationToken;
-        var writers = SpecSection2.Read(RepositoryRoot.Find()).ToDictionary(r => r.Name, r => r.Writer, StringComparer.Ordinal);
+        var spec = SpecSection2.Read(RepositoryRoot.Find());
+        var writers = spec.ToDictionary(r => r.Name, r => r.Writer, StringComparer.Ordinal);
         await using var database = await TestDatabase.SeededAsync(sql, "writers", cancel);
         var records = RecordsByTable(database);
         var commands = CommandTypes();
@@ -50,16 +53,26 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
             {
                 wrong.Add($"{type.Name}: a command that names no writer ([Writer])");
             }
-            else if (type.Assembly == typeof(ICommand).Assembly && !writers.ContainsValue(writer))
+            else if (type.Assembly == typeof(ISettlementCommand).Assembly && !writers.ContainsValue(writer))
             {
                 wrong.Add($"{type.Name}: names its writer \"{writer}\", which SPEC.md section 2 names for no record");
             }
         }
 
+        // The chain's order: by the position of the first record SPEC.md section 2 names each command the writer of; a
+        // command named for no record last; commands of one writer (a test-only one beside its writer's) by name.
+        var firstRecord = spec.Select((record, position) => (record.Writer, position))
+            .GroupBy(w => w.Writer, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(w => w.position), StringComparer.Ordinal);
+        var chain = commands.Where(c => c.Value is not null)
+            .OrderBy(c => firstRecord.GetValueOrDefault(c.Value!, int.MaxValue))
+            .ThenBy(c => c.Key.FullName, StringComparer.Ordinal)
+            .ToList();
+
         await using var host = new CommandHost(database);
         foreach (var tenant in new[] { Seeded.Tenant("tenant-a"), Seeded.Tenant("tenant-b") })
         {
-            foreach (var (type, writer) in commands.Where(c => c.Value is not null).OrderBy(c => c.Key.FullName, StringComparer.Ordinal))
+            foreach (var (type, writer) in chain)
             {
                 var command = await InputAsync(type, tenant, database, cancel);
                 if (command is null)
@@ -129,16 +142,17 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// ones, which run through the same pipeline.
     /// </summary>
     private static Dictionary<Type, string?> CommandTypes() =>
-        new[] { typeof(ICommand).Assembly, typeof(RecordWriterTests).Assembly }
+        new[] { typeof(ISettlementCommand).Assembly, typeof(RecordWriterTests).Assembly }
             .SelectMany(a => a.GetTypes())
-            .Where(t => t.IsClass && !t.IsAbstract && typeof(ICommand).IsAssignableFrom(t))
+            .Where(t => t.IsClass && !t.IsAbstract && typeof(ISettlementCommand).IsAssignableFrom(t))
             .ToDictionary(t => t, t => t.GetCustomAttribute<WriterAttribute>()?.Name);
 
     /// <summary>
-    /// The input a command runs with under <paramref name="tenant"/>, from the seeded rows. A command this method does
-    /// not know gets one when its first parameter is the tenant and every other one has a default.
+    /// The input a command runs with under <paramref name="tenant"/>, from the rows there when it is called, just before
+    /// the command runs. A command this method does not know gets one when its first parameter is the tenant and every
+    /// other one has a default.
     /// </summary>
-    private static async Task<ICommand?> InputAsync(
+    private static async Task<ISettlementCommand?> InputAsync(
         Type type, Seeded.TenantIds tenant, TestDatabase database, CancellationToken cancel)
     {
         var month = ReferenceDataSeed.BillingMonth;
@@ -156,8 +170,11 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
         {
             return new SettlementCommand(tenant.Id, tenant.Customer, month);
         }
-        // While no command writes a run or an invoice, and the seed job writes neither, there is none to name: the
-        // invoicing and approval commands get an id of no record, answer NotFound and are still run and compared.
+        // The invoicing command takes the month's latest run, and the approval command the month's latest invoice, as
+        // the settlement and invoicing commands just before them in the chain wrote them. Today neither of those
+        // writes anything, and the seed job writes no run or invoice, so both get an id of no record, answer NotFound,
+        // and are still run and compared. Once the settlement command writes a run, the invoicing command runs on it
+        // here, and once that writes an invoice, the approval command runs on that.
         if (type == typeof(InvoicingCommand))
         {
             var run = await context.SettlementRuns
@@ -176,6 +193,6 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
         var constructor = type.GetConstructors().FirstOrDefault(c => c.GetParameters() is [{ } first, ..] parameters
             && first.ParameterType == typeof(Guid)
             && parameters.Skip(1).All(p => p.HasDefaultValue));
-        return constructor?.Invoke([tenant.Id, .. constructor.GetParameters().Skip(1).Select(p => p.DefaultValue)]) as ICommand;
+        return constructor?.Invoke([tenant.Id, .. constructor.GetParameters().Skip(1).Select(p => p.DefaultValue)]) as ISettlementCommand;
     }
 }

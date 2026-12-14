@@ -37,25 +37,61 @@ public sealed class TestDatabase : IAsyncDisposable
             CurrentTenantId = tenant,
         };
 
-    /// <summary>A new database with every migration applied.</summary>
+    /// <summary>
+    /// A new database with every migration applied. When the migration fails, the database is dropped before the
+    /// failure goes on, so a failed setup leaves nothing on the shared container.
+    /// </summary>
     public static async Task<TestDatabase> MigratedAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
     {
         var database = new TestDatabase(sql, purpose);
-        await using var context = database.NewContext();
-        await context.Database.MigrateAsync(cancel);
+        await DroppedOnFailureAsync(database, async () =>
+        {
+            await using var context = database.NewContext();
+            await context.Database.MigrateAsync(cancel);
+        });
         return database;
     }
 
-    /// <summary>A new database with every migration applied and the seed job's reference data written.</summary>
+    /// <summary>
+    /// A new database with every migration applied and the seed job's reference data written; dropped, as in
+    /// <see cref="MigratedAsync"/>, when the seeding fails.
+    /// </summary>
     public static async Task<TestDatabase> SeededAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
     {
         var database = await MigratedAsync(sql, purpose, cancel);
-        await using var context = database.NewContext();
-        if (await ReferenceDataSeed.RunAsync(context, cancel) != SeedResult.Written)
+        await DroppedOnFailureAsync(database, async () =>
         {
-            throw new InvalidOperationException($"The seed job wrote nothing to the new database {database.Name}");
-        }
+            await using var context = database.NewContext();
+            if (await ReferenceDataSeed.RunAsync(context, cancel) != SeedResult.Written)
+            {
+                throw new InvalidOperationException($"The seed job wrote nothing to the new database {database.Name}");
+            }
+        });
         return database;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="setup"/>; when it throws, drops the database and lets the setup's exception go on. A drop
+    /// that fails too is not reported over it: the setup's failure is the cause.
+    /// </summary>
+    private static async Task DroppedOnFailureAsync(TestDatabase database, Func<Task> setup)
+    {
+        try
+        {
+            await setup();
+        }
+        catch
+        {
+            try
+            {
+                await database.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Dropped on purpose: see the summary.
+            }
+            throw;
+        }
     }
 
     /// <summary>

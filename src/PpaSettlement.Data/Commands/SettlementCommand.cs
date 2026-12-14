@@ -9,16 +9,22 @@ namespace PpaSettlement.Data.Commands;
 /// its intervals and allocations. Returns the run's id.
 /// </summary>
 [Writer("the settlement command")]
-public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly BillingMonth) : ICommand<Guid>;
+public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly BillingMonth) : ISettlementCommand<Guid>;
 
 public sealed class SettlementCommandValidator : CommandValidator<SettlementCommand>
 {
     public SettlementCommandValidator()
     {
         RuleFor(c => c.CustomerId).NotEmpty();
-        RuleFor(c => c.BillingMonth).Must(month => month.Day == 1)
-            .WithMessage("'{PropertyName}' must be the first day of a month (rule H2).");
+        RuleFor(c => c.BillingMonth).Must(month => month.Day == 1 && month >= Earliest && month < After)
+            .WithMessage("'{PropertyName}' must be the first day of a month from 2000 to 2099 (rule H2).");
     }
+
+    /// <summary>
+    /// The months a billing month may be: from 2000 to 2099. Wider than any data the service holds, and narrow enough
+    /// to refuse <c>default(DateOnly)</c> (0001-01-01), which a caller that forgot the month sends.
+    /// </summary>
+    private static readonly DateOnly Earliest = new(2000, 1, 1), After = new(2100, 1, 1);
 }
 
 /// <summary>

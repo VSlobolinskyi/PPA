@@ -31,6 +31,11 @@ public enum CommandErrorCode
 }
 
 /// <summary>A command's typed error: its code and a message naming the cause.</summary>
+/// <param name="Code">Why the command failed.</param>
+/// <param name="Message">
+/// The cause, as plain text: it can carry the command's own input (an id, a field's value), so whoever shows it in a
+/// page or a markup format escapes it first.
+/// </param>
 public sealed record CommandError(CommandErrorCode Code, string Message)
 {
     /// <summary>No <paramref name="record"/> of the command's tenant has the id <paramref name="id"/>.</summary>

@@ -7,7 +7,7 @@ namespace PpaSettlement.Data.Commands;
 /// A command of SPEC.md section 2: it takes the tenant first, and the pipeline runs it under that tenant, in one
 /// database transaction (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/>).
 /// </summary>
-public interface ICommand
+public interface ISettlementCommand
 {
     /// <summary>
     /// The tenant the command runs for, its first member: the context's <c>CurrentTenantId</c> while it runs, so it
@@ -17,7 +17,7 @@ public interface ICommand
 }
 
 /// <summary>A command whose success returns a <typeparamref name="T"/>, and whose failure a typed error.</summary>
-public interface ICommand<T> : ICommand, IRequest<CommandResult<T>>;
+public interface ISettlementCommand<T> : ISettlementCommand, IRequest<CommandResult<T>>;
 
 /// <summary>
 /// The writer a command is, as SPEC.md section 2 names it under each record's heading ("Writer: the reading
@@ -31,7 +31,7 @@ public sealed class WriterAttribute(string name) : Attribute
 
 /// <summary>The rule every command's input shares: a tenant.</summary>
 public abstract class CommandValidator<TCommand> : AbstractValidator<TCommand>
-    where TCommand : ICommand
+    where TCommand : ISettlementCommand
 {
     protected CommandValidator() => RuleFor(c => c.TenantId).NotEmpty();
 }

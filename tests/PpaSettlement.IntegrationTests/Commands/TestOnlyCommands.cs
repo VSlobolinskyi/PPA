@@ -11,15 +11,25 @@ namespace PpaSettlement.IntegrationTests.Commands;
 
 /// <summary>Writes a reading, saves it, then fails with a typed error.</summary>
 [Writer("the reading command")]
-public sealed record WritesThenFails(Guid TenantId) : ICommand<int>;
+public sealed record WritesThenFails(Guid TenantId) : ISettlementCommand<int>;
 
 /// <summary>Writes a reading, saves it, then throws.</summary>
 [Writer("the reading command")]
-public sealed record WritesThenThrows(Guid TenantId) : ICommand<int>;
+public sealed record WritesThenThrows(Guid TenantId) : ISettlementCommand<int>;
+
+/// <summary>
+/// Writes a reading, saves it, closes the connection under its transaction (which ends the transaction on the server,
+/// as a dropped connection does, so a rollback after it fails), then throws <see cref="ConnectionLost"/>.
+/// </summary>
+[Writer("the reading command")]
+public sealed record WritesThenLosesTheConnection(Guid TenantId) : ISettlementCommand<int>;
+
+/// <summary>The exception <see cref="WritesThenLosesTheConnection"/> throws: the cause its caller must see.</summary>
+public sealed class ConnectionLost(string message) : Exception(message);
 
 /// <summary>Writes a reading of <paramref name="EnergyWh"/> and succeeds; its validator refuses a negative value.</summary>
 [Writer("the reading command")]
-public sealed record WritesWhenValid(Guid TenantId, long EnergyWh = 0) : ICommand<int>;
+public sealed record WritesWhenValid(Guid TenantId, long EnergyWh = 0) : ISettlementCommand<int>;
 
 public sealed class WritesWhenValidValidator : CommandValidator<WritesWhenValid>
 {
@@ -29,6 +39,7 @@ public sealed class WritesWhenValidValidator : CommandValidator<WritesWhenValid>
 public sealed class TestOnlyCommandHandlers(SettlementDbContext context)
     : IRequestHandler<WritesThenFails, CommandResult<int>>,
         IRequestHandler<WritesThenThrows, CommandResult<int>>,
+        IRequestHandler<WritesThenLosesTheConnection, CommandResult<int>>,
         IRequestHandler<WritesWhenValid, CommandResult<int>>
 {
     /// <summary>The message of each test-only failure.</summary>
@@ -45,6 +56,15 @@ public sealed class TestOnlyCommandHandlers(SettlementDbContext context)
     {
         await WriteReadingAsync(0, cancellationToken);
         throw new InvalidOperationException(Failure);
+    }
+
+    public async Task<CommandResult<int>> Handle(WritesThenLosesTheConnection request, CancellationToken cancellationToken)
+    {
+        await WriteReadingAsync(0, cancellationToken);
+        // Closing the connection rolls its pending transaction back on the server; the transaction object left behind
+        // refuses a rollback.
+        await context.Database.GetDbConnection().CloseAsync();
+        throw new ConnectionLost(Failure);
     }
 
     public async Task<CommandResult<int>> Handle(WritesWhenValid request, CancellationToken cancellationToken)

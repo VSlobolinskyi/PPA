@@ -9,7 +9,7 @@ namespace PpaSettlement.Data.Commands;
 /// written as a draft <c>Invoice</c> with its lines and tax lines. Returns the invoice's id.
 /// </summary>
 [Writer("the invoicing command")]
-public sealed record InvoicingCommand(Guid TenantId, Guid SettlementRunId) : ICommand<Guid>;
+public sealed record InvoicingCommand(Guid TenantId, Guid SettlementRunId) : ISettlementCommand<Guid>;
 
 public sealed class InvoicingCommandValidator : CommandValidator<InvoicingCommand>
 {

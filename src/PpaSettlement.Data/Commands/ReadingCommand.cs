@@ -20,14 +20,15 @@ public sealed record ReadingValue(ReadingSource Source, Guid SourceId, DateTime 
 /// <c>Version</c>. Returns the count written.
 /// </summary>
 [Writer("the reading command")]
-public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> Values) : ICommand<int>;
+public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> Values) : ISettlementCommand<int>;
 
 public sealed class ReadingCommandValidator : CommandValidator<ReadingCommand>
 {
     public ReadingCommandValidator()
     {
         RuleFor(c => c.Values).NotEmpty();
-        RuleForEach(c => c.Values).ChildRules(value =>
+        // A null value is refused here; the child rules below are not run on it.
+        RuleForEach(c => c.Values).NotNull().ChildRules(value =>
         {
             value.RuleFor(v => v.Source).IsInEnum();
             value.RuleFor(v => v.SourceId).NotEmpty();
