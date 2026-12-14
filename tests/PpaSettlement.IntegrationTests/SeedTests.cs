@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
 using PpaSettlement.Data;
@@ -60,5 +61,136 @@ public sealed class SeedTests(SqlServerFixture sql)
         }
         var after = await database.TableStatesAsync(cancel);
         Assert.Equal(written, after);
+    }
+
+    /// <summary>
+    /// Two seed runs started at once on one empty database write the reference data once: the test holds the seed's
+    /// lock while both runs start, so both are under way together, then lets go. One run writes, the other waits for
+    /// its commit, finds the tenants and writes nothing, and the database holds one set of reference data.
+    /// </summary>
+    [Fact]
+    public async Task TwoSeedRunsAtOnceWriteOnce()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.MigratedAsync(sql, "seed_race", cancel);
+        await using var once = await TestDatabase.MigratedAsync(sql, "seed_once", cancel);
+        await using (var context = once.NewContext())
+        {
+            Assert.Equal(SeedResult.Written, await ReferenceDataSeed.RunAsync(context, cancel));
+        }
+        var expected = await once.TableStatesAsync(cancel);
+
+        SeedResult[] results;
+        await using (var holder = await SeedLockHolder.TakeAsync(database, cancel))
+        {
+            await using var first = database.NewContext();
+            await using var second = database.NewContext();
+            var runs = new[]
+            {
+                Task.Run(() => ReferenceDataSeed.RunAsync(first, cancel), cancel),
+                Task.Run(() => ReferenceDataSeed.RunAsync(second, cancel), cancel),
+            };
+            await holder.WaitForWaitersAsync(database, 2, TimeSpan.FromSeconds(20), cancel);
+            await holder.ReleaseAsync(cancel);
+            results = await Task.WhenAll(runs);
+        }
+
+        Assert.Equal([SeedResult.Written, SeedResult.TenantExists], results.Order());
+        Assert.Equal(expected, await database.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// A run whose lock is not granted within its timeout fails with a <see cref="TimeoutException"/> saying so, and
+    /// writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task SeedLockNotGrantedWritesNothing()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.MigratedAsync(sql, "seed_locked", cancel);
+        var before = await database.TableStatesAsync(cancel);
+
+        await using (var holder = await SeedLockHolder.TakeAsync(database, cancel))
+        await using (var context = database.NewContext())
+        {
+            var error = await Assert.ThrowsAsync<TimeoutException>(
+                () => ReferenceDataSeed.RunAsync(context, TimeSpan.FromSeconds(1), cancel));
+            Assert.Contains("lock", error.Message, StringComparison.Ordinal);
+            Assert.Contains("not granted", error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+        Assert.All(before.Values, t => Assert.Equal(0, t.Rows));
+    }
+
+    /// <summary>
+    /// The seed's lock held by the test on a connection of its own, in a transaction, as a run holds it; released by
+    /// <see cref="ReleaseAsync"/> or on dispose.
+    /// </summary>
+    private sealed class SeedLockHolder : IAsyncDisposable
+    {
+        private readonly SqlConnection _connection;
+        private SqlTransaction? _transaction;
+
+        private SeedLockHolder(SqlConnection connection, SqlTransaction transaction)
+        {
+            _connection = connection;
+            _transaction = transaction;
+        }
+
+        public static async Task<SeedLockHolder> TakeAsync(TestDatabase database, CancellationToken cancel)
+        {
+            var connection = new SqlConnection(database.ConnectionString);
+            await connection.OpenAsync(cancel);
+            var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancel);
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText =
+                "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = N'Exclusive', " +
+                "@LockOwner = N'Transaction', @LockTimeout = 0; SELECT @result;";
+            command.Parameters.AddWithValue("@resource", ReferenceDataSeed.LockResource);
+            var result = (int)(await command.ExecuteScalarAsync(cancel))!;
+            Assert.Equal(0, result);
+            return new SeedLockHolder(connection, transaction);
+        }
+
+        /// <summary>
+        /// Waits until <paramref name="count"/> requests for an application lock on the database wait behind this one,
+        /// or until <paramref name="limit"/> passes; either way the test goes on, and its assertions judge the runs.
+        /// </summary>
+        public async Task WaitForWaitersAsync(TestDatabase database, int count, TimeSpan limit, CancellationToken cancel)
+        {
+            await using var watcher = new SqlConnection(database.ConnectionString);
+            await watcher.OpenAsync(cancel);
+            await using var command = watcher.CreateCommand();
+            command.CommandText =
+                "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = N'APPLICATION' " +
+                "AND request_status = N'WAIT' AND resource_database_id = DB_ID();";
+            var deadline = DateTime.UtcNow + limit;
+            while (DateTime.UtcNow < deadline)
+            {
+                if ((int)(await command.ExecuteScalarAsync(cancel))! >= count)
+                {
+                    return;
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cancel);
+            }
+        }
+
+        public async Task ReleaseAsync(CancellationToken cancel)
+        {
+            if (_transaction is not null)
+            {
+                await _transaction.RollbackAsync(cancel);
+                await _transaction.DisposeAsync();
+                _transaction = null;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await ReleaseAsync(CancellationToken.None);
+            await _connection.DisposeAsync();
+        }
     }
 }
