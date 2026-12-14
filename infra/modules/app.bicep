@@ -9,6 +9,13 @@ param siteName string
 @description('The Azure region of the plan and the web app.')
 param location string
 
+@description('The hosting profile, which sets the plan\'s sku: free is F1, paid is B1.')
+@allowed([
+  'free'
+  'paid'
+])
+param profile string
+
 @description('The container image by digest, ghcr.io/<owner>/<name>@sha256:<64 hex digits>.')
 param image string
 
@@ -23,7 +30,7 @@ resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   location: location
   kind: 'linux'
   sku: {
-    name: 'F1'
+    name: profile == 'paid' ? 'B1' : 'F1'
   }
   properties: {
     reserved: true
@@ -42,7 +49,7 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
     httpsOnly: true
     siteConfig: {
       linuxFxVersion: 'DOCKER|${image}'
-      // The free plan has no always-on.
+      // The free plan has no always-on; it stays off on the paid plan too, since the profile changes the sku alone.
       alwaysOn: false
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'

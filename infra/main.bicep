@@ -8,6 +8,17 @@ param name string = 'ppa'
 @description('The Azure region of every resource.')
 param location string = resourceGroup().location
 
+// The hosting profile. 'free' is the App Service plan F1 and the free-tier database. 'paid' is the plan B1 and a Basic
+// (DTU) database with no free allowance, for a period of steady use; it changes those two skus and nothing else.
+// Setting it back to 'free' is not how the hosting returns to free: that is a database move (a new free-tier database,
+// the schema from the migrations, the data copied across, the app switched over and the old database retired).
+@description('The hosting profile: free (F1 plan, free-tier database) or paid (B1 plan, Basic database).')
+@allowed([
+  'free'
+  'paid'
+])
+param profile string = 'free'
+
 @description('The container image by digest, ghcr.io/<owner>/<name>@sha256:<64 hex digits>. A preview may pass a placeholder of that shape before an image exists.')
 param image string
 
@@ -38,6 +49,7 @@ module sql 'modules/sql.bicep' = {
     serverName: sqlServerName
     databaseName: databaseName
     location: location
+    profile: profile
     adminGroupId: sqlAdminGroupId
     adminGroupName: sqlAdminGroupName
   }
@@ -49,6 +61,7 @@ module app 'modules/app.bicep' = {
     planName: 'plan-${name}'
     siteName: 'app-${name}-${suffix}'
     location: location
+    profile: profile
     image: image
     sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
     databaseName: databaseName

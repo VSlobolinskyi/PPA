@@ -9,6 +9,13 @@ param databaseName string
 @description('The Azure region of the server and its database.')
 param location string
 
+@description('The hosting profile, which sets the database\'s sku: free is the free tier, paid is Basic.')
+@allowed([
+  'free'
+  'paid'
+])
+param profile string
+
 @description('The object id of the Microsoft Entra group that administers the server.')
 param adminGroupId string
 
@@ -45,10 +52,7 @@ resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01' = {
 
 // The free tier: serverless General Purpose with a monthly allowance. When the allowance runs out the database pauses
 // until the next month, rather than billing the overage.
-resource database 'Microsoft.Sql/servers/databases@2023-08-01' = {
-  parent: sqlServer
-  name: databaseName
-  location: location
+var freeTier = {
   sku: {
     name: 'GP_S_Gen5'
     tier: 'GeneralPurpose'
@@ -59,4 +63,26 @@ resource database 'Microsoft.Sql/servers/databases@2023-08-01' = {
     useFreeLimit: true
     freeLimitExhaustionBehavior: 'AutoPause'
   }
+}
+
+// The paid profile: Basic, five DTUs, always on, with no free allowance.
+var basic = {
+  sku: {
+    name: 'Basic'
+    tier: 'Basic'
+    capacity: 5
+  }
+  properties: {
+    useFreeLimit: false
+  }
+}
+
+var databaseTier = profile == 'paid' ? basic : freeTier
+
+resource database 'Microsoft.Sql/servers/databases@2023-08-01' = {
+  parent: sqlServer
+  name: databaseName
+  location: location
+  sku: databaseTier.sku
+  properties: databaseTier.properties
 }
