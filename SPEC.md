@@ -3,10 +3,11 @@
 The domain rules of this service, the invariants they imply, and the tests that prove them. AI agents wrote this
 document and the code from the owner's decisions; the owner approved its first version before any code existed. The
 code implements this document. Where the code and this document disagree, the code is wrong or this document changes:
-a change to section 2's record tables lands in one pull request with the EF Core model and the migration the
-deployment applies, since rule R3's test fails a pull request whose tables and model differ; any other rule change
-lands first, in its own pull request, ahead of the code that implements it. The rules are built on .NET 10, ASP.NET
-Core, EF Core on SQL Server, xUnit with FsCheck, and Testcontainers.
+a change to section 2's record tables lands in one pull request with the EF Core model, since rule R3's test fails a
+pull request whose record tables and model differ, and with its migration, since the deployment applies the migration
+and no test checks it yet; any other rule change lands first, in its own pull request, ahead of the code that
+implements it. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL Server, xUnit with FsCheck, and
+Testcontainers.
 
 How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records), and
 then:
@@ -280,19 +281,26 @@ writes nothing.
   - `GET /robots.txt` answers `text/plain` with `User-agent: *` and `Disallow: /`, and reads no database.
   - Every response carries the header `X-Robots-Tag: noindex`, problem responses and the framework's own 404, 405 and
     500 answers included.
-  - A data route that meets the database's wake-up error retries within the request, for at most 20 seconds in all.
-    The database takes about a minute to wake, so a request does not wait it out; the caller retries. When the retries
-    run out, it answers 503 with a problem-details body (RFC 9457) and the header `Retry-After: 30`, never 500; the
-    body holds no exception message, stack trace or server name.
-  - When the free tier's monthly allowance is spent, the database stays paused until the start of the next month, and
-    the data routes answer the same 503. Its body says in a sentence that the database may stay paused until the
-    month's start, so `Retry-After` is not read as a promise.
+  - A data route that meets the database's wake-up error (error 40613, "Database ... is not currently available",
+    which a paused database returns while it resumes) retries within the request, for at most 20 seconds in all. Each
+    attempt's connect and command timeouts are cut to the time left of the 20 seconds, so the bound holds (SqlClient's
+    default connect timeout alone is 15 seconds). The database takes about a minute to wake, so a request does not
+    wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457)
+    and the header `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name.
+  - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
+    of the next calendar month by UTC (not section 3's JST months), and the data routes answer the same 503. The
+    service cannot tell a waking database from a spent one, so the 503's body always says both: the database is
+    waking, which takes about a minute, and if its monthly allowance is spent it stays paused until the start of the
+    next month (UTC). So `Retry-After` is not read as a promise.
 - Invariant: no request outside `/t/{key}/` opens a database connection; every response carries
   `X-Robots-Tag: noindex`; a paused database is never answered with 500.
-- Prevents: a health probe or a crawler waking the database and spending its allowance; the live URL's pages in a
-  search index; a visitor after idle meeting a server error, or an error body that shows the code's internals.
-- Test: unit `HealthNeverTouchesTheDatabase`; integration `RobotsTxtReadsNoDatabase`, `EveryResponseIsNoindex`,
-  `PausedDatabaseAnswers503`.
+- Prevents: a health probe waking the database; crawlers spending the database's allowance; a page a crawler fetches
+  entering a search index; a visitor after idle meeting a server error, or an error body that shows the code's
+  internals.
+- Test: unit `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503` (the wake-up error injected and the clock
+  controlled, because a SQL Server container never returns that error); integration
+  `RobotsTxtAndUnknownPathReadNoDatabase` (`/robots.txt`, and `GET /anything` answering 404, each with no database
+  connection), `EveryResponseIsNoindex`.
 - Source: design choice, because the database is a free tier that pauses after idle and has a monthly allowance, and
   the live URL is for people, who reach it from a link, not for crawlers. `robots.txt` keeps compliant crawlers off
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
@@ -593,7 +601,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
-| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `RobotsTxtReadsNoDatabase`, `EveryResponseIsNoindex`, `PausedDatabaseAnswers503` |
+| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
 | Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |

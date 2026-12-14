@@ -210,7 +210,7 @@ public sealed class ApiHostTests
 
     /// <summary>
     /// <c>/health</c> answers 200 with the database on a host that cannot exist, and the host resolves no database
-    /// context to answer it (SPEC.md section 2, "The public deployment": <c>/health</c> is not a data route).
+    /// context to answer it (SPEC.md rule R4: <c>/health</c> reads no database or other service).
     /// </summary>
     [Fact]
     public async Task HealthNeverTouchesTheDatabase()
