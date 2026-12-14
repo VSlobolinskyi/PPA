@@ -24,9 +24,12 @@ so no added line is ever taken for a file header.
 The checks, all always:
 - gitleaks at the version `config.json` pins (`gitleaks_version`), over stdin with `--redact`, each file's or
   message's lines a block apart; the project's `.gitleaks.toml` (the committing worktree's, else the main
-  checkout's); a finding whose fingerprint (`<path>:<rule>:<line>`, in a range `<commit>:<path>:<rule>:<line>`) a
-  `.gitleaksignore` lists (the worktree's and the main checkout's, merged) is dropped, a hit of the two checks
-  below too (`<rule>` as printed; gitleaks' without `gitleaks:`);
+  checkout's: the clone's own folder, not a linked worktree). A hit of this check or of the two below is dropped
+  when a `.gitleaksignore` (the worktree's and the main checkout's, merged) lists its fingerprint:
+  `<path>:<rule>:<line>` drops it wherever it is found, in the staged lines and in any commit;
+  `<commit>:<path>:<rule>:<line>` drops it in that commit only (a push or `--range`), `<commit>` the full id, of
+  which the hit line prints the first 8 characters. `<path>`, `<line>` and `<rule>` are as the hit line prints
+  them, a gitleaks rule without its `gitleaks:`;
 - this machine's paths (the checkout, the main checkout, home, temp) in every spelling (back, forward and doubled
   slashes; `/d/...`, `/mnt/d/...`, `/cygdrive/d/...`; any case), the login name as a word;
 - the developer's own deny file, untracked: `git-leak-scan/deny.txt` in the main checkout's `.local` folder; one
@@ -64,7 +67,6 @@ HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "config.json"
 CONFIG_NAME = "tools/git-leak-scan/config.json"
 DENY = Path(".local") / "git-leak-scan" / "deny.txt"
-USAGE = "the header of tools/git-leak-scan/scan.py"
 ZERO = re.compile(r"^0+$")                     # git's null oid: a ref the push deletes, or one new on the remote
 MESSAGE = "(message)"
 TAG_MESSAGE = "(tag message)"
@@ -76,7 +78,8 @@ HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 PATCH = ("-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 LOG = ("log", "-p", "--diff-merges=first-parent", *PATCH, "--format=%x00commit %H%n%B%n%x00end")
 HANDLING = ("never echo the value; take it out of the change (unpushed history: ask the repository's owner); "
-            "a false positive: list its fingerprint in .gitleaksignore, in the form %s gives" % USAGE)
+            "a false positive: list its fingerprint in .gitleaksignore, in the form the header of "
+            "tools/git-leak-scan/scan.py gives")
 HELP = __doc__.split("\n\n")[1]
 
 
