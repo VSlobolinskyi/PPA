@@ -15,8 +15,8 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan` and
-`bicep` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan`,
+`bicep` and `actionlint` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is
 not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to
 date with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
 opens and merges every pull request, and GitHub lets no author approve their own; the independent review is the
