@@ -241,17 +241,8 @@ writes nothing.
   (the items of rule I2: seller name and registration number, period, buyer name, and the issue date once issued; with
   the lines, tax lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus);
   and `/health` and `/robots.txt`. A missing record is 404 with a problem-details body. Only the data routes read the
-  database. That database is a free tier that pauses after a spell of idle and has a monthly allowance, so a request
-  that need not reach it never does:
-  - `/health` answers from the host alone and never reads the database or any other service, so a probe neither wakes
-    the database nor spends its allowance.
-  - `/robots.txt` is plain text that disallows every path, answered without the database, because the live URL is for
-    people, not crawlers, and a crawler's visits would spend the allowance.
-  - Every response, problem responses included, carries the header `X-Robots-Tag: noindex`, for the same reason: the
-    URL is reached from a link, never from a search engine.
-  - When a data route finds the database waking from its pause, the service retries; once the retries run out it
-    answers 503 with a problem-details body and a `Retry-After` header, never 500, because the database is waking, not
-    broken, and the same request succeeds a little later.
+  database. What `/health` and `/robots.txt` answer, the header on every response, and a data route's answer while the
+  database is paused are rule R4's.
 - **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
   same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
   a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
@@ -280,6 +271,32 @@ writes nothing.
 - Prevents: a field that the code has and the rules never mention, or the reverse.
 - Test: model conformance `SpecRecordsMatchModel` (parses this section's tables and compares them with the model).
 - Source: design choice, because the rules refer to fields by name, so the names must exist.
+
+**R4. Only the data routes reach the database.**
+- Rule: on the public deployment, only the data routes under `/t/{key}/` read the database; the rest is answered from
+  the host alone.
+  - `GET /health` answers 200 with a short body naming its status while the process runs, and reads no database or
+    other service.
+  - `GET /robots.txt` answers `text/plain` with `User-agent: *` and `Disallow: /`, and reads no database.
+  - Every response carries the header `X-Robots-Tag: noindex`, problem responses and the framework's own 404, 405 and
+    500 answers included.
+  - A data route that meets the database's wake-up error retries within the request, for at most 90 seconds in all
+    (the database takes about a minute to wake). When the retries run out, it answers 503 with a problem-details body
+    (RFC 9457) and a `Retry-After` header, never 500; the body holds no exception message, stack trace or server name.
+  - When the free tier's monthly allowance is spent, the database stays paused until the start of the next month, and
+    the data routes answer the same 503. Its body says in a sentence that the database may stay paused until the
+    month's start, so `Retry-After` is not read as a promise.
+- Invariant: no request outside `/t/{key}/` opens a database connection; every response carries
+  `X-Robots-Tag: noindex`; a paused database is never answered with 500.
+- Prevents: a health probe or a crawler waking the database and spending its allowance; the live URL's pages in a
+  search index; a visitor after idle meeting a server error, or an error body that shows the code's internals.
+- Test: unit `HealthNeverTouchesTheDatabase`; integration `RobotsTxtReadsNoDatabase`, `EveryResponseIsNoindex`,
+  `PausedDatabaseAnswers503`.
+- Source: design choice, because the database is a free tier that pauses after idle and has a monthly allowance, and
+  the live URL is for people, who reach it from a link, not for crawlers. `robots.txt` keeps compliant crawlers off
+  every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
+  index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
+  The retries and the 503 turn the database's wake-up minute into an answer the caller can act on.
 
 ## 3. Time
 
@@ -575,6 +592,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
+| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `RobotsTxtReadsNoDatabase`, `EveryResponseIsNoindex`, `PausedDatabaseAnswers503` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
 | Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |
