@@ -27,9 +27,15 @@ public sealed class TestDatabase : IAsyncDisposable
     /// </summary>
     public string ConnectionString => _connectionString;
 
-    /// <summary>A new context on this database. Its connection string holds the password: never print it.</summary>
-    public SettlementDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options);
+    /// <summary>
+    /// A new context on this database, scoped to <paramref name="tenant"/>: with none, a query on a tenant-owned record
+    /// reads no row (rule T1). Its connection string holds the password: never print it.
+    /// </summary>
+    public SettlementDbContext NewContext(Guid? tenant = null) =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options)
+        {
+            CurrentTenantId = tenant,
+        };
 
     /// <summary>A new database with every migration applied.</summary>
     public static async Task<TestDatabase> MigratedAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)

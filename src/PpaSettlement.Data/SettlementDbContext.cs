@@ -6,7 +6,8 @@ namespace PpaSettlement.Data;
 
 /// <summary>
 /// The records of SPEC.md section 2 on SQL Server: one table per record, the column precision and the unique keys the
-/// section states, and a foreign key for each field that names another record.
+/// section states, and a foreign key for each field that names another record. Every record but <c>Tenant</c> is
+/// filtered by <see cref="CurrentTenantId"/> (rule T1).
 /// </summary>
 public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> options) : DbContext(options)
 {
@@ -30,6 +31,14 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     /// </summary>
     public const string RemainderSiteCheck =
         "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)";
+
+    /// <summary>
+    /// The tenant this context serves (rule T1): every query on a tenant-owned record reads only the rows whose
+    /// <c>TenantId</c> is this one, through a global query filter. With no tenant set, such a query reads no row. A
+    /// request sets it from the tenant its route names. Writes are not filtered: a writer sets each row's
+    /// <c>TenantId</c> itself.
+    /// </summary>
+    public Guid? CurrentTenantId { get; set; }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Customer> Customers => Set<Customer>();
@@ -69,6 +78,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
             References<Customer, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
         });
 
         modelBuilder.Entity<Plant>(e =>
@@ -76,6 +86,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
             References<Plant, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
         });
 
         modelBuilder.Entity<Contract>(e =>
@@ -85,6 +96,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.ToTable(t => t.HasCheckConstraint("CK_Contracts_RemainderSite", RemainderSiteCheck));
             e.HasIndex(x => x.CustomerId).IsUnique();
             References<Contract, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<Contract, Customer>(e, x => x.CustomerId);
             References<Contract, Plant>(e, x => x.PlantId);
             References<Contract, Site>(e, x => x.RemainderSiteId);
@@ -95,6 +107,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.ContractId, x.Code }).IsUnique();
             References<Site, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<Site, Contract>(e, x => x.ContractId);
         });
 
@@ -103,6 +116,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Ratio).HasPrecision(RatioPrecision, RatioScale);
             e.HasIndex(x => new { x.SiteId, x.BillingMonth }).IsUnique();
             References<FixedRatio, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<FixedRatio, Site>(e, x => x.SiteId);
         });
 
@@ -110,6 +124,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.HasIndex(x => new { x.PlantId, x.IntervalStartUtc, x.Version }).IsUnique();
             References<GenerationReading, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<GenerationReading, Plant>(e, x => x.PlantId);
         });
 
@@ -117,12 +132,14 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.HasIndex(x => new { x.SiteId, x.IntervalStartUtc, x.Version }).IsUnique();
             References<ConsumptionReading, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<ConsumptionReading, Site>(e, x => x.SiteId);
         });
 
         modelBuilder.Entity<SettlementRun>(e =>
         {
             References<SettlementRun, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<SettlementRun, Customer>(e, x => x.CustomerId);
         });
 
@@ -130,6 +147,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.HasIndex(x => new { x.SettlementRunId, x.IntervalStartUtc }).IsUnique();
             References<SettlementInterval, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<SettlementInterval, SettlementRun>(e, x => x.SettlementRunId);
         });
 
@@ -137,6 +155,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.HasIndex(x => new { x.SettlementRunId, x.SiteId, x.IntervalStartUtc }).IsUnique();
             References<Allocation, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<Allocation, SettlementRun>(e, x => x.SettlementRunId);
             References<Allocation, Site>(e, x => x.SiteId);
         });
@@ -147,6 +166,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.TotalYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             References<Invoice, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<Invoice, Customer>(e, x => x.CustomerId);
             References<Invoice, SettlementRun>(e, x => x.SettlementRunId);
             References<Invoice, Invoice>(e, x => x.CorrectsInvoiceId);
@@ -158,6 +178,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.AmountYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.InvoiceId, x.SiteId, x.Kind }).IsUnique();
             References<InvoiceLine, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<InvoiceLine, Invoice>(e, x => x.InvoiceId);
             References<InvoiceLine, Site>(e, x => x.SiteId);
         });
@@ -168,6 +189,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.TaxYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.InvoiceId, x.TaxRatePercent }).IsUnique();
             References<InvoiceTaxLine, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<InvoiceTaxLine, Invoice>(e, x => x.InvoiceId);
         });
 
@@ -175,6 +197,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.HasIndex(x => x.InvoiceId).IsUnique();
             References<Approval, Tenant>(e, x => x.TenantId);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
             References<Approval, Invoice>(e, x => x.InvoiceId);
         });
     }

@@ -2,6 +2,7 @@ using FastEndpoints;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,6 +11,9 @@ var builder = WebApplication.CreateBuilder(args);
 // connects until a handler that takes the context runs a query.
 builder.Services.AddDbContext<SettlementDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString(Program.ConnectionStringName)));
+
+// The tenant comes from the route, /t/{key}/ (rule T1).
+builder.Services.AddRouteTenancy();
 
 builder.Services.AddMediatR(config =>
 {
@@ -29,6 +33,9 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
+// Routing first, so the tenant is read from the matched route's values before the endpoint runs.
+app.UseRouting();
+app.UseRouteTenancy();
 app.UseFastEndpoints(config =>
 {
     // Input that fails to bind (a malformed id, say) answers in the pipeline's 400 shape.
