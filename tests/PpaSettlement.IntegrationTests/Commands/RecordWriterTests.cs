@@ -1,0 +1,181 @@
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Data;
+using PpaSettlement.Data.Commands;
+using PpaSettlement.Testing;
+
+namespace PpaSettlement.IntegrationTests.Commands;
+
+[Trait("Kind", "integration")]
+[Collection(SqlServerCollection.Name)]
+public sealed class RecordWriterTests(SqlServerFixture sql)
+{
+    /// <summary>The writer of the reference data, as SPEC.md section 2 names it.</summary>
+    public const string SeedJob = "the seed job";
+
+    private static readonly DateTime Interval = new(2026, 11, 10, 3, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// Rule R2: running a command changes only the records it is the writer of. Nothing here is a list: the tables come
+    /// from the model, each record's writer from its <c>Writer:</c> line in SPEC.md section 2, and the commands from
+    /// the code (every <see cref="ICommand"/> of the data project and of this test project, each naming its writer
+    /// with <see cref="WriterAttribute"/>). On a seeded database, it runs each command under each tenant, whatever the
+    /// command answers, then the seed job a second time, and after each compares every table: a table that changed
+    /// is named with its record when the record's writer is not the one that ran. A <c>Writer:</c> line naming a
+    /// writer the code does not have, a record of the model with no such line, and a command named as no record's
+    /// writer fail too.
+    /// </summary>
+    [Fact]
+    public async Task CommandsWriteOnlyTheirRecords()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var writers = SpecSection2.Read(RepositoryRoot.Find()).ToDictionary(r => r.Name, r => r.Writer, StringComparer.Ordinal);
+        await using var database = await TestDatabase.SeededAsync(sql, "writers", cancel);
+        var records = RecordsByTable(database);
+        var commands = CommandTypes();
+        var wrong = new List<string>();
+
+        foreach (var record in records.Values.Where(r => !writers.ContainsKey(r)).Order(StringComparer.Ordinal))
+        {
+            wrong.Add($"{record}: a record of the model with no Writer: line in SPEC.md section 2");
+        }
+        var known = commands.Values.OfType<string>().Append(SeedJob).ToHashSet(StringComparer.Ordinal);
+        foreach (var (record, writer) in writers.Where(w => !known.Contains(w.Value)).OrderBy(w => w.Key, StringComparer.Ordinal))
+        {
+            wrong.Add($"{record}: SPEC.md section 2 names its writer \"{writer}\", which is neither {SeedJob} nor a command of the code");
+        }
+        foreach (var (type, writer) in commands.OrderBy(c => c.Key.FullName, StringComparer.Ordinal))
+        {
+            if (writer is null)
+            {
+                wrong.Add($"{type.Name}: a command that names no writer ([Writer])");
+            }
+            else if (type.Assembly == typeof(ICommand).Assembly && !writers.ContainsValue(writer))
+            {
+                wrong.Add($"{type.Name}: names its writer \"{writer}\", which SPEC.md section 2 names for no record");
+            }
+        }
+
+        await using var host = new CommandHost(database);
+        foreach (var tenant in new[] { Seeded.Tenant("tenant-a"), Seeded.Tenant("tenant-b") })
+        {
+            foreach (var (type, writer) in commands.Where(c => c.Value is not null).OrderBy(c => c.Key.FullName, StringComparer.Ordinal))
+            {
+                var command = await InputAsync(type, tenant, database, cancel);
+                if (command is null)
+                {
+                    wrong.Add($"{type.Name}: no input this test can build; give it one in {nameof(InputAsync)}");
+                    continue;
+                }
+
+                var before = await database.TableStatesAsync(cancel);
+                string answer;
+                try
+                {
+                    answer = (await host.SendAsync(command, cancel)).ToString() ?? "";
+                }
+                catch (Exception e)
+                {
+                    answer = $"threw {e.GetType().Name}";
+                }
+                var after = await database.TableStatesAsync(cancel);
+                Compare(before, after, writer!, $"{type.Name} under {tenant.Key} ({answer})", records, writers, wrong);
+            }
+        }
+
+        var beforeSeed = await database.TableStatesAsync(cancel);
+        await using (var context = database.NewContext())
+        {
+            await ReferenceDataSeed.RunAsync(context, cancel);
+        }
+        Compare(beforeSeed, await database.TableStatesAsync(cancel), SeedJob, "the seed job's second run", records, writers, wrong);
+
+        Assert.True(wrong.Count == 0,
+            "Rule R2, one writer per record:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
+    }
+
+    /// <summary>Each table that changed between the two states, whose record's writer is not <paramref name="writer"/>.</summary>
+    private static void Compare(
+        Dictionary<string, TableState> before, Dictionary<string, TableState> after, string writer, string ran,
+        Dictionary<string, string> records, Dictionary<string, string> writers, List<string> wrong)
+    {
+        foreach (var table in after.Keys.Order(StringComparer.Ordinal))
+        {
+            if (before.TryGetValue(table, out var was) && was == after[table])
+            {
+                continue;
+            }
+            var record = records[table];
+            var owner = writers.GetValueOrDefault(record);
+            if (owner != writer)
+            {
+                wrong.Add($"{table}: changed by {ran}, whose writer is \"{writer}\"; SPEC.md section 2 names "
+                    + $"{record}'s writer \"{owner ?? "(none)"}\" ({was} before, {after[table]} after)");
+            }
+        }
+    }
+
+    /// <summary>Each table of the model, with the record (the entity's name) it holds.</summary>
+    private static Dictionary<string, string> RecordsByTable(TestDatabase database)
+    {
+        using var context = database.NewContext();
+        return context.Model.GetEntityTypes()
+            .Where(e => e.GetTableName() is not null)
+            .ToDictionary(e => e.GetTableName()!, e => e.ClrType.Name, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every command of the code, with the writer it names: the four of the data project and this project's test-only
+    /// ones, which run through the same pipeline.
+    /// </summary>
+    private static Dictionary<Type, string?> CommandTypes() =>
+        new[] { typeof(ICommand).Assembly, typeof(RecordWriterTests).Assembly }
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t.IsClass && !t.IsAbstract && typeof(ICommand).IsAssignableFrom(t))
+            .ToDictionary(t => t, t => t.GetCustomAttribute<WriterAttribute>()?.Name);
+
+    /// <summary>
+    /// The input a command runs with under <paramref name="tenant"/>, from the seeded rows. A command this method does
+    /// not know gets one when its first parameter is the tenant and every other one has a default.
+    /// </summary>
+    private static async Task<ICommand?> InputAsync(
+        Type type, Seeded.TenantIds tenant, TestDatabase database, CancellationToken cancel)
+    {
+        var month = ReferenceDataSeed.BillingMonth;
+        await using var context = database.NewContext(tenant.Id);
+        if (type == typeof(ReadingCommand))
+        {
+            var sites = await context.Sites.Select(s => s.Id).ToListAsync(cancel);
+            return new ReadingCommand(tenant.Id,
+            [
+                new ReadingValue(ReadingSource.Plant, tenant.Plant, Interval, 1_000),
+                .. sites.Select(site => new ReadingValue(ReadingSource.Site, site, Interval, 400)),
+            ]);
+        }
+        if (type == typeof(SettlementCommand))
+        {
+            return new SettlementCommand(tenant.Id, tenant.Customer, month);
+        }
+        // While no command writes a run or an invoice, and the seed job writes neither, there is none to name: the
+        // invoicing and approval commands get an id of no record, answer NotFound and are still run and compared.
+        if (type == typeof(InvoicingCommand))
+        {
+            var run = await context.SettlementRuns
+                .Where(r => r.CustomerId == tenant.Customer && r.BillingMonth == month)
+                .OrderByDescending(r => r.CreatedAtUtc).Select(r => r.Id).FirstOrDefaultAsync(cancel);
+            return new InvoicingCommand(tenant.Id, run == Guid.Empty ? Guid.NewGuid() : run);
+        }
+        if (type == typeof(ApprovalCommand))
+        {
+            var invoice = await context.Invoices
+                .Where(i => i.CustomerId == tenant.Customer && i.BillingMonth == month)
+                .OrderByDescending(i => i.CreatedAtUtc).Select(i => i.Id).FirstOrDefaultAsync(cancel);
+            return new ApprovalCommand(tenant.Id, invoice == Guid.Empty ? Guid.NewGuid() : invoice, "Sample Approver (synthetic)");
+        }
+
+        var constructor = type.GetConstructors().FirstOrDefault(c => c.GetParameters() is [{ } first, ..] parameters
+            && first.ParameterType == typeof(Guid)
+            && parameters.Skip(1).All(p => p.HasDefaultValue));
+        return constructor?.Invoke([tenant.Id, .. constructor.GetParameters().Skip(1).Select(p => p.DefaultValue)]) as ICommand;
+    }
+}

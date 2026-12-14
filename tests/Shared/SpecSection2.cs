@@ -1,16 +1,18 @@
 using System.Text.RegularExpressions;
 
-namespace PpaSettlement.Tests.ModelConformance;
+namespace PpaSettlement.Testing;
 
 /// <summary>A field of a record as SPEC.md section 2 states it: its C# property name and its C# type text.</summary>
 public sealed record SpecField(string Name, string Type);
 
 /// <summary>
-/// A record of SPEC.md section 2: its fields (<c>Id</c> and <c>TenantId</c> included), its unique key (empty when
-/// the section says none beyond <c>Id</c>), and, by field name, the column type the precision sentence gives.
+/// A record of SPEC.md section 2: its writer as its <c>Writer:</c> line names it ("the seed job", "the reading
+/// command"), its fields (<c>Id</c> and <c>TenantId</c> included), its unique key (empty when the section says none
+/// beyond <c>Id</c>), and, by field name, the column type the precision sentence gives.
 /// </summary>
 public sealed record SpecRecord(
     string Name,
+    string Writer,
     IReadOnlyList<SpecField> Fields,
     IReadOnlyList<string> UniqueKey,
     IReadOnlyDictionary<string, string> ColumnTypes);
@@ -99,6 +101,12 @@ public static partial class SpecSection2
         }
 
         var text = Flatten(block[1..header]);
+        var writer = WriterLine().Match(text);
+        if (!writer.Success)
+        {
+            throw new InvalidDataException($"SPEC.md section 2, {name}: no \"Writer:\" line this test can read");
+        }
+
         var unique = UniqueLine().Match(text);
         if (!unique.Success)
         {
@@ -120,7 +128,7 @@ public static partial class SpecSection2
                 columnTypes[field.Name] = match;
             }
         }
-        return new SpecRecord(name, fields, key, columnTypes);
+        return new SpecRecord(name, writer.Groups["writer"].Value, fields, key, columnTypes);
     }
 
     /// <summary>"Every record has `Id` (`Guid`), and every record but `Tenant` carries `TenantId` (`Guid`, ...".</summary>
@@ -164,6 +172,13 @@ public static partial class SpecSection2
 
     [GeneratedRegex(@"^\|\s*`(?<name>\w+)`\s*\|\s*`(?<type>[^`]+)`\s*\|")]
     private static partial Regex FieldRow();
+
+    /// <summary>
+    /// "Writer: the seed job." or "Writer: the invoicing command, with its invoice.": the writer is the words up to the
+    /// first full stop or comma.
+    /// </summary>
+    [GeneratedRegex(@"Writer: (?<writer>[^.,]+)[.,]")]
+    private static partial Regex WriterLine();
 
     [GeneratedRegex(@"Unique: (?:(?<none>none beyond `Id`)|(?<key>`\w+`|\((?:`\w+`(?:, )?)+\)))")]
     private static partial Regex UniqueLine();
