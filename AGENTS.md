@@ -67,11 +67,8 @@ git restore -- src/PpaSettlement.Data/Migrations/SettlementDbContextModelSnapsho
 `dotnet ef migrations remove` is not the way back here: it cannot reach a database through the design-time factory,
 so it needs `--force`, and it rewrites the snapshot in a different form.
 
-The model must match `SPEC.md` section 2, which the `model-conformance` test checks. How `SPEC.md` itself changes is
-its own rule, in its opening: "Where the code and this document disagree, the code is wrong or this document changes:
-a change to section 2's records lands in one pull request with the EF Core model and its migration, because rule R3's
-test fails a pull request that changes one without the other; any other rule change lands first, in its own pull
-request."
+The model must match `SPEC.md` section 2, which the `model-conformance` test checks. How `SPEC.md` itself changes, and
+in which pull request, is its own rule, in its opening paragraph.
 
 ### The database and the seed job
 

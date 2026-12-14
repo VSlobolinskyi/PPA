@@ -33,8 +33,9 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   "What a merge needs"). Commits carry a `Co-Authored-By` trailer naming the agent.
 - **Rules first:** `SPEC.md` holds every rule with its invariant, the bug it prevents, its test and its source. In its
   own words: "Where the code and this document disagree, the code is wrong or this document changes: a change to
-  section 2's records lands in one pull request with the EF Core model and its migration, because rule R3's test fails
-  a pull request that changes one without the other; any other rule change lands first, in its own pull request."
+  section 2's record tables lands in one pull request with the EF Core model and the migration the deployment applies,
+  since rule R3's test fails a pull request whose tables and model differ; any other rule change lands first, in its
+  own pull request, ahead of the code that implements it."
 
 ## Layout
 
