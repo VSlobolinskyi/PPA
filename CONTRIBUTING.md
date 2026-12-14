@@ -13,6 +13,13 @@ agent reviews judge each change. Commits carry a `Co-Authored-By` trailer naming
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations` and `leak-scan`
+to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is not a
+promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to date
+with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
+opens and merges every pull request, and GitHub lets no author approve their own; the independent review is the
+agents' (see "What a merge needs").
+
 Work branches start from `development` and are named `<type>/<short-slug>`, for example
 `feat/largest-remainder-allocation`; the types are those of the pull request title below. A hotfix starts from `main`
 as `hotfix/<short-slug>`.
@@ -42,8 +49,9 @@ Promotions and back-merges are never squashed or rebased, so each branch's histo
 promotion's body lists the pull requests it carries; it does not use the pull request template. Merges are made with
 `gh pr merge`, giving the subject (the title) and a body that ends with the agent's `Co-Authored-By` trailer, so the
 commits GitHub writes carry it too. A work or hotfix merge also passes `--delete-branch`, which deletes its branch; a
-promotion or a back-merge never does. The repository's automatic deletion of head branches is off, because with no
-branch rules it would delete `development` when a promotion from it merges. A back-merge with conflicts goes through
+promotion or a back-merge never does. The repository's automatic deletion of head branches is off: on a promotion it
+would try to delete `development` or `integration`, which the branch rules refuse, and with it off a branch is
+deleted only by the `--delete-branch` a work or hotfix merge passes. A back-merge with conflicts goes through
 a branch `chore/back-merge-vX.Y.Z` made from `main`, with the target merged into it and resolved there, so nothing is
 committed to `main` itself; it merges as a merge commit, like any back-merge, never squashed.
 
@@ -73,8 +81,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
   patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release.
 - **Release candidates:** the version is fixed when the first promotion of that release opens, as `rc.1`; each later
   promotion of the same version raises N by one; a new version starts again at `rc.1`. A later promotion that carries
-  a change raising the version further starts that new version at `rc.1`. Any promotion after the first updates the
-  changelog entry first, through a `chore(release)` work pull request.
+  a change raising the version further starts that new version at `rc.1`. A later promotion of the same version
+  opens once a `chore(release)` work pull request merged since the previous candidate has updated the changelog
+  entry, which then holds the work since the last release.
 - **Changelog:** before the first promotion of a version, a work pull request `chore(release): prepare vX.Y.Z` adds
   its entry to `CHANGELOG.md` on `development`: the work pull request titles since the previous release, grouped by
   type, promotions and back-merges left out. A hotfix adds its own entry in its pull request.

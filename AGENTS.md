@@ -147,7 +147,8 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
 
 ### The leak scan
 
-Commits and pushes run the leak scan through the tracked hooks. A clone arms them once. The scan needs gitleaks on
+Commits and pushes run the leak scan through the tracked hooks. A clone arms them once. The scan needs Python 3.11 or
+later as `python` or `python3` on `PATH`, without which the hooks refuse the commit or the push. It needs gitleaks on
 `PATH` at the version `tools/git-leak-scan/config.json` pins; `--check` reports whether it is there and at that
 version, and exits non-zero when it is not:
 

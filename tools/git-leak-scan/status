@@ -7,7 +7,7 @@
 # Exit 1 when a canary is silent or not verified (the hook git runs is neither the dispatcher nor bridged to it),
 # when a dispatcher is not in HEAD as 100755 (a POSIX clone would skip it, or would not have it), or when the
 # relative key (.githooks, or husky's .husky/_) leaves another worktree of this repository without hooks (its branch
-# holds no .githooks/, or no install has made its .husky/_/); when the code root's package.json names husky (the
+# holds no .githooks/, or no install has made its .husky/_/); when the repository's package.json names husky (the
 # literal "husky", as scan.py --bridge reads it) and an event is not bridged: husky's install (npm ci, npm install)
 # repoints the key to .husky/_ and nothing scans from then on; when a .husky/<event> bridged here is not so in HEAD (a
 # fresh clone's install would leave it unscanned); everything else is reported, with exit 0.
@@ -84,8 +84,8 @@ esac
 for f in "$common/hooks"/*; do
   [ -f "$f" ] || continue
   case "$f" in *.sample) continue ;; esac
-  if [ -n "$hp" ]; then echo "shadowed: $f does not run while core.hooksPath is set: keep its job as a .d/ check, or drop it with the operator"
-  else echo "shadowed once armed: $f stops running when core.hooksPath is set: keep its job as a .d/ check, or drop it with the operator"; fi
+  if [ -n "$hp" ]; then echo "shadowed: $f does not run while core.hooksPath is set: keep its job as a .d/ check, or drop it with the repository's owner"
+  else echo "shadowed once armed: $f stops running when core.hooksPath is set: keep its job as a .d/ check, or drop it with the repository's owner"; fi
 done
 modes=0; bit=0
 for e in pre-commit pre-push; do
@@ -112,7 +112,7 @@ if [ "$modes" = 1 ]; then
   if git diff --cached --quiet -- ':!.githooks/pre-commit' ':!.githooks/pre-push'; then
     echo "  then: git commit -i -F <msg> -- $d   (-i keeps the staged bit; a plain pathspec commit drops it where core.filemode is false)"
   else
-    echo "  then: other changes are staged, and git commit -i would take them too: commit them first, or ask the operator, then git commit -i -F <msg> -- $d"
+    echo "  then: other changes are staged, and git commit -i would take them too: commit them first, or ask the repository's owner, then git commit -i -F <msg> -- $d"
   fi
 fi
 

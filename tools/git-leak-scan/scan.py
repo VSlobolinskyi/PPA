@@ -29,9 +29,9 @@ The checks, all always:
   below too (`<rule>` as printed; gitleaks' without `gitleaks:`);
 - this machine's paths (the checkout, the main checkout, home, temp) in every spelling (back, forward and doubled
   slashes; `/d/...`, `/mnt/d/...`, `/cygdrive/d/...`; any case), the login name as a word;
-- the operator's deny file, `.local/git-leak-scan/deny.txt` under the main checkout: one literal a line, any case,
-  `#` comments, UTF-8 or UTF-16 with a BOM or none (a line holding a control character refuses, exit 2); a hit
-  names its line, never the pattern.
+- the developer's own deny file, untracked: `git-leak-scan/deny.txt` in the main checkout's `.local` folder; one
+  literal a line, any case, `#` comments, UTF-8 or UTF-16 with a BOM or none (a line holding a control character
+  refuses, exit 2); a hit names its line, never the pattern.
 
 Output: `[<commit8> ]<path>:<line>  <rule>` per hit (`(message)` as the path of a commit message, line 0 for a
 path), then one summary line; the matched text is never printed: a path (or a ref name, a range's arguments, an
@@ -40,7 +40,7 @@ hit, 2 the scan cannot run (gitleaks absent or off its pin, config.json or a lis
 it found before that is still printed.
 `--hooks` runs the status script beside this file (`status`) with the sh git runs hooks with, and exits as it does:
 0 when git reaches the dispatchers for both events, 1 otherwise, 2 when no such sh is found.
-`--bridge`, when the code root's package.json names husky (the literal `"husky"`): the first command line of
+`--bridge`, when the repository's package.json names husky (the literal `"husky"`): the first command line of
 `.husky/pre-commit` and `.husky/pre-push` (each made when absent) becomes `sh .githooks/<event> "$@"`, the file's own
 lines kept after it, so husky's install (`npm ci`, `npm install`: its `prepare`), which repoints core.hooksPath to
 `.husky/_`, still runs both scans; nothing is staged; safe to rerun. Exit 0, 2 when it cannot write.
@@ -64,7 +64,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "config.json"
 CONFIG_NAME = "tools/git-leak-scan/config.json"
 DENY = Path(".local") / "git-leak-scan" / "deny.txt"
-USAGE = "git-leak-scan's USAGE.md (under .pdl/, at the agent root)"
+USAGE = "the header of tools/git-leak-scan/scan.py"
 ZERO = re.compile(r"^0+$")                     # git's null oid: a ref the push deletes, or one new on the remote
 MESSAGE = "(message)"
 TAG_MESSAGE = "(tag message)"
@@ -75,8 +75,8 @@ END_MESSAGE = b"\x00end"
 HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 PATCH = ("-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 LOG = ("log", "-p", "--diff-merges=first-parent", *PATCH, "--format=%x00commit %H%n%B%n%x00end")
-HANDLING = ("never echo the value; take it out of the change (unpushed history: ask the operator); "
-            "a false positive: see False positives in %s" % USAGE)
+HANDLING = ("never echo the value; take it out of the change (unpushed history: ask the repository's owner); "
+            "a false positive: list its fingerprint in .gitleaksignore, in the form %s gives" % USAGE)
 HELP = __doc__.split("\n\n")[1]
 
 
@@ -293,13 +293,13 @@ def gitleaks_exe(pin: str, cwd: Path) -> str:
     words = run([found, "version"], cwd, quiet=True).stdout.decode("utf-8", "replace").split()
     version = words[-1].lstrip("v") if words else ""
     if version != pin.strip().lstrip("v"):
-        raise ScanError("gitleaks is at %s, pinned %s (%s `gitleaks_version`): install the pinned version, or "
-                        "change the pin with the operator" % (version or "an unknown version", pin, CONFIG_NAME))
+        raise ScanError("gitleaks is at %s, pinned %s (%s `gitleaks_version`): install the pinned version, or change "
+                        "the pin with the repository's owner" % (version or "an unknown version", pin, CONFIG_NAME))
     return found
 
 
 def read_list(f: Path) -> list:
-    """The lines of an operator's list file (`deny.txt`, `.gitleaksignore`) as an editor or a shell on Windows may
+    """The lines of a hand-kept list file (`deny.txt`, `.gitleaksignore`) as an editor or a shell on Windows may
     write it: UTF-8 with a BOM or none, UTF-16 with its BOM (PowerShell 5.1's `>`), BOM-less UTF-16 with its NULs
     dropped. ScanError when it is neither, or a line holds a control character: a list read wrong would pass what
     it names, so the scan refuses rather than report clean. The line number is named, never its text."""
@@ -413,7 +413,7 @@ def this_machine(top: Path, main: Path) -> tuple[set, str | None]:
 
 
 def deny_patterns(main: Path) -> list:
-    """(line number, pattern) from the operator's untracked deny file under the main checkout, so every worktree
+    """(line number, pattern) from the developer's untracked deny file under the main checkout, so every worktree
     shares it: one literal a line, any case, `#` and blank lines skipped, read as `read_list` reads it. Never
     written, never printed back."""
     f = main / DENY
@@ -542,7 +542,7 @@ def bridge_line(event: str) -> str:
 
 
 def uses_husky(top: Path) -> bool:
-    """The code root's package.json names husky: the literal `"husky"` anywhere in it (a dependency, or the script
+    """The repository's package.json names husky: the literal `"husky"` anywhere in it (a dependency, or the script
     that runs its install), the same test the status script makes."""
     f = top / "package.json"
     try:
@@ -559,9 +559,9 @@ def is_command(line: str) -> bool:
 
 def bridged_text(text: str, event: str) -> str | None:
     """`text` with the bridge line as its first command line (after a `#!` line, the file's own lines after it, a
-    bridge line lower down moved up, never doubled (compared without trailing blanks, as pdl compares a fragment's
-    lines; one with trailing blanks is written exactly, as status reads it); nothing else added, so taking the line
-    out, as `pdl remove` does with this unit's fragment, gives the file back as it was); None when it already is."""
+    bridge line lower down moved up, never doubled (compared without trailing blanks; one with trailing blanks is
+    written exactly, as status reads it); nothing else added, so taking the line out gives the file back as it was);
+    None when it already is."""
     line = bridge_line(event)
     lines = text.splitlines(keepends=True)
     first = next((l for l in lines if is_command(l)), None)
@@ -576,9 +576,9 @@ def bridged_text(text: str, event: str) -> str | None:
 
 
 def bridge() -> int:
-    """`--bridge`: when the code root's package.json names husky, the bridge line first in `.husky/pre-commit` and
+    """`--bridge`: when the repository's package.json names husky, the bridge line first in `.husky/pre-commit` and
     `.husky/pre-push` (each made when absent), so husky's install, which repoints core.hooksPath to `.husky/_`, keeps
-    both scans; nothing staged. Safe to rerun (pdl runs it as a setup step). Exit 0, 2 when it cannot write."""
+    both scans; nothing staged. Safe to rerun. Exit 0, 2 when it cannot write."""
     try:
         top = Path(git(HERE, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
         if not uses_husky(top):
