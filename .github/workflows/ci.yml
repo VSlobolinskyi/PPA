@@ -268,6 +268,48 @@ jobs:
           echo "The deny-list check is off on CI: the deny list is kept only on developers' machines."
           python3 tools/git-leak-scan/scan.py --range "$range"
 
+  bicep:
+    runs-on: ubuntu-24.04
+    env:
+      # The Bicep CLI v0.49.2 (https://github.com/Azure/bicep/releases/tag/v0.49.2) and the SHA-256 of its Linux
+      # binary, bicep-linux-x64, from GitHub's asset digest on that release, which ships no checksums file.
+      BICEP_VERSION: 0.49.2
+      BICEP_SHA256: 0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Bicep CLI at the pin, checked against its checksum
+        run: |
+          dir="$RUNNER_TEMP/bicep"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/bicep" \
+            "https://github.com/Azure/bicep/releases/download/v${BICEP_VERSION}/bicep-linux-x64"
+          echo "$BICEP_SHA256  $dir/bicep" | sha256sum --check --strict
+          chmod +x "$dir/bicep"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Build infra/main.bicep
+        run: bicep build infra/main.bicep --stdout > /dev/null
+      # bicep lint exits 0 on a warning, so this step reads its SARIF report and fails on any finding, in main.bicep
+      # or in a module it uses.
+      - name: Lint infra/main.bicep, every warning a failure
+        run: |
+          bicep lint --diagnostics-format sarif infra/main.bicep > "$RUNNER_TEMP/bicep-lint.sarif"
+          python3 -c '
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as report:
+              results = [r for run in json.load(report)["runs"] for r in run.get("results", [])]
+          for r in results:
+              where = r["locations"][0]["physicalLocation"]
+              path = where["artifactLocation"]["uri"].split(sys.argv[2], 1)[-1]
+              line = where["region"]["startLine"]
+              rule = r["ruleId"]
+              text = r["message"]["text"]
+              print(f"::error file={path},line={line}::{rule}: {text}")
+          print(f"{len(results)} linter finding(s).")
+          sys.exit(1 if results else 0)
+          ' "$RUNNER_TEMP/bicep-lint.sarif" "$GITHUB_WORKSPACE/"
+
   promotion:
     # Promotions only: development into integration, and integration into main. A hotfix into main is not one.
     if: >-

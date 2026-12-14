@@ -1,0 +1,68 @@
+// The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, and the
+// telemetry workspace. Every id comes from main.bicepparam, which reads it from the environment at deploy time.
+targetScope = 'resourceGroup'
+
+@description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
+param name string = 'ppa'
+
+@description('The Azure region of every resource.')
+param location string = resourceGroup().location
+
+@description('The container image by digest, ghcr.io/<owner>/<name>@sha256:<64 hex digits>. A preview may pass a placeholder of that shape before an image exists.')
+param image string
+
+@description('The object id of the Microsoft Entra group that administers the SQL server.')
+param sqlAdminGroupId string
+
+@description('The display name of that Microsoft Entra group.')
+param sqlAdminGroupName string
+
+// Every name is known before the deployment runs, so no module waits on another's output and a preview can show
+// every resource.
+var suffix = uniqueString(resourceGroup().id)
+var sqlServerName = 'sql-${name}-${suffix}'
+var databaseName = 'sqldb-${name}'
+
+module observability 'modules/observability.bicep' = {
+  name: 'observability'
+  params: {
+    workspaceName: 'log-${name}'
+    appInsightsName: 'appi-${name}'
+    location: location
+  }
+}
+
+module sql 'modules/sql.bicep' = {
+  name: 'sql'
+  params: {
+    serverName: sqlServerName
+    databaseName: databaseName
+    location: location
+    adminGroupId: sqlAdminGroupId
+    adminGroupName: sqlAdminGroupName
+  }
+}
+
+module app 'modules/app.bicep' = {
+  name: 'app'
+  params: {
+    planName: 'plan-${name}'
+    siteName: 'app-${name}-${suffix}'
+    location: location
+    image: image
+    sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
+    databaseName: databaseName
+  }
+}
+
+@description('The web app\'s default host name.')
+output appHostName string = app.outputs.hostName
+
+@description('The SQL server\'s name.')
+output sqlServerName string = sqlServerName
+
+@description('The settlement database\'s name.')
+output databaseName string = databaseName
+
+@description('The principal id of the web app\'s system-assigned identity, which the deployment makes a database user.')
+output appPrincipalId string = app.outputs.principalId

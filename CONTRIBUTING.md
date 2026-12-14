@@ -180,6 +180,8 @@ only, named last. How this repository does it today:
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
   version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
+- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/`, its Linux binary checked against its
+  SHA-256 in `ci.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
   records no hash, so a local `dotnet tool restore` checks the version only. CI checks the hash: the migrations job
   pins the version and the package's SHA-512 as nuget.org publishes it, fails when the manifest names another

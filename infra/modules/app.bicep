@@ -1,0 +1,70 @@
+// The Linux App Service plan and the web app that runs the API's container.
+
+@description('The App Service plan\'s name.')
+param planName string
+
+@description('The web app\'s name, unique across Azure.')
+param siteName string
+
+@description('The Azure region of the plan and the web app.')
+param location string
+
+@description('The container image by digest, ghcr.io/<owner>/<name>@sha256:<64 hex digits>.')
+param image string
+
+@description('The SQL server\'s fully qualified domain name.')
+param sqlServerFqdn string
+
+@description('The settlement database\'s name.')
+param databaseName string
+
+resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
+  name: planName
+  location: location
+  kind: 'linux'
+  sku: {
+    name: 'F1'
+  }
+  properties: {
+    reserved: true
+  }
+}
+
+resource site 'Microsoft.Web/sites@2024-04-01' = {
+  name: siteName
+  location: location
+  kind: 'app,linux,container'
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    serverFarmId: plan.id
+    httpsOnly: true
+    siteConfig: {
+      linuxFxVersion: 'DOCKER|${image}'
+      // The free plan has no always-on.
+      alwaysOn: false
+      minTlsVersion: '1.2'
+      ftpsState: 'Disabled'
+      appSettings: [
+        {
+          // The API reads configuration's ConnectionStrings:Settlement. The app's own managed identity signs in to the
+          // database, so the string holds no secret.
+          name: 'ConnectionStrings__Settlement'
+          value: 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;Encrypt=True'
+        }
+        {
+          // The port the container listens on.
+          name: 'WEBSITES_PORT'
+          value: '8080'
+        }
+      ]
+    }
+  }
+}
+
+@description('The web app\'s default host name.')
+output hostName string = site.properties.defaultHostName
+
+@description('The principal id of the web app\'s system-assigned identity.')
+output principalId string = site.identity.principalId
