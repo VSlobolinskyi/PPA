@@ -71,12 +71,14 @@ dotnet run --project src/PpaSettlement.Seed
 ## Testing
 
 The rule is `SPEC.md` section 10. Wrong numbers often fail silently, so every test carries one named kind as an xUnit
-trait (unit, property, anchor, pinned run, integration, isolation, model conformance), and the CI test report counts
-passes per kind. The rule asks for anchors worked by hand from the cited source, never with the code's formula; one
-pinned run per tenant whose outputs change only in a pull request that says why; the records in `SPEC.md` checked
-against the EF Core model; and no test reaching live state. Today the tests are of the unit, property, integration and
-model-conformance kinds; the anchor, pinned-run and isolation tests come with the rules they check. `CONTRIBUTING.md`,
-"Testing", maps each kind to its trait value.
+trait: unit; property (FsCheck, generated inputs against an invariant); anchor (a worked example computed by hand);
+pinned run (the seed job's full chain, its outputs pinned in a file); integration (SQL Server in a container);
+isolation (the cross-tenant test); model conformance (`SPEC.md`'s records against the EF Core model). The CI test
+report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
+code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
+`SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
+property, integration and model-conformance kinds; the anchor, pinned-run and isolation tests come with the rules they
+check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
 
 ## Dates
 

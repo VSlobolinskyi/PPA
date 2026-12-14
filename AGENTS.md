@@ -16,7 +16,7 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `tests/Shared` | Files compiled into both test projects: the list of test kinds and the test that every test has one, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder |
 | `.github/` | The CI workflow (`workflows/ci.yml`), its per-kind test summary script (`scripts/`), the pull request template (`pull_request_template.md`) |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
-| `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push` |
+| `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
 | `tools/git-leak-scan/` | The leak scan the hooks and CI run |
 | `Directory.Packages.props` | Every package's exact version, set once |
 
@@ -85,12 +85,18 @@ Linux the `mssql-tools18` package, which CI uses). It reads the password from th
 the environment variable `ConnectionStrings__Settlement`, the name the API reads too. Its value holds a password:
 never commit it, print it or write it into a file.
 
+`TrustServerCertificate=True` and `sqlcmd`'s `-C` turn off the check of the server's certificate: they are for a local
+container's self-signed certificate only. Against any other server, such as a hosted database, leave both out, so the
+connection is encrypted with the server's certificate validated (`Encrypt=True` in the connection string; `-N` for
+`sqlcmd` 16, while `mssql-tools18` encrypts by default).
+
 1. Set both variables at a prompt that hides what is typed, never as a value on a command line. In bash, `export` is
    what hands a variable to the commands the shell runs; without it, `sqlcmd` and the seed job do not see it.
+   `IFS=` keeps a value's leading and trailing spaces.
 
    ```bash
-   read -rs -p 'Password for the login: ' SQLCMDPASSWORD && echo && export SQLCMDPASSWORD
-   read -rs -p 'Connection string: ' ConnectionStrings__Settlement && echo && export ConnectionStrings__Settlement
+   IFS= read -rs -p 'Password for the login: ' SQLCMDPASSWORD && echo && export SQLCMDPASSWORD
+   IFS= read -rs -p 'Connection string: ' ConnectionStrings__Settlement && echo && export ConnectionStrings__Settlement
    ```
 
    In PowerShell (5.1 and 7), a masked prompt; `$env:` variables reach the commands the shell runs:
@@ -100,35 +106,44 @@ never commit it, print it or write it into a file.
    $env:ConnectionStrings__Settlement = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Connection string')).Password
    ```
 
-2. Create the database, write the script and apply it. `<server>` is `<host>,<port>` and `<login>` the SQL login, as
-   in the connection string. `-C` trusts the server's certificate (a local container's is self-signed), `-b` stops on
-   the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves a `$(` in the SQL as text.
+2. Create the database, write the script to a temporary file of its own and apply it. `<server>` is `<host>,<port>`
+   and `<login>` the SQL login, as in the connection string. `-C` trusts the server's certificate (a local container
+   only, as above), `-b` stops on the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves
+   a `$(` in the SQL as text.
 
-   ```sh
+   ```bash
    sqlcmd -C -b -S <server> -U <login> -Q "CREATE DATABASE PpaSettlement"
    dotnet tool restore
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output "${TMPDIR:-/tmp}/migrations.sql"
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < "${TMPDIR:-/tmp}/migrations.sql"
+   script=$(mktemp)
+   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output "$script"
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < "$script"
+   rm -f "$script"
    ```
 
    The bash form hands the script to `sqlcmd` on its input: Windows' `sqlcmd` reads a `/` in an `-i` path as the start
-   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the last two lines are:
+   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the lines after `dotnet tool restore`
+   are:
 
    ```powershell
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output "$env:TEMP\migrations.sql"
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i "$env:TEMP\migrations.sql"
+   $script = New-TemporaryFile
+   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output $script.FullName
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i $script.FullName
+   Remove-Item $script
    ```
 
    The script is idempotent: applied again, it changes nothing.
 
-3. Run the seed job:
+3. Run the seed job, then clear both variables:
 
-   ```sh
+   ```bash
    dotnet run --project src/PpaSettlement.Seed
+   unset SQLCMDPASSWORD ConnectionStrings__Settlement
    ```
 
-   It exits 0 when it wrote the data or the database already holds a tenant, 1 on a failure (its message names the
-   cause, never the connection string), and 2 when `ConnectionStrings__Settlement` is not set.
+   In PowerShell, the second line is `Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__Settlement`.
+
+   The seed job exits 0 when it wrote the data or the database already holds a tenant, 1 on a failure (its message
+   names the cause, never the connection string), and 2 when `ConnectionStrings__Settlement` is not set.
 
 ### The leak scan
 

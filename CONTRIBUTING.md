@@ -137,7 +137,7 @@ with the developer's or the agent's access, outside the build and its checks. So
 
 | Publisher's tier | Its MCP server, skill or extension |
 |---|---|
-| 1 | Handled as tier 2: why it is used is written down, and its version is pinned |
+| 1 | Handled as tier 2: the pull request that adds it names why it is used and its licence, and its version is pinned |
 | 2 | Handled as tier 3: its source is read and its version pinned, before use |
 | 3 | Not used |
 
