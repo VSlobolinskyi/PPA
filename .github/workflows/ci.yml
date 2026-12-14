@@ -290,6 +290,15 @@ jobs:
           echo "$dir" >> "$GITHUB_PATH"
       - name: Build infra/main.bicep
         run: bicep build infra/main.bicep --stdout > /dev/null
+      # main.bicepparam reads every value from the environment. Placeholders of the right shape let it compile here,
+      # so a parameter renamed or added in main.bicep without the same change in main.bicepparam fails this job.
+      # PPA_PROFILE stays unset: the default profile is the one compiled.
+      - name: Build infra/main.bicepparam with placeholder values
+        env:
+          PPA_IMAGE: ghcr.io/example/ppa-settlement@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          SQL_ADMIN_GROUP_ID: 00000000-0000-0000-0000-000000000000
+          SQL_ADMIN_GROUP_NAME: placeholder-sql-admins
+        run: bicep build-params infra/main.bicepparam --stdout > /dev/null
       # bicep lint exits 0 on a warning, so this step reads its SARIF report and fails on any finding, in main.bicep
       # or in a module it uses.
       - name: Lint infra/main.bicep, every warning a failure
@@ -299,13 +308,20 @@ jobs:
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as report:
               results = [r for run in json.load(report)["runs"] for r in run.get("results", [])]
+          # A result without a location still fails the step: its error names no file or line.
           for r in results:
-              where = r["locations"][0]["physicalLocation"]
-              path = where["artifactLocation"]["uri"].split(sys.argv[2], 1)[-1]
-              line = where["region"]["startLine"]
-              rule = r["ruleId"]
-              text = r["message"]["text"]
-              print(f"::error file={path},line={line}::{rule}: {text}")
+              locations = r.get("locations") or [{}]
+              where = (locations[0] or {}).get("physicalLocation") or {}
+              uri = (where.get("artifactLocation") or {}).get("uri")
+              line = (where.get("region") or {}).get("startLine")
+              place = ""
+              if uri:
+                  place = " file=" + uri.split(sys.argv[2], 1)[-1]
+                  if line:
+                      place += f",line={line}"
+              rule = r.get("ruleId", "unknown-rule")
+              text = (r.get("message") or {}).get("text", "")
+              print(f"::error{place}::{rule}: {text}")
           print(f"{len(results)} linter finding(s).")
           sys.exit(1 if results else 0)
           ' "$RUNNER_TEMP/bicep-lint.sarif" "$GITHUB_WORKSPACE/"
