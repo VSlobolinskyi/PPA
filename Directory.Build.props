@@ -1,0 +1,16 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!--
+      Each project commits its packages.lock.json. A restore fails, rather than rewriting a lock file, when it runs in
+      locked mode: `dotnet restore` with its locked-mode option, or any restore in a build with ContinuousIntegrationBuild set to true
+      (as CI sets it). A plain local restore updates the lock files.
+    -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+
+</Project>

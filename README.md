@@ -4,4 +4,85 @@ A multi-tenant corporate-PPA settlement service: it allocates a solar plant's ha
 sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
 public sources, with synthetic data; not a production billing system.
 
-Status: in progress. The domain rules come first, in `SPEC.md`; the code follows once they are approved.
+Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records
+with the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job
+writing the reference data, the read routes `/health` and `/t/{key}/customers`, and the four commands' shape: each
+command is in place and refuses with `NotYetBuilt` (a typed error saying its rules are not written yet). The energy,
+money and invoice rules follow.
+
+## What it is, and what it is not
+
+A retailer sits between a solar plant and a corporate buyer with several sites. Every month the service splits the
+plant's half-hourly output across the buyer's sites, lets the retailer supply each site's shortfall, prices both, adds
+consumption tax and issues one qualified invoice per buyer, which a person approves. Several retailers (tenants) share
+one deployment, and no tenant reads another's records. The public deployment is read-only.
+
+Out of scope, each a dated rate table, a market feed or another party's settlement rather than new logic in this core:
+the renewable energy levy, wheeling and balancing charges, FIT and FIP premiums, wholesale-linked prices and
+virtual-PPA settlement, imbalance, environmental certificates, meter-data ingestion, the settlement with the
+generator, and payment. Simplified on purpose: one contract and one plant per customer, whole Wh, complete readings,
+one tax rate, flat prices, corrections only as full reissues, no sign-in, synthetic parties. `SPEC.md` sections 1 and
+11 give each item and its reason.
+
+## How it is built
+
+- **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, xUnit v3 with FsCheck, Testcontainers.
+- **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
+  decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
+  work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
+  "What a merge needs"). Commits carry a `Co-Authored-By` trailer naming the agent.
+- **Rules first:** `SPEC.md` holds every rule with its invariant, the bug it prevents, its test and its source. In its
+  own words: "Where the two disagree, the code is wrong, or this document is changed first in its own pull request."
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/PpaSettlement.Core` | Domain types: the JST half-hour and billing-month time model, enumerations |
+| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
+| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health` |
+| `src/PpaSettlement.Seed` | The seed job's console entry point |
+| `tests/PpaSettlement.Tests` | Tests without a database |
+| `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
+| `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
+
+## Quick start
+
+Requirements: the .NET SDK 10.0.405 or a later patch of the 10.0.4xx band (`global.json` rolls forward to the newest
+one installed), and Docker for the integration tests. Run from the repository's root:
+
+```sh
+dotnet restore PpaSettlement.slnx --locked-mode
+dotnet build PpaSettlement.slnx --no-restore -warnaserror -p:ContinuousIntegrationBuild=true
+dotnet test PpaSettlement.slnx
+dotnet test PpaSettlement.slnx --filter Kind=<kind>
+```
+
+The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios) to a SQL Server
+2022 database that the migrations have built, and reads its connection string from the environment variable
+`ConnectionStrings__Settlement`. Its value holds a password: never commit it, print it or write it into a file.
+`AGENTS.md`, "The database and the seed job", gives the steps: setting the variables without typing a value on a
+command line, applying the migrations with `sqlcmd`, then:
+
+```sh
+dotnet run --project src/PpaSettlement.Seed
+```
+
+## Testing
+
+The rule is `SPEC.md` section 10. Wrong numbers often fail silently, so every test carries one named kind as an xUnit
+trait: unit; property (FsCheck, generated inputs against an invariant); anchor (a worked example computed by hand);
+pinned run (the seed job's full chain, its outputs pinned in a file); integration (SQL Server in a container);
+isolation (the cross-tenant test); model conformance (`SPEC.md`'s records against the EF Core model). The CI test
+report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
+code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
+`SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
+property, integration and model-conformance kinds; the anchor, pinned-run and isolation tests come with the rules they
+check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
+
+## Dates
+
+| Milestone | Date |
+|---|---|
+| `SPEC.md` approved | 2026-12-11 |
+| Live URL first works | not yet |

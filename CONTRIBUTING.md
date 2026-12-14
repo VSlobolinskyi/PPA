@@ -1,7 +1,7 @@
 # How changes land
 
-This repository is written by AI coding agents (Claude) under the owner's direction, and reviewed by an AI review
-that did not write the change. Commits carry a `Co-Authored-By` trailer naming the agent.
+Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
+agent reviews judge each change. Commits carry a `Co-Authored-By` trailer naming the agent.
 
 ## Branches
 
@@ -23,8 +23,8 @@ as `hotfix/<short-slug>`.
   imperative, at most 72 characters. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`,
   `chore`. Scopes: `domain`, `api`, `data`, `web`, `infra`, `ci`, `docs`, `release`. A breaking change adds `!` after
   the scope and says what breaks in the body. Promotions use the fixed form `release: <version>`, shown below.
-- **Body:** the template's sections: what and why, the `SPEC.md` rules it implements or changes (by id), how it was
-  tested, and the risk and the way back.
+- **Body:** the sections of the template, `.github/pull_request_template.md`: what and why, the `SPEC.md` rules it
+  implements or changes (by id), how it was tested, and the risk and the way back.
 - **Size:** one concern per pull request.
 - **Labels:** one `type:` and one or more `area:` labels, matching the title; `breaking` where it applies.
 
@@ -32,22 +32,26 @@ as `hotfix/<short-slug>`.
 
 | Pull request                              | Title                              | Merge method  | Then                                                |
 | ----------------------------------------- | ---------------------------------- | ------------- | --------------------------------------------------- |
-| work branch → `development`               | `type(scope): summary`             | squash        | the work branch is deleted                          |
+| work branch → `development`               | `type(scope): summary`             | squash        | the work branch is deleted (`--delete-branch`)      |
 | `development` → `integration`             | `release: vX.Y.Z-rc.N`             | merge commit  | tag `vX.Y.Z-rc.N` on `integration`                  |
 | `integration` → `main`                    | `release: vX.Y.Z`                  | merge commit  | tag `vX.Y.Z` on `main`, GitHub release              |
-| `hotfix/*` → `main`                       | `fix(scope): summary`              | squash        | tag the next patch version on `main`, GitHub release |
+| `hotfix/*` → `main`                       | `fix(scope): summary`              | squash        | the branch is deleted (`--delete-branch`); tag the next patch version on `main`, GitHub release |
 | `main` → `integration`, `main` → `development` | `chore(release): back-merge vX.Y.Z` | merge commit | made right after a hotfix's tag                     |
 
 Promotions and back-merges are never squashed or rebased, so each branch's history is contained in the next one's. A
-promotion's body lists the pull requests it carries; it does not use the template. Merges are made with
+promotion's body lists the pull requests it carries; it does not use the pull request template. Merges are made with
 `gh pr merge`, giving the subject (the title) and a body that ends with the agent's `Co-Authored-By` trailer, so the
-commits GitHub writes carry it too. A back-merge with conflicts goes through a branch `chore/back-merge-vX.Y.Z` made
-from `main`, with the target merged into it and resolved there, so nothing is committed to `main` itself; it merges
-as a merge commit, like any back-merge, never squashed.
+commits GitHub writes carry it too. A work or hotfix merge also passes `--delete-branch`, which deletes its branch; a
+promotion or a back-merge never does. The repository's automatic deletion of head branches is off, because with no
+branch rules it would delete `development` when a promotion from it merges. A back-merge with conflicts goes through
+a branch `chore/back-merge-vX.Y.Z` made from `main`, with the target merged into it and resolved there, so nothing is
+committed to `main` itself; it merges as a merge commit, like any back-merge, never squashed.
 
 ### What a merge needs
 
-1. The checks pass: build, format, tests (unit, property, integration) and the leak scan.
+1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
+   check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
+   idempotent script applied twice to an empty SQL Server; and the leak scan over the pushed or proposed commits.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -75,3 +79,87 @@ as a merge commit, like any back-merge, never squashed.
   type, promotions and back-merges left out. A hotfix adds its own entry in its pull request.
 - **Tags:** annotated (`git tag -a`), created and pushed first; the GitHub release is then made on that tag
   (`gh release create <tag> --verify-tag`), its notes the changelog entry.
+
+## Testing
+
+The rule is [`SPEC.md` section 10](SPEC.md#10-testing-rule); this section does not restate it. It names the kinds as
+the tests carry them, and how to run each.
+
+Every test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower case
+and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values.
+
+| Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
+|---|---|---|
+| `unit` | unit | yes |
+| `property` | property | yes |
+| `anchor` | anchor | none yet |
+| `pinned-run` | pinned run | none yet |
+| `integration` | integration | yes |
+| `isolation` | isolation | none yet |
+| `model-conformance` | model conformance | yes |
+
+Run every test, or one kind, from the repository's root:
+
+```sh
+dotnet test PpaSettlement.slnx
+dotnet test PpaSettlement.slnx --filter Kind=<kind>
+```
+
+The kinds with tests today:
+
+```sh
+dotnet test PpaSettlement.slnx --filter Kind=unit
+dotnet test PpaSettlement.slnx --filter Kind=property
+dotnet test PpaSettlement.slnx --filter Kind=model-conformance
+dotnet test PpaSettlement.slnx --filter Kind=integration
+```
+
+The filter of a kind with no tests yet runs none and exits 0. Integration and isolation tests start SQL Server in a
+container through Testcontainers, so Docker must be running for them. On CI the test job runs every test project and
+writes the passes and failures per kind to the job's summary.
+
+## Third-party code
+
+Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
+on it) is trusted by tier and pinned. The two exceptions today, the SDK's roll-forward to later patches and the
+`dotnet-ef` tool's pin by version without a hash, are named below.
+
+### Trust tiers
+
+| Tier | What | Before it is used |
+|---|---|---|
+| 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned. The SDK is the exception: `global.json` names 10.0.405 as the floor and rolls forward to the newest installed patch of the 10.0.4xx band (`latestPatch`) |
+| 2, established | Open-source packages, actions and tools with a public repository, a known maintainer, a licence that allows this use, and active releases | Its pull request names why it is needed and its licence; pinned |
+| 3, everything else | Anything that does not meet tier 2: a new or single-maintainer project, a fork, a copied script | Its source is read before use; it enters the build only once it meets tier 2 |
+
+**MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
+with the developer's or the agent's access, outside the build and its checks. So:
+
+| Publisher's tier | Its MCP server, skill or extension |
+|---|---|
+| 1 | Handled as tier 2: the pull request that adds it names why it is used and its licence, and its version is pinned |
+| 2 | Handled as tier 3: its source is read and its version pinned, before use |
+| 3 | Not used |
+
+**A cloned repository is inspected before it is trusted:** its `.claude/` folder, its `.mcp.json`, and its git hooks
+(a hooks folder such as `.githooks/` or `.husky/`, and any `core.hooksPath` it asks for) are read before an agent or a
+developer works in it, because each can run commands as soon as the repository is trusted.
+
+### Pinned by hash
+
+NuGet packages, npm packages and GitHub Actions are pinned by hash; the one NuGet package that is not, the `dotnet-ef`
+tool, is named last. How this repository does it today:
+
+- **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
+  commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
+  restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
+  not hold. `nuget.config` takes packages from nuget.org only.
+- **GitHub Actions:** each action in `.github/workflows/ci.yml` is pinned to a full commit SHA, its version in a
+  comment.
+- **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
+  integrity hash.
+- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
+  (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
+- **The exception, `dotnet-ef`:** the local tool is a NuGet package pinned by exact version in
+  `.config/dotnet-tools.json`; a tool manifest records no hash, so this one is pinned by version only.

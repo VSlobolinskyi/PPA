@@ -1,0 +1,242 @@
+# The checks a merge needs (CONTRIBUTING.md, "What a merge needs"), on every pull request into the three long-lived
+# branches and on every push to them. A push to `integration` runs every job on the exact commit: the release check.
+name: ci
+
+on:
+  pull_request:
+    branches: [development, integration, main]
+  push:
+    branches: [development, integration, main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  # SQL Server 2022 CU28 GDR1, pinned by digest: the image the integration tests' fixture names.
+  SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore in locked mode
+        run: dotnet restore PpaSettlement.slnx --locked-mode
+      - name: Build, every warning an error
+        run: dotnet build PpaSettlement.slnx --no-restore -warnaserror -p:ContinuousIntegrationBuild=true
+      - name: Check the formatting
+        run: dotnet format PpaSettlement.slnx --verify-no-changes --no-restore
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the per-kind summary script
+        run: python3 -m unittest discover -s .github/scripts
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore in locked mode
+        run: dotnet restore PpaSettlement.slnx --locked-mode
+      - name: Build
+        run: dotnet build PpaSettlement.slnx --no-restore
+      # Each test project's built assembly is xUnit v3's own console runner; its XML report carries each test's Kind
+      # trait. The integration tests start SQL Server in a container on this machine's Docker. A project that cannot
+      # be evaluated fails the step, so no test project is skipped unseen.
+      - name: Run the tests
+        id: tests
+        run: |
+          reports="$RUNNER_TEMP/test-reports"
+          mkdir -p "$reports"
+          mapfile -t projects < <(dotnet sln PpaSettlement.slnx list | tr -d '\r' | grep -E '\.csproj$')
+          property() {
+            printf '%s' "$props" | python3 -c 'import json, sys; t = sys.stdin.read(); print(json.loads(t[t.index("{"):])["Properties"][sys.argv[1]])' "$1"
+          }
+          status=0
+          ran=0
+          for project in "${projects[@]}"; do
+            project="${project//\\//}"
+            if ! props="$(dotnet msbuild "$project" -getProperty:IsTestProject -getProperty:TargetPath)"; then
+              echo "::error::Cannot evaluate $project:"
+              echo "$props"
+              exit 1
+            fi
+            is_test="$(property IsTestProject)"
+            if [ "${is_test,,}" != "true" ]; then
+              continue
+            fi
+            assembly="$(property TargetPath)"
+            name="$(basename "$assembly" .dll)"
+            echo "::group::$name"
+            dotnet "$assembly" -noLogo -noColor -noAutoReporters -result-xml "$reports/$name.xml" || status=1
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "::error::The solution has no test project."
+            exit 1
+          fi
+          exit "$status"
+      # SPEC.md section 10's test report: passes and failures per kind, from each test's Kind trait, to this job's
+      # summary and its log, written whether the tests passed or failed.
+      - name: Count the tests per kind
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        run: python3 .github/scripts/kind_summary.py "$RUNNER_TEMP"/test-reports/*.xml
+
+  migrations:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A migration is a class carrying [Migration(...)]. With none there is nothing to apply, and the job ends here.
+      - name: Find the migrations
+        id: find
+        run: |
+          set +e
+          grep -rlE --include='*.cs' '\[Migration\(' src
+          found=$?
+          set -e
+          if [ "$found" -eq 0 ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [ "$found" -eq 1 ]; then
+            notice="No migration exists yet: there is nothing to apply."
+            echo "::notice::$notice"
+            echo "$notice" >> "$GITHUB_STEP_SUMMARY"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$found"
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.find.outputs.found == 'true'
+        with:
+          global-json-file: global.json
+      - name: Write the idempotent script of every migration
+        if: steps.find.outputs.found == 'true'
+        run: |
+          dotnet tool restore
+          dotnet restore PpaSettlement.slnx --locked-mode
+          dotnet build src/PpaSettlement.Data --no-restore
+          dotnet tool run dotnet-ef migrations script --idempotent --no-build \
+            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --output "$RUNNER_TEMP/migrations.sql"
+      # An empty SQL Server with a password made for this run: masked before anything can print it, handed to Docker
+      # and sqlcmd by name from the environment, never on a command line, and no port published. sqlcmd's -x leaves a
+      # `$(` in the script's SQL as text, not a sqlcmd variable.
+      - name: Apply the script twice to an empty database
+        if: steps.find.outputs.found == 'true'
+        run: |
+          password="Pp1!$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          export MSSQL_SA_PASSWORD="$password"
+          export SQLCMDPASSWORD="$password"
+          docker run -d --name migrations-db -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$SQL_SERVER_IMAGE" > /dev/null
+          run_sql() {
+            docker exec -e SQLCMDPASSWORD migrations-db /opt/mssql-tools18/bin/sqlcmd -C -b -I -x -S localhost -U sa "$@"
+          }
+          for attempt in $(seq 1 60); do
+            if run_sql -Q "SELECT 1" > /dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "::error::SQL Server did not answer within two minutes."
+              exit 1
+            fi
+            sleep 2
+          done
+          run_sql -Q "CREATE DATABASE PpaSettlement"
+          docker cp "$RUNNER_TEMP/migrations.sql" migrations-db:/migrations.sql
+          for run in 1 2; do
+            echo "Applying the script, run $run of 2"
+            run_sql -d PpaSettlement -i /migrations.sql
+          done
+      - name: Remove the database container
+        if: always() && steps.find.outputs.found == 'true'
+        run: docker rm -f migrations-db > /dev/null 2>&1 || true
+
+  leak-scan:
+    runs-on: ubuntu-24.04
+    env:
+      # The version tools/git-leak-scan/config.json pins, and the SHA-256 of its Linux archive, from the release's
+      # gitleaks_8.30.1_checksums.txt. The scan refuses a gitleaks off the pin.
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks at the pin, checked against its checksum
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $dir/$archive" | sha256sum --check --strict
+          tar -xzf "$dir/$archive" -C "$dir" gitleaks
+          echo "$dir" >> "$GITHUB_PATH"
+      # The scan also searches for the login name as a word. This machine's generic login, `runner`, would match
+      # package names (xunit.runner.visualstudio); a name of 3 characters or fewer turns that check off by the scan's
+      # own rule. It searches for the temporary folder's path too: the job's own temporary folder, under the home
+      # folder the scan already searches for, keeps `/tmp` out of the search.
+      - name: Scan the pushed or proposed commits
+        env:
+          LOGNAME: ci
+          USER: ci
+          TMPDIR: ${{ runner.temp }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$BASE_SHA..$HEAD_SHA"
+          elif [[ -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]] && git cat-file -e "$BEFORE_SHA^{commit}" 2> /dev/null; then
+            range="$BEFORE_SHA..$AFTER_SHA"
+          else
+            # A new branch, or a before-commit this clone lacks: the pushed commit's whole history.
+            range="$AFTER_SHA"
+          fi
+          echo "The deny-list check is off on CI: the deny list is kept only on developers' machines."
+          python3 tools/git-leak-scan/scan.py --range "$range"
+
+  promotion:
+    # Promotions only: development into integration, and integration into main. A hotfix into main is not one.
+    if: >-
+      github.event_name == 'pull_request' &&
+      ((github.head_ref == 'development' && github.base_ref == 'integration') ||
+      (github.head_ref == 'integration' && github.base_ref == 'main'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No commit of main other than a merge commit is missing from the pull request's head commit (not GitHub's
+      # merge ref): a hotfix not yet back-merged stops the promotion.
+      - name: Check that the head holds every commit of main
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing="$(git rev-list --no-merges origin/main ^"$HEAD_SHA")"
+          if [ -n "$missing" ]; then
+            echo "::error::Commits of main missing from the head; back-merge main first:"
+            echo "$missing"
+            exit 1
+          fi
+          echo "The head holds every commit of main but merge commits."
