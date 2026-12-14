@@ -9,8 +9,8 @@ and no test checks it yet; any other rule change lands first, in its own pull re
 implements it. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL Server, xUnit with FsCheck, and
 Testcontainers.
 
-How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records), and
-then:
+How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records and
+routes), and then:
 
 - **Rule:** what the system does.
 - **Invariant:** what is always true because of it.
@@ -288,10 +288,10 @@ writes nothing.
     wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457)
     and the header `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name.
   - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
-    of the next calendar month by UTC (not section 3's JST months), and the data routes answer the same 503. The
-    service cannot tell a waking database from a spent one, so the 503's body always says both: the database is
-    waking, which takes about a minute, and if its monthly allowance is spent it stays paused until the start of the
-    next month (UTC). So `Retry-After` is not read as a promise.
+    of the next calendar month, and the data routes answer the same 503. The service cannot tell a waking database
+    from a spent one, so the 503's body always says both: the database is waking, which takes about a minute, and if
+    its monthly allowance is spent it stays paused until the start of the next calendar month. So `Retry-After` is not
+    read as a promise.
 - Invariant: no request outside `/t/{key}/` opens a database connection; every response carries
   `X-Robots-Tag: noindex`; a paused database is never answered with 500.
 - Prevents: a health probe waking the database; crawlers spending the database's allowance; a page a crawler fetches
