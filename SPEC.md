@@ -236,10 +236,21 @@ writes nothing.
   approval, then one corrected reading and the correction's run, invoice and approval (rule I5). On a database that
   already holds a tenant it stops without writing.
 - **The public deployment** is the service running on its public URL. It exposes these read routes only, all `GET`:
-  `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}` (the items of rule
-  I2: seller name and registration number, period, buyer name, and the issue date once issued; with the lines, tax
-  lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus); `/health`. A
-  missing record is 404 with a problem-details body.
+  the data routes `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}`
+  (the items of rule I2: seller name and registration number, period, buyer name, and the issue date once issued; with
+  the lines, tax lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus);
+  and `/health` and `/robots.txt`. A missing record is 404 with a problem-details body. Only the data routes read the
+  database. That database is a free tier that pauses after a spell of idle and has a monthly allowance, so a request
+  that need not reach it never does:
+  - `/health` answers from the host alone and never reads the database or any other service, so a probe neither wakes
+    the database nor spends its allowance.
+  - `/robots.txt` is plain text that disallows every path, answered without the database, because the live URL is for
+    people, not crawlers, and a crawler's visits would spend the allowance.
+  - Every response, problem responses included, carries the header `X-Robots-Tag: noindex`, for the same reason: the
+    URL is reached from a link, never from a search engine.
+  - When a data route finds the database waking from its pause, the service retries; once the retries run out it
+    answers 503 with a problem-details body and a `Retry-After` header, never 500, because the database is waking, not
+    broken, and the same request succeeds a little later.
 - **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
   same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
   a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
