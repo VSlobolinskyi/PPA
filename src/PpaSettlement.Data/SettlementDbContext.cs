@@ -6,7 +6,8 @@ namespace PpaSettlement.Data;
 
 /// <summary>
 /// The records of SPEC.md section 2 on SQL Server: one table per record, the column precision and the unique keys the
-/// section states, and a foreign key for each field that names another record.
+/// section states, and a foreign key for each field that names another record. Every record but <c>Tenant</c> is
+/// filtered by <see cref="CurrentTenantId"/> (rule T1).
 /// </summary>
 public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> options) : DbContext(options)
 {
@@ -30,6 +31,14 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     /// </summary>
     public const string RemainderSiteCheck =
         "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)";
+
+    /// <summary>
+    /// The tenant this context serves (rule T1): every query on a tenant-owned record reads only the rows whose
+    /// <c>TenantId</c> is this one, through a global query filter. With no tenant set, such a query reads no row. A
+    /// request sets it from the tenant its route names. Writes are not filtered: a writer sets each row's
+    /// <c>TenantId</c> itself.
+    /// </summary>
+    public Guid? CurrentTenantId { get; set; }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Customer> Customers => Set<Customer>();
@@ -177,6 +186,28 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             References<Approval, Tenant>(e, x => x.TenantId);
             References<Approval, Invoice>(e, x => x.InvoiceId);
         });
+
+        FilterByTenant(modelBuilder);
+    }
+
+    /// <summary>
+    /// Rule T1, in one place: every entity with a <c>TenantId</c> gets the query filter
+    /// <c>record =&gt; record.TenantId == CurrentTenantId</c>, so a record added later is filtered too. The filter reads
+    /// the property of the context that runs the query, not of this one.
+    /// </summary>
+    private void FilterByTenant(ModelBuilder modelBuilder)
+    {
+        var currentTenant = Expression.Property(Expression.Constant(this), nameof(CurrentTenantId));
+        foreach (var entity in modelBuilder.Model.GetEntityTypes().ToList())
+        {
+            if (entity.FindProperty(nameof(Customer.TenantId)) is not { } tenantId || tenantId.ClrType != typeof(Guid))
+            {
+                continue;
+            }
+            var record = Expression.Parameter(entity.ClrType, "record");
+            var owner = Expression.Convert(Expression.Property(record, nameof(Customer.TenantId)), typeof(Guid?));
+            modelBuilder.Entity(entity.ClrType).HasQueryFilter(Expression.Lambda(Expression.Equal(owner, currentTenant), record));
+        }
     }
 
     /// <summary>

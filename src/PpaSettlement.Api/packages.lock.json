@@ -14,6 +14,15 @@
           "FluentValidation": "12.2.0"
         }
       },
+      "Finbuckle.MultiTenant": {
+        "type": "Direct",
+        "requested": "[10.2.0, 10.2.0]",
+        "resolved": "10.2.0",
+        "contentHash": "KgTaLc3I4LecseTTJEufIcTsHtVXTJ3vV5IkGuqNcR1UmNzyQj3C5Xb9EgRtZw8SN/F6bh1qxjgscSoJjDk8qg==",
+        "dependencies": {
+          "Finbuckle.MultiTenant.Abstractions": "10.2.0"
+        }
+      },
       "FluentValidation": {
         "type": "Direct",
         "requested": "[12.2.0, 12.2.0]",
@@ -89,6 +98,11 @@
         "type": "Transitive",
         "resolved": "9.0.0",
         "contentHash": "wpCiIZqHe7i7RUYrquqL5KuTNMMt7FueypItNp1Q1vC9v3RNMCnOLbNqIXGUhV8B8AW+N7WhvO2fl7z1LOn3gQ=="
+      },
+      "Finbuckle.MultiTenant.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.2.0",
+        "contentHash": "COx11f0QcUrZbztT5E791sT3uqHVmPyIPe2Q/xe16XdFKWQ7aLI+ISF5d2yEv12Eq5CQ31CtvyW5nTyRMHLxlw=="
       },
       "MediatR.Contracts": {
         "type": "Transitive",

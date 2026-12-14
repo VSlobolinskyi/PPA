@@ -3,8 +3,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PpaSettlement.Api.Tenancy;
+using PpaSettlement.Data;
 
 namespace PpaSettlement.IntegrationTests;
 
@@ -23,13 +24,17 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
     /// <summary>
     /// Rule R1: no HTTP route writes. Every route the host maps, read from its endpoint data source, accepts only GET
     /// or HEAD; each answers POST, PUT, PATCH and DELETE with 404 or 405; and no table's rows change on the container
-    /// database the host is connected to.
+    /// database the host is connected to, which the seed job has written first, so the reads find rows.
     /// </summary>
     [Fact]
     public async Task PublicRoutesAreReadOnly()
     {
         var cancel = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.MigratedAsync(sql, "routes", cancel);
+        await using (var seed = database.NewContext())
+        {
+            Assert.Equal(SeedResult.Written, await ReferenceDataSeed.RunAsync(seed, cancel));
+        }
         await using var factory = new WebApplicationFactory<Program>();
         await using var host = factory.WithWebHostBuilder(builder =>
             builder.UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", database.ConnectionString));
@@ -51,7 +56,7 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
                 .Select(m => $"{m} {Display(route)}"));
         }
 
-        var before = await TableStatesAsync(database, cancel);
+        var before = await database.TableStatesAsync(cancel);
         foreach (var route in routes)
         {
             var path = SamplePath(route.RoutePattern);
@@ -74,7 +79,7 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
                 }
             }
         }
-        var after = await TableStatesAsync(database, cancel);
+        var after = await database.TableStatesAsync(cancel);
 
         wrong.AddRange(before.Keys.Where(t => before[t] != after[t]).Select(t => $"table {t} changed: {before[t]} -> {after[t]}"));
         Assert.True(wrong.Count == 0,
@@ -83,13 +88,17 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
 
     private static string Display(RouteEndpoint route) => "/" + route.RoutePattern.RawText?.TrimStart('/');
 
-    /// <summary>The route's path with each parameter given a sample value: the id for a Guid, a word otherwise.</summary>
+    /// <summary>
+    /// The route's path with each parameter given a sample value: a seeded tenant's key for the tenant, so a data
+    /// route reads that tenant's rows; the id for a Guid; a word otherwise.
+    /// </summary>
     private static string SamplePath(RoutePattern pattern)
     {
         var segments = pattern.PathSegments.Select(segment => string.Concat(segment.Parts.Select(part => part switch
         {
             RoutePatternLiteralPart literal => literal.Content,
             RoutePatternSeparatorPart separator => separator.Content,
+            RoutePatternParameterPart { Name: RouteTenancy.KeyParameter } => "tenant-a",
             RoutePatternParameterPart parameter => parameter.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase)
                 ? SampleId.ToString()
                 : "sample",
@@ -97,32 +106,4 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
         })));
         return "/" + string.Join('/', segments);
     }
-
-    /// <summary>Each table's row count and checksum of its rows.</summary>
-    private static async Task<Dictionary<string, string>> TableStatesAsync(TestDatabase database, CancellationToken cancel)
-    {
-        await using var context = database.NewContext();
-        var connection = context.Database.GetDbConnection();
-        await connection.OpenAsync(cancel);
-        var states = new Dictionary<string, string>(StringComparer.Ordinal);
-        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
-        var tables = context.Model.GetEntityTypes()
-            .Where(e => e.GetTableName() is not null)
-            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
-            .Distinct();
-        foreach (var (schema, name) in tables)
-        {
-            var table = $"{Bracket(schema)}.{Bracket(name)}";
-            await using var command = connection.CreateCommand();
-            // The names come from the model, not from input, bracketed as QUOTENAME would.
-            command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {table}";
-            await using var reader = await command.ExecuteReaderAsync(cancel);
-            await reader.ReadAsync(cancel);
-            var checksum = reader.IsDBNull(1) ? "none" : reader.GetInt32(1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            states[table] = $"{reader.GetInt64(0)} rows, checksum {checksum}";
-        }
-        return states;
-    }
-
-    private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
 }

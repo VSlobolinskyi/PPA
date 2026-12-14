@@ -19,6 +19,7 @@
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="[12.2.0]" />
     <!-- 12.5.0 is the last release under Apache-2.0; later versions are under another licence and want a key. -->
     <PackageVersion Include="MediatR" Version="[12.5.0]" />
+    <PackageVersion Include="Finbuckle.MultiTenant" Version="[10.2.0]" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">

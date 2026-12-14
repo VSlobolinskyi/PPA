@@ -26,15 +26,15 @@ public sealed class TimeRoundTripTests(SqlServerFixture sql)
         ];
         await using var database = await TestDatabase.MigratedAsync(sql, "time", cancel);
 
+        var tenant = new Tenant
+        {
+            Id = Guid.NewGuid(),
+            Key = "tenant-time",
+            LegalName = "Time Test Retail",
+            RegistrationNumber = "T0000000000000",
+        };
         await using (var write = database.NewContext())
         {
-            var tenant = new Tenant
-            {
-                Id = Guid.NewGuid(),
-                Key = "tenant-time",
-                LegalName = "Time Test Retail",
-                RegistrationNumber = "T0000000000000",
-            };
             var plant = new Plant { Id = Guid.NewGuid(), TenantId = tenant.Id, Code = "time-P01" };
             write.Tenants.Add(tenant);
             write.Plants.Add(plant);
@@ -50,7 +50,7 @@ public sealed class TimeRoundTripTests(SqlServerFixture sql)
             await write.SaveChangesAsync(cancel);
         }
 
-        await using var read = database.NewContext();
+        await using var read = database.NewContext(tenant.Id);
         var readBack = await read.GenerationReadings.OrderBy(r => r.IntervalStartUtc)
             .Select(r => r.IntervalStartUtc).ToListAsync(cancel);
         var stored = await read.Database
@@ -107,7 +107,7 @@ public sealed class TimeRoundTripTests(SqlServerFixture sql)
             Assert.Contains($"A {kind} DateTime cannot be stored", reason.Message, StringComparison.Ordinal);
         }
 
-        await using var read = database.NewContext();
+        await using var read = database.NewContext(tenant.Id);
         Assert.Equal(0, await read.GenerationReadings.CountAsync(cancel));
     }
 

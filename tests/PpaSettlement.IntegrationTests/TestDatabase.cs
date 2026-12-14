@@ -27,9 +27,15 @@ public sealed class TestDatabase : IAsyncDisposable
     /// </summary>
     public string ConnectionString => _connectionString;
 
-    /// <summary>A new context on this database. Its connection string holds the password: never print it.</summary>
-    public SettlementDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options);
+    /// <summary>
+    /// A new context on this database, scoped to <paramref name="tenant"/>: with none, a query on a tenant-owned record
+    /// reads no row (rule T1). Its connection string holds the password: never print it.
+    /// </summary>
+    public SettlementDbContext NewContext(Guid? tenant = null) =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options)
+        {
+            CurrentTenantId = tenant,
+        };
 
     /// <summary>A new database with every migration applied.</summary>
     public static async Task<TestDatabase> MigratedAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
@@ -40,9 +46,44 @@ public sealed class TestDatabase : IAsyncDisposable
         return database;
     }
 
+    /// <summary>
+    /// Each table of the model with its row count and the checksum of its rows, read with plain SQL, so no tenant
+    /// filter applies: two equal results mean no row was inserted, updated or deleted between them.
+    /// </summary>
+    public async Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel)
+    {
+        await using var context = NewContext();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync(cancel);
+        var states = new Dictionary<string, TableState>(StringComparer.Ordinal);
+        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
+        var tables = context.Model.GetEntityTypes()
+            .Where(e => e.GetTableName() is not null)
+            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
+            .Distinct();
+        foreach (var (schema, name) in tables)
+        {
+            await using var command = connection.CreateCommand();
+            // The names come from the model, not from input, bracketed as QUOTENAME would.
+            command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {Bracket(schema)}.{Bracket(name)}";
+            await using var reader = await command.ExecuteReaderAsync(cancel);
+            await reader.ReadAsync(cancel);
+            states[name] = new TableState(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
+        }
+        return states;
+    }
+
+    private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
+
     public async ValueTask DisposeAsync()
     {
         await using var context = NewContext();
         await context.Database.EnsureDeletedAsync();
     }
+}
+
+/// <summary>One table's row count and the checksum of its rows (none for an empty table).</summary>
+public sealed record TableState(long Rows, int? Checksum)
+{
+    public override string ToString() => $"{Rows} rows, checksum {Checksum?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}";
 }

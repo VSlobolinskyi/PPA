@@ -39,7 +39,7 @@ public sealed class ContractTests(SqlServerFixture sql)
         await AssertRefusedAsync(database, NewContract(tenant, customers[1], plant, RemainderMode.DesignatedSite, null), cancel);
         await AssertRefusedAsync(database, NewContract(tenant, customers[2], plant, RemainderMode.LargestRemainder, site.Id), cancel);
 
-        await using (var context = database.NewContext())
+        await using (var context = database.NewContext(tenant.Id))
         {
             var stored = await context.Contracts.SingleAsync(c => c.Id == contract.Id, cancel);
             stored.RemainderMode = RemainderMode.DesignatedSite;
@@ -47,7 +47,7 @@ public sealed class ContractTests(SqlServerFixture sql)
             await context.SaveChangesAsync(cancel);
         }
 
-        await using var read = database.NewContext();
+        await using var read = database.NewContext(tenant.Id);
         var contracts = await read.Contracts.ToListAsync(cancel);
         var only = Assert.Single(contracts);
         Assert.Equal((RemainderMode.DesignatedSite, site.Id), (only.RemainderMode, only.RemainderSiteId));
