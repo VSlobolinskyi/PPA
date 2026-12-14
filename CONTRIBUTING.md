@@ -23,8 +23,8 @@ as `hotfix/<short-slug>`.
   imperative, at most 72 characters. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`,
   `chore`. Scopes: `domain`, `api`, `data`, `web`, `infra`, `ci`, `docs`, `release`. A breaking change adds `!` after
   the scope and says what breaks in the body. Promotions use the fixed form `release: <version>`, shown below.
-- **Body:** the template's sections: what and why, the `SPEC.md` rules it implements or changes (by id), how it was
-  tested, and the risk and the way back.
+- **Body:** the sections of the template, `.github/pull_request_template.md`: what and why, the `SPEC.md` rules it
+  implements or changes (by id), how it was tested, and the risk and the way back.
 - **Size:** one concern per pull request.
 - **Labels:** one `type:` and one or more `area:` labels, matching the title; `breaking` where it applies.
 
@@ -39,7 +39,7 @@ as `hotfix/<short-slug>`.
 | `main` → `integration`, `main` → `development` | `chore(release): back-merge vX.Y.Z` | merge commit | made right after a hotfix's tag                     |
 
 Promotions and back-merges are never squashed or rebased, so each branch's history is contained in the next one's. A
-promotion's body lists the pull requests it carries; it does not use the template. Merges are made with
+promotion's body lists the pull requests it carries; it does not use the pull request template. Merges are made with
 `gh pr merge`, giving the subject (the title) and a body that ends with the agent's `Co-Authored-By` trailer, so the
 commits GitHub writes carry it too. A work or hotfix merge also passes `--delete-branch`, which deletes its branch; a
 promotion or a back-merge never does. The repository's automatic deletion of head branches is off, because with no
@@ -121,19 +121,25 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier, and the build takes it only pinned.
+on it) is trusted by tier and pinned. The two exceptions today, the SDK's roll-forward to later patches and the
+`dotnet-ef` tool's pin by version without a hash, are named below.
 
 ### Trust tiers
 
 | Tier | What | Before it is used |
 |---|---|---|
-| 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned, like everything else |
+| 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned. The SDK is the exception: `global.json` names 10.0.405 as the floor and rolls forward to the newest installed patch of the 10.0.4xx band (`latestPatch`) |
 | 2, established | Open-source packages, actions and tools with a public repository, a known maintainer, a licence that allows this use, and active releases | Its pull request names why it is needed and its licence; pinned |
 | 3, everything else | Anything that does not meet tier 2: a new or single-maintainer project, a fork, a copied script | Its source is read before use; it enters the build only once it meets tier 2 |
 
-**MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher would place them:
-they run with the developer's or the agent's access, not inside the build, so a tier 2 publisher's MCP server is
-treated as tier 3, and a tier 1 publisher's as tier 2.
+**MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
+with the developer's or the agent's access, outside the build and its checks. So:
+
+| Publisher's tier | Its MCP server, skill or extension |
+|---|---|
+| 1 | Handled as tier 2: why it is used is written down, and its version is pinned |
+| 2 | Handled as tier 3: its source is read and its version pinned, before use |
+| 3 | Not used |
 
 **A cloned repository is inspected before it is trusted:** its `.claude/` folder, its `.mcp.json`, and its git hooks
 (a hooks folder such as `.githooks/` or `.husky/`, and any `core.hooksPath` it asks for) are read before an agent or a
@@ -141,7 +147,8 @@ developer works in it, because each can run commands as soon as the repository i
 
 ### Pinned by hash
 
-NuGet packages, npm packages and GitHub Actions are pinned by hash. How this repository does it today:
+NuGet packages, npm packages and GitHub Actions are pinned by hash; the one NuGet package that is not, the `dotnet-ef`
+tool, is named last. How this repository does it today:
 
 - **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
@@ -151,6 +158,8 @@ NuGet packages, npm packages and GitHub Actions are pinned by hash. How this rep
   comment.
 - **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
   integrity hash.
-- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture; gitleaks, at the
-  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI. The `dotnet-ef`
-  local tool is pinned by exact version in `.config/dotnet-tools.json`, which records no hash.
+- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
+  (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
+- **The exception, `dotnet-ef`:** the local tool is a NuGet package pinned by exact version in
+  `.config/dotnet-tools.json`; a tool manifest records no hash, so this one is pinned by version only.
