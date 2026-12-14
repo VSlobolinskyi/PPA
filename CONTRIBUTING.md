@@ -65,7 +65,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
    checks against its pinned SHA-512 whether or not a migration exists; the leak scan over the pushed or proposed
    commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
-   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure.
+   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure; and
+   the workflow lint, every file in `.github/workflows/` checked by actionlint, its archive checked against its pinned
+   SHA-256.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -74,8 +76,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan` and `bicep` on
-   that exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan`, `bicep` and
+   `actionlint` on that exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
    on pull requests only).
 
 ## Versions
@@ -180,7 +182,8 @@ only, named last. How this repository does it today:
   integrity hash.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
-  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI; actionlint v1.7.12,
+  which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in `ci.yml`.
 - **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/`, its Linux binary checked against its
   SHA-256 in `ci.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest

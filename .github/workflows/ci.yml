@@ -268,6 +268,34 @@ jobs:
           echo "The deny-list check is off on CI: the deny list is kept only on developers' machines."
           python3 tools/git-leak-scan/scan.py --range "$range"
 
+  actionlint:
+    runs-on: ubuntu-24.04
+    env:
+      # actionlint v1.7.12 (https://github.com/rhysd/actionlint/releases/tag/v1.7.12) and the SHA-256 of its Linux
+      # archive, from the release's actionlint_1.7.12_checksums.txt.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint at the pin, checked against its checksum
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          dir="$RUNNER_TEMP/actionlint"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $dir/$archive" | sha256sum --check --strict
+          tar -xzf "$dir/$archive" -C "$dir" actionlint
+          echo "$dir" >> "$GITHUB_PATH"
+      # GitHub reads a workflow only when it runs, and rejects one it cannot parse without running any job, so every
+      # workflow is linted here first, the deploy workflow among them. actionlint also runs shellcheck and pyflakes on
+      # the scripts when it finds them on the PATH; the runner's copies are not pinned, so both are turned off and only
+      # the pinned binary judges the files.
+      - name: Lint every workflow
+        run: actionlint -shellcheck= -pyflakes= .github/workflows/*.yml
+
   bicep:
     runs-on: ubuntu-24.04
     env:
