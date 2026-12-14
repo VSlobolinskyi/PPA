@@ -21,6 +21,9 @@ env:
   # SQL Server 2022 CU28 GDR1, pinned by digest: the image the integration tests' fixture names.
   SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
 
+# The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`, `migrations` and
+# `leak-scan` on all three branches, `promotion` on `integration` and `main` only. Renaming a job needs the rules
+# changed too.
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -98,11 +101,18 @@ jobs:
 
   migrations:
     runs-on: ubuntu-24.04
+    env:
+      # The dotnet-ef version .config/dotnet-tools.json pins, and the SHA-512 of its package as nuget.org publishes it:
+      # packageHash in https://api.nuget.org/v3/catalog0/data/2026.11.10.14.20.47/dotnet-ef.10.0.15.json, the catalog
+      # entry nuget.org's registration for that version names. A tool manifest records no hash; this step checks it.
+      DOTNET_EF_VERSION: 10.0.15
+      DOTNET_EF_SHA512: kRm0r7pooG6jYKsYO95re3OTg/41V0Wi5aPkmAZ+THQLd+e0ncvJd2w5l58Yf0znojIpRGI1DJt5MOHb9dv6uw==
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A migration is a class carrying [Migration(...)]. With none there is nothing to apply, and the job ends here.
+      # A migration is a class carrying [Migration(...)]. With none there is nothing to apply: the dotnet-ef check
+      # below still runs, the steps that write and apply the script do not.
       - name: Find the migrations
         id: find
         run: |
@@ -121,13 +131,56 @@ jobs:
             exit "$found"
           fi
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: steps.find.outputs.found == 'true'
         with:
           global-json-file: global.json
+      # Runs whether or not a migration exists, so a change to the manifest is checked either way. The manifest's
+      # version must be the pinned one. The restore then downloads the package into this job's own package folder,
+      # empty until now, and extracts the tool from that download; the downloaded package is hashed and compared with
+      # the pinned SHA-512 before the tool runs, so the files that run come from the package checked. This check
+      # depends on an empty package folder: never add a NuGet cache to this job. A fresh CLI home keeps a tool resolver
+      # cache from skipping the download. The later steps use the same folder and home (NUGET_PACKAGES and
+      # DOTNET_CLI_HOME, through GITHUB_ENV: a job's own env cannot name the runner's temporary folder). The manifest
+      # holds dotnet-ef alone: the restore would install any other tool unchecked.
+      - name: Restore dotnet-ef, checked against its SHA-512
+        run: |
+          tools="$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["tools"])))' .config/dotnet-tools.json)"
+          if [ "$tools" != "dotnet-ef" ]; then
+            echo "::error::.config/dotnet-tools.json lists a tool besides dotnet-ef, which the restore would install unchecked: add its version and SHA-512 here first."
+            exit 1
+          fi
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.config/dotnet-tools.json names a dotnet-ef version that is not of the form x.y.z."
+            exit 1
+          fi
+          if [ "$version" != "$DOTNET_EF_VERSION" ]; then
+            echo "::error::.config/dotnet-tools.json names dotnet-ef $version, but ci.yml pins $DOTNET_EF_VERSION: change the version and its SHA-512 in ci.yml together."
+            exit 1
+          fi
+          export NUGET_PACKAGES="$RUNNER_TEMP/nuget-packages"
+          if [ -n "$(ls -A "$NUGET_PACKAGES" 2> /dev/null)" ]; then
+            echo "::error::The package folder $NUGET_PACKAGES is not empty: the check needs the restore to download the package."
+            exit 1
+          fi
+          export DOTNET_CLI_HOME="$RUNNER_TEMP/dotnet-cli-home"
+          mkdir -p "$DOTNET_CLI_HOME"
+          echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_HOME=$DOTNET_CLI_HOME" >> "$GITHUB_ENV"
+          dotnet tool restore
+          package="$NUGET_PACKAGES/dotnet-ef/$version/dotnet-ef.$version.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::The restore left no dotnet-ef $version package in $NUGET_PACKAGES (a tool this machine had restored already is not downloaded again)."
+            exit 1
+          fi
+          actual="$(openssl dgst -sha512 -binary "$package" | base64 -w 0)"
+          if [ "$actual" != "$DOTNET_EF_SHA512" ]; then
+            echo "::error::dotnet-ef $version: the restored package's SHA-512 is $actual, not the pinned $DOTNET_EF_SHA512."
+            exit 1
+          fi
+          echo "dotnet-ef $version: the restored package matches the pinned SHA-512."
       - name: Write the idempotent script of every migration
         if: steps.find.outputs.found == 'true'
         run: |
-          dotnet tool restore
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet build src/PpaSettlement.Data --no-restore
           dotnet tool run dotnet-ef migrations script --idempotent --no-build \

@@ -1,10 +1,10 @@
 #!/bin/sh
 # git-leak-scan before a push: the commits not yet on the remote, per pushed ref, from git's ref lines on stdin
-# (tools/git-leak-scan/scan.py --pre-push <remote> <url>). A git-hooks check: exit 0 passes; 1 (a hit) and 2 (the
-# scan cannot run) refuse the push.
+# (tools/git-leak-scan/scan.py --pre-push <remote> <url>). A check under .githooks/ (README.md there): exit 0 passes;
+# 1 (a hit) and 2 (the scan cannot run) refuse the push.
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2
 py=$(command -v python || command -v python3) || {
-  echo "git-leak-scan: cannot run: no python or python3 on PATH (Python 3.11+: see .pdl/MACHINE.md); the push is refused" >&2
+  echo "git-leak-scan: cannot run: no python or python3 on PATH (Python 3.11 or later: see AGENTS.md, 'The leak scan'); the push is refused" >&2
   exit 2
 }
 exec "$py" -B "$here/../../tools/git-leak-scan/scan.py" --pre-push "$@"
