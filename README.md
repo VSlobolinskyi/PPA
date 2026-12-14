@@ -48,6 +48,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
+| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start

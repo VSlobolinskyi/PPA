@@ -14,6 +14,7 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, model conformance |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker; also two unit tests that start no container: `TestcontainersSetupTests` and the shared `EveryTestHasOneKind` |
 | `tests/Shared` | Files compiled into both test projects: the list of test kinds and the test that every test has one, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder |
+| `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics and Application Insights; `app`: the Linux plan and the web app running the image; `sql`: the Entra-only SQL server and the free-tier database), and `main.bicepparam`, which reads every id from the environment |
 | `.github/` | The CI workflow (`workflows/ci.yml`), its per-kind test summary script (`scripts/`), the pull request template (`pull_request_template.md`) |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
 | `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
