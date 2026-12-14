@@ -42,8 +42,7 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
 
 // The start and end address 0.0.0.0 is Azure's rule for "any Azure service", which lets the web app in. It admits
 // resources in Azure from any tenant, not this subscription's alone: what keeps them out is the Entra-only sign-in
-// above, since no SQL login exists. The deployment's GitHub-hosted runner, which runs in Azure, reaches the database
-// through this rule too.
+// above, since no SQL login exists.
 resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01' = {
   parent: sqlServer
   name: 'AllowAllWindowsAzureIps'
