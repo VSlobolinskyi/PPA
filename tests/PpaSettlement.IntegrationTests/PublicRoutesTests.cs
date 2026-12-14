@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
+using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.IntegrationTests;
@@ -87,13 +88,17 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
 
     private static string Display(RouteEndpoint route) => "/" + route.RoutePattern.RawText?.TrimStart('/');
 
-    /// <summary>The route's path with each parameter given a sample value: the id for a Guid, a word otherwise.</summary>
+    /// <summary>
+    /// The route's path with each parameter given a sample value: a seeded tenant's key for the tenant, so a data
+    /// route reads that tenant's rows; the id for a Guid; a word otherwise.
+    /// </summary>
     private static string SamplePath(RoutePattern pattern)
     {
         var segments = pattern.PathSegments.Select(segment => string.Concat(segment.Parts.Select(part => part switch
         {
             RoutePatternLiteralPart literal => literal.Content,
             RoutePatternSeparatorPart separator => separator.Content,
+            RoutePatternParameterPart { Name: RouteTenancy.KeyParameter } => "tenant-a",
             RoutePatternParameterPart parameter => parameter.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase)
                 ? SampleId.ToString()
                 : "sample",
