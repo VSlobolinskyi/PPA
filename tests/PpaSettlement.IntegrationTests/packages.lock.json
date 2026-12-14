@@ -868,6 +868,9 @@
       "ppasettlement.data": {
         "type": "Project",
         "dependencies": {
+          "FluentValidation": "[12.2.0, 12.2.0]",
+          "FluentValidation.DependencyInjectionExtensions": "[12.2.0, 12.2.0]",
+          "MediatR": "[12.5.0, 12.5.0]",
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.15, 10.0.15]",
           "PpaSettlement.Core": "[1.0.0, )"
         }

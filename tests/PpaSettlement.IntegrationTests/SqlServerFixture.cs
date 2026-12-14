@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
-using PpaSettlement.Data;
 using Testcontainers.MsSql;
 
 namespace PpaSettlement.IntegrationTests;
@@ -35,12 +34,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
-        Seeded = await TestDatabase.MigratedAsync(this, "seeded", CancellationToken.None);
-        await using var context = Seeded.NewContext();
-        if (await ReferenceDataSeed.RunAsync(context, CancellationToken.None) != SeedResult.Written)
-        {
-            throw new InvalidOperationException($"The seed job wrote nothing to the new database {Seeded.Name}");
-        }
+        Seeded = await TestDatabase.SeededAsync(this, "seeded", CancellationToken.None);
     }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
