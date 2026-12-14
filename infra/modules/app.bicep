@@ -70,6 +70,24 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
   }
 }
 
+// No basic-auth publishing: turning FTP off leaves the SCM site's user name and secret sign-in on, so both are refused
+// here. A deployment goes through Azure Resource Manager with an Entra identity and needs neither.
+resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
+  parent: site
+  name: 'scm'
+  properties: {
+    allow: false
+  }
+}
+
+resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
+  parent: site
+  name: 'ftp'
+  properties: {
+    allow: false
+  }
+}
+
 @description('The web app\'s default host name.')
 output hostName string = site.properties.defaultHostName
 

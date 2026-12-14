@@ -40,7 +40,10 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
   }
 }
 
-// The start and end address 0.0.0.0 is Azure's rule for "any Azure service", which lets the web app in.
+// The start and end address 0.0.0.0 is Azure's rule for "any Azure service", which lets the web app in. It admits
+// resources in Azure from any tenant, not this subscription's alone: what keeps them out is the Entra-only sign-in
+// above, since no SQL login exists. The deployment's GitHub-hosted runner, which runs in Azure, reaches the database
+// through this rule too.
 resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01' = {
   parent: sqlServer
   name: 'AllowAllWindowsAzureIps'
@@ -65,7 +68,8 @@ var freeTier = {
   }
 }
 
-// The paid profile: Basic, five DTUs, always on, with no free allowance.
+// The paid profile: Basic, five DTUs, always on, with no free allowance. Basic holds at most 2 GB, so the size is set
+// to that: left unset, a database moving from the free tier would keep the free tier's 32 GB, which Basic refuses.
 var basic = {
   sku: {
     name: 'Basic'
@@ -74,6 +78,7 @@ var basic = {
   }
   properties: {
     useFreeLimit: false
+    maxSizeBytes: 2147483648
   }
 }
 

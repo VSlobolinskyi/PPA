@@ -77,5 +77,5 @@ output sqlServerName string = sqlServerName
 @description('The settlement database\'s name.')
 output databaseName string = databaseName
 
-@description('The principal id of the web app\'s system-assigned identity, which the deployment makes a database user.')
+@description('The principal id of the web app\'s system-assigned identity, which the deploy workflow makes a database user in a later step; this template creates no database user.')
 output appPrincipalId string = app.outputs.principalId
