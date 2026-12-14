@@ -21,9 +21,16 @@ public sealed class ApiHost : WebApplicationFactory<Program>
 
     private int _contextsResolved;
 
-    public ProbeValidator ProbeValidator { get; } = new();
+    /// <summary>
+    /// The probe's validator, one per host, made by the host's container when first resolved. A validator takes its
+    /// fields' names as it is built, by FluentValidation's process-wide naming, which the host sets when it starts:
+    /// one built before the host starts would name its fields as no running host does. So every test-only validator
+    /// is built by the container, as the API's own are, never by the test.
+    /// </summary>
+    public ProbeValidator ProbeValidator => Services.GetRequiredService<ProbeValidator>();
 
-    public ProbeHandler ProbeHandler { get; } = new();
+    /// <summary>The probe's handler, one per host, made by the host's container.</summary>
+    public ProbeHandler ProbeHandler => Services.GetRequiredService<ProbeHandler>();
 
     /// <summary>Everything the host logs.</summary>
     public LogRecorder Log { get; } = new();
@@ -37,8 +44,10 @@ public sealed class ApiHost : WebApplicationFactory<Program>
         builder.ConfigureLogging(logging => logging.AddProvider(Log));
         builder.ConfigureTestServices(services =>
         {
-            services.AddSingleton<IValidator<ProbeRequest>>(ProbeValidator);
-            services.AddSingleton<IRequestHandler<ProbeRequest, ProbeResponse>>(ProbeHandler);
+            services.AddSingleton<ProbeValidator>();
+            services.AddSingleton<IValidator<ProbeRequest>>(provider => provider.GetRequiredService<ProbeValidator>());
+            services.AddSingleton<ProbeHandler>();
+            services.AddSingleton<IRequestHandler<ProbeRequest, ProbeResponse>>(provider => provider.GetRequiredService<ProbeHandler>());
             services.AddTransient<IValidator<PairRequest>, PairNameValidator>();
             services.AddTransient<IValidator<PairRequest>, PairSiteValidator>();
             services.AddTransient<IRequestHandler<PairRequest, ProbeResponse>, PairHandler>();
