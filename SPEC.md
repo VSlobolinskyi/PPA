@@ -280,9 +280,10 @@ writes nothing.
   - `GET /robots.txt` answers `text/plain` with `User-agent: *` and `Disallow: /`, and reads no database.
   - Every response carries the header `X-Robots-Tag: noindex`, problem responses and the framework's own 404, 405 and
     500 answers included.
-  - A data route that meets the database's wake-up error retries within the request, for at most 90 seconds in all
-    (the database takes about a minute to wake). When the retries run out, it answers 503 with a problem-details body
-    (RFC 9457) and a `Retry-After` header, never 500; the body holds no exception message, stack trace or server name.
+  - A data route that meets the database's wake-up error retries within the request, for at most 20 seconds in all.
+    The database takes about a minute to wake, so a request does not wait it out; the caller retries. When the retries
+    run out, it answers 503 with a problem-details body (RFC 9457) and the header `Retry-After: 30`, never 500; the
+    body holds no exception message, stack trace or server name.
   - When the free tier's monthly allowance is spent, the database stays paused until the start of the next month, and
     the data routes answer the same 503. Its body says in a sentence that the database may stay paused until the
     month's start, so `Retry-After` is not read as a promise.
