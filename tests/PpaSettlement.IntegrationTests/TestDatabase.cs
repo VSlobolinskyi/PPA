@@ -1,0 +1,137 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Data;
+
+namespace PpaSettlement.IntegrationTests;
+
+/// <summary>
+/// A database of its own for one test, on the shared container of <see cref="SqlServerFixture"/>: a new name each
+/// time, so tests never see each other's rows. It is created by the first migration and dropped on dispose.
+/// </summary>
+public sealed class TestDatabase : IAsyncDisposable
+{
+    private readonly string _connectionString;
+
+    public TestDatabase(SqlServerFixture sql, string purpose)
+    {
+        Name = $"{purpose}_{Guid.NewGuid():N}";
+        _connectionString = new SqlConnectionStringBuilder(sql.ConnectionString) { InitialCatalog = Name }.ConnectionString;
+    }
+
+    /// <summary>The database's name on the container.</summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// The connection string, for a host under test to read from its configuration. It holds the password: never print
+    /// or log it.
+    /// </summary>
+    public string ConnectionString => _connectionString;
+
+    /// <summary>
+    /// A new context on this database, scoped to <paramref name="tenant"/>: with none, a query on a tenant-owned record
+    /// reads no row (rule T1). Its connection string holds the password: never print it.
+    /// </summary>
+    public SettlementDbContext NewContext(Guid? tenant = null) =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options)
+        {
+            CurrentTenantId = tenant,
+        };
+
+    /// <summary>
+    /// A new database with every migration applied. When the migration fails, the database is dropped before the
+    /// failure goes on, so a failed setup leaves nothing on the shared container.
+    /// </summary>
+    public static async Task<TestDatabase> MigratedAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
+    {
+        var database = new TestDatabase(sql, purpose);
+        await DroppedOnFailureAsync(database, async () =>
+        {
+            await using var context = database.NewContext();
+            await context.Database.MigrateAsync(cancel);
+        });
+        return database;
+    }
+
+    /// <summary>
+    /// A new database with every migration applied and the seed job's reference data written; dropped, as in
+    /// <see cref="MigratedAsync"/>, when the seeding fails.
+    /// </summary>
+    public static async Task<TestDatabase> SeededAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
+    {
+        var database = await MigratedAsync(sql, purpose, cancel);
+        await DroppedOnFailureAsync(database, async () =>
+        {
+            await using var context = database.NewContext();
+            if (await ReferenceDataSeed.RunAsync(context, cancel) != SeedResult.Written)
+            {
+                throw new InvalidOperationException($"The seed job wrote nothing to the new database {database.Name}");
+            }
+        });
+        return database;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="setup"/>; when it throws, drops the database and lets the setup's exception go on. A drop
+    /// that fails too is not reported over it: the setup's failure is the cause.
+    /// </summary>
+    private static async Task DroppedOnFailureAsync(TestDatabase database, Func<Task> setup)
+    {
+        try
+        {
+            await setup();
+        }
+        catch
+        {
+            try
+            {
+                await database.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Dropped on purpose: see the summary.
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Each table of the model with its row count and the checksum of its rows, read with plain SQL, so no tenant
+    /// filter applies: two equal results mean no row was inserted, updated or deleted between them.
+    /// </summary>
+    public async Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel)
+    {
+        await using var context = NewContext();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync(cancel);
+        var states = new Dictionary<string, TableState>(StringComparer.Ordinal);
+        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
+        var tables = context.Model.GetEntityTypes()
+            .Where(e => e.GetTableName() is not null)
+            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
+            .Distinct();
+        foreach (var (schema, name) in tables)
+        {
+            await using var command = connection.CreateCommand();
+            // The names come from the model, not from input, bracketed as QUOTENAME would.
+            command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {Bracket(schema)}.{Bracket(name)}";
+            await using var reader = await command.ExecuteReaderAsync(cancel);
+            await reader.ReadAsync(cancel);
+            states[name] = new TableState(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
+        }
+        return states;
+    }
+
+    private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
+
+    public async ValueTask DisposeAsync()
+    {
+        await using var context = NewContext();
+        await context.Database.EnsureDeletedAsync();
+    }
+}
+
+/// <summary>One table's row count and the checksum of its rows (none for an empty table).</summary>
+public sealed record TableState(long Rows, int? Checksum)
+{
+    public override string ToString() => $"{Rows} rows, checksum {Checksum?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}";
+}

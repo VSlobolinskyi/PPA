@@ -1,2 +1,5 @@
+# Every text file is checked out with LF on every machine, as .editorconfig and dotnet format expect.
+* text=auto eol=lf
+
 tools/git-leak-scan/** text eol=lf
 .githooks/** text eol=lf

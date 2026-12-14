@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit, property, anchor and model-conformance tests: no container, no database. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!--
+      dotnet test runs this project through VSTest (xunit.runner.visualstudio), from any folder, with no global.json
+      test runner. On the .NET 10 SDK, Microsoft.Testing.Platform mode needs global.json's "test" section, which the
+      SDK reads from the current folder only. The built assembly is still xUnit v3's own runner:
+      `dotnet <assembly> -result-xml <file>` writes xUnit's XML report, which carries each test's Kind trait.
+    -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="FsCheck.Xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PpaSettlement.Core\PpaSettlement.Core.csproj" />
+    <!-- The model-conformance test reads Data's design-time model, which needs no database. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The host's own tests run the API in memory, with no database reachable. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
