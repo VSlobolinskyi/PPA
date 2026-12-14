@@ -98,6 +98,12 @@ jobs:
 
   migrations:
     runs-on: ubuntu-24.04
+    env:
+      # The dotnet-ef version .config/dotnet-tools.json pins, and the SHA-512 of its package as nuget.org publishes it:
+      # packageHash in https://api.nuget.org/v3/catalog0/data/2026.11.10.14.20.47/dotnet-ef.10.0.15.json, the catalog
+      # entry nuget.org's registration for that version names. A tool manifest records no hash; this step checks it.
+      DOTNET_EF_VERSION: 10.0.15
+      DOTNET_EF_SHA512: kRm0r7pooG6jYKsYO95re3OTg/41V0Wi5aPkmAZ+THQLd+e0ncvJd2w5l58Yf0znojIpRGI1DJt5MOHb9dv6uw==
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,10 +130,32 @@ jobs:
         if: steps.find.outputs.found == 'true'
         with:
           global-json-file: global.json
+      # The manifest's version must be the pinned one; the package the restore left in the global packages folder is
+      # then hashed and compared with the pinned SHA-512 before the tool runs.
+      - name: Restore dotnet-ef, checked against its SHA-512
+        if: steps.find.outputs.found == 'true'
+        run: |
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
+          if [ "$version" != "$DOTNET_EF_VERSION" ]; then
+            echo "::error::.config/dotnet-tools.json names dotnet-ef $version, but ci.yml pins $DOTNET_EF_VERSION: change the version and its SHA-512 in ci.yml together."
+            exit 1
+          fi
+          dotnet tool restore
+          packages="$(dotnet nuget locals global-packages --list | tr -d '\r' | sed -n 's/^global-packages: //p')"
+          package="${packages%/}/dotnet-ef/$version/dotnet-ef.$version.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::The restore left no dotnet-ef $version package in the global packages folder."
+            exit 1
+          fi
+          actual="$(openssl dgst -sha512 -binary "$package" | base64 -w 0)"
+          if [ "$actual" != "$DOTNET_EF_SHA512" ]; then
+            echo "::error::dotnet-ef $version: the restored package's SHA-512 is $actual, not the pinned $DOTNET_EF_SHA512."
+            exit 1
+          fi
+          echo "dotnet-ef $version: the restored package matches the pinned SHA-512."
       - name: Write the idempotent script of every migration
         if: steps.find.outputs.found == 'true'
         run: |
-          dotnet tool restore
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet build src/PpaSettlement.Data --no-restore
           dotnet tool run dotnet-ef migrations script --idempotent --no-build \

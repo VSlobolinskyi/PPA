@@ -51,7 +51,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 
 1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
    check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
-   idempotent script applied twice to an empty SQL Server; and the leak scan over the pushed or proposed commits.
+   idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool once its package matches
+   its pinned SHA-512; and the leak scan over the pushed or proposed commits.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -121,8 +122,8 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The two exceptions today, the SDK's roll-forward to later patches and the
-`dotnet-ef` tool's pin by version without a hash, are named below.
+on it) is trusted by tier and pinned. The one exception today, the SDK's roll-forward to later patches, is named
+below.
 
 ### Trust tiers
 
@@ -147,8 +148,7 @@ developer works in it, because each can run commands as soon as the repository i
 
 ### Pinned by hash
 
-NuGet packages, npm packages and GitHub Actions are pinned by hash; the one NuGet package that is not, the `dotnet-ef`
-tool, is named last. How this repository does it today:
+NuGet packages, npm packages and GitHub Actions are pinned by hash. How this repository does it today:
 
 - **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
@@ -161,5 +161,7 @@ tool, is named last. How this repository does it today:
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
   version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
-- **The exception, `dotnet-ef`:** the local tool is a NuGet package pinned by exact version in
-  `.config/dotnet-tools.json`; a tool manifest records no hash, so this one is pinned by version only.
+- **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
+  records no hash, so CI checks it: the migrations job pins the version and the package's SHA-512 as nuget.org
+  publishes it, fails when the manifest names another version, and compares the restored package with that SHA-512
+  before the tool runs.
