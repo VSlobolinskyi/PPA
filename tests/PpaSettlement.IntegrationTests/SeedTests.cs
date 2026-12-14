@@ -80,21 +80,28 @@ public sealed class SeedTests(SqlServerFixture sql)
         }
         var expected = await once.TableStatesAsync(cancel);
 
+        // The runs wait for the lock far longer than the test waits to see them queued, so a slow machine fails on the
+        // waiters' check below, never on a run's lock timeout.
+        var runsLockTimeout = TimeSpan.FromMinutes(2);
+        var watchLimit = TimeSpan.FromSeconds(20);
         SeedResult[] results;
+        bool bothWaited;
         await using (var holder = await SeedLockHolder.TakeAsync(database, cancel))
         {
             await using var first = database.NewContext();
             await using var second = database.NewContext();
             var runs = new[]
             {
-                Task.Run(() => ReferenceDataSeed.RunAsync(first, cancel), cancel),
-                Task.Run(() => ReferenceDataSeed.RunAsync(second, cancel), cancel),
+                Task.Run(() => ReferenceDataSeed.RunAsync(first, runsLockTimeout, cancel), cancel),
+                Task.Run(() => ReferenceDataSeed.RunAsync(second, runsLockTimeout, cancel), cancel),
             };
-            await holder.WaitForWaitersAsync(database, 2, TimeSpan.FromSeconds(20), cancel);
+            bothWaited = await SeedLockHolder.WaitForWaitersAsync(database, 2, watchLimit, cancel);
             await holder.ReleaseAsync(cancel);
             results = await Task.WhenAll(runs);
         }
 
+        // Checked after the runs, so a run's own failure is the one reported when both happen.
+        Assert.True(bothWaited, "The two runs were not both seen waiting on the seed's lock, so they did not overlap.");
         Assert.Equal([SeedResult.Written, SeedResult.TenantExists], results.Order());
         Assert.Equal(expected, await database.TableStatesAsync(cancel));
     }
@@ -156,9 +163,10 @@ public sealed class SeedTests(SqlServerFixture sql)
 
         /// <summary>
         /// Waits until <paramref name="count"/> requests for an application lock on the database wait behind this one,
-        /// or until <paramref name="limit"/> passes; either way the test goes on, and its assertions judge the runs.
+        /// for at most <paramref name="limit"/>: true once they do, false if the limit passes first.
         /// </summary>
-        public async Task WaitForWaitersAsync(TestDatabase database, int count, TimeSpan limit, CancellationToken cancel)
+        public static async Task<bool> WaitForWaitersAsync(
+            TestDatabase database, int count, TimeSpan limit, CancellationToken cancel)
         {
             await using var watcher = new SqlConnection(database.ConnectionString);
             await watcher.OpenAsync(cancel);
@@ -171,10 +179,11 @@ public sealed class SeedTests(SqlServerFixture sql)
             {
                 if ((int)(await command.ExecuteScalarAsync(cancel))! >= count)
                 {
-                    return;
+                    return true;
                 }
                 await Task.Delay(TimeSpan.FromMilliseconds(50), cancel);
             }
+            return false;
         }
 
         public async Task ReleaseAsync(CancellationToken cancel)
