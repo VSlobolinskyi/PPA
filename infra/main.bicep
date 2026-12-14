@@ -5,7 +5,7 @@ targetScope = 'resourceGroup'
 @description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
 param name string = 'ppa'
 
-@description('The Azure region of every resource.')
+@description('The Azure region of every resource. The default is the resource group\'s region; main.bicepparam sets it.')
 param location string = resourceGroup().location
 
 // The hosting profile. 'free' is the App Service plan F1 and the free-tier database. 'paid' is the plan B1 and a Basic
