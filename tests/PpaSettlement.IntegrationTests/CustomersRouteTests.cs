@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Customers;
+using PpaSettlement.Testing;
 
 namespace PpaSettlement.IntegrationTests;
 
@@ -49,7 +50,10 @@ public sealed class CustomersRouteTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>A key no tenant has answers 404 with a problem-details body, as a missing record does.</summary>
+    /// <summary>
+    /// A key no tenant has answers 404 with the problem-details body of a missing record: the same type and title,
+    /// and a detail naming the tenant key, as a missing record's names its id.
+    /// </summary>
     [Fact]
     public async Task UnknownTenantKeyIsNotFound()
     {
@@ -59,10 +63,37 @@ public sealed class CustomersRouteTests(SqlServerFixture sql)
 
         using var response = await client.GetAsync("/t/nope/customers", cancel);
 
+        await AssertMissingTenantAsync(response, "nope", cancel);
+    }
+
+    /// <summary>
+    /// A key matches a tenant's only exactly: the database's collation ignores case and trailing spaces, the route does
+    /// not, so another spelling of a tenant's key answers 404 as an unknown key does.
+    /// </summary>
+    [Theory]
+    [InlineData("TENANT-A")]
+    [InlineData("Tenant-A")]
+    [InlineData("tenant-a ")]
+    public async Task TenantKeyMatchesOnlyExactly(string key)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync($"/t/{Uri.EscapeDataString(key)}/customers", cancel);
+
+        await AssertMissingTenantAsync(response, key, cancel);
+    }
+
+    private static async Task AssertMissingTenantAsync(HttpResponseMessage response, string key, CancellationToken cancel)
+    {
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(MissingRecordProblem.ContentType, response.Content.Headers.ContentType?.MediaType);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
         Assert.Equal(404, body.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal(MissingRecordProblem.Type, body.RootElement.GetProperty("type").GetString());
+        Assert.Equal(MissingRecordProblem.Title, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal($"No Tenant has the key {key}.", body.RootElement.GetProperty("detail").GetString());
     }
 
     private SeededHost Host() => new(sql.Seeded.ConnectionString);

@@ -33,7 +33,7 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
-// Routing first, so the tenant is read from the matched route's values before the endpoint runs.
+// Routing first, so the tenant is read from the matched route before the endpoint runs.
 app.UseRouting();
 app.UseRouteTenancy();
 app.UseFastEndpoints(config =>

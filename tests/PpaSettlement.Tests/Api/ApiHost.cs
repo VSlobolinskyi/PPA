@@ -53,6 +53,7 @@ public sealed class ApiHost : WebApplicationFactory<Program>
             services.AddTransient<IRequestHandler<PairRequest, ProbeResponse>, PairHandler>();
             services.AddTransient<IRequestHandler<MalformedQuery, ProbeResponse>, MalformedHandler>();
             services.AddTransient<IRequestHandler<RecordRequest, RecordResponse>, RecordHandler>();
+            services.AddTransient<IRequestHandler<LookupRequest, ProbeResponse>, LookupHandler>();
             // The last registration wins: the host's own context, counted as it is made.
             services.AddScoped(provider =>
             {

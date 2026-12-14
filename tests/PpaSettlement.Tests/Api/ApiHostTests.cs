@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
+using PpaSettlement.Testing;
 
 namespace PpaSettlement.Tests.Api;
 
@@ -184,7 +185,27 @@ public sealed class ApiHostTests
         Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
         using var body = await ReadJsonAsync(response);
         Assert.Equal(404, body.RootElement.GetProperty("status").GetInt32());
-        Assert.Contains(id.ToString(), body.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(MissingRecordProblem.Type, body.RootElement.GetProperty("type").GetString());
+        Assert.Equal(MissingRecordProblem.Title, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal($"No Invoice has the id {id}.", body.RootElement.GetProperty("detail").GetString());
+    }
+
+    /// <summary>
+    /// A <c>{key}</c> outside <c>/t/{key}/</c> is an ordinary parameter: the route answers with no tenant resolved and
+    /// no database context made, so only a tenant route reads the tenants.
+    /// </summary>
+    [Fact]
+    public async Task KeyOutsideTenantRouteResolvesNoTenant()
+    {
+        await using var host = new ApiHost();
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync("/lookup/tenant-a", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = await ReadJsonAsync(response);
+        Assert.Equal("tenant-a", body.RootElement.GetProperty("name").GetString());
+        Assert.Equal(0, host.ContextsResolved);
     }
 
     /// <summary>

@@ -119,6 +119,29 @@ public sealed class MalformedEndpoint : MediatorEndpointWithoutInput<MalformedQu
     }
 }
 
+/// <summary>A request naming something by a route parameter called <c>key</c>, outside any tenant route.</summary>
+public sealed class LookupRequest : IRequest<ProbeResponse>
+{
+    public string? Key { get; init; }
+}
+
+/// <summary>Answers with the key, and reads nothing.</summary>
+public sealed class LookupHandler : IRequestHandler<LookupRequest, ProbeResponse>
+{
+    public Task<ProbeResponse> Handle(LookupRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new ProbeResponse(request.Key!));
+}
+
+/// <summary><c>GET /lookup/{key}</c>: a <c>{key}</c> that is not a tenant's.</summary>
+public sealed class LookupEndpoint : MediatorEndpoint<LookupRequest, ProbeResponse>
+{
+    public override void Configure()
+    {
+        Get("/lookup/{key}");
+        AllowAnonymous();
+    }
+}
+
 /// <summary>A request for one record by its id.</summary>
 public sealed class RecordRequest : IRequest<RecordResponse>
 {
