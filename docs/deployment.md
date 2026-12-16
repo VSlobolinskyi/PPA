@@ -7,7 +7,8 @@ public surface (section 2); today `/health`, `/robots.txt` and `/t/{key}/custome
 **data routes**: only they read the database.
 
 This page gives the resources and what each costs, the vault's demonstration value and how to check it, what the
-owner set up once, what a deploy runs, and three measurements taken on the first deploy. The template is `infra/`
+owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements taken on the
+first deploy. The template is `infra/`
 (`AGENTS.md`, "Layout").
 
 ## The resources and what each costs
@@ -340,8 +341,11 @@ password. In order:
 3. Builds the migrations bundle and the seed job from the locked restore, with `dotnet-ef` checked against its pinned
    SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
-5. Previews `infra/` with what-if, then creates or updates it, keeping the image the app runs now so the app does not
-   move to the new image before the migrations. The one exception is the first deploy: no app exists yet, so this step
+5. Reads the SQL server's databases and the one the app's connection setting names (only that name is read, never the
+   setting), then previews `infra/` with what-if and creates or updates it, keeping every database that exists, the app
+   on its database, and the image the app runs now, so a deploy after a database move stays on the moved-to database
+   and the app does not move to the new image before the migrations. The first deploy, with no server yet, names
+   `sqldb-ppa`. The one exception is the first deploy: no app exists yet, so this step
    creates it set to the new image before the migrations. On the first deploy the container did not start then, but
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
    the smoke test.
@@ -367,6 +371,144 @@ password. In order:
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
+
+## Moving the database
+
+A database move puts the service on a new free-tier database with the same data: the new database is made beside the
+one the app uses, migrated, filled by the copy job (`src/PpaSettlement.Move`), which compares every table on both
+sides, and the app is switched to it and checked. The old database stays until a second run retires it. All of it is
+`.github/workflows/db-move.yml`, dispatched by hand on `main`, in the `production` environment and the deploy's
+concurrency group, so a move and a deploy never run at once.
+
+**When.** To leave the database the app uses for a fresh free-tier one with the same data. Not while that database is
+paused for the month (its allowance spent, "The resources and what each costs"): it cannot be read until the next
+calendar month, and the move's wait for it fails. The move runs from the free tier to the free tier only, and refuses
+an app database on another tier: going back from the paid profile is not built, because that profile is only ever
+previewed, never applied, and building it would take the template giving each database its own sku, so the old Basic
+database is kept as it is while the new one is made free.
+
+**Before you start.** Run it after the last deploy of `main`, so the template has nothing else to create: the move's
+preview must create exactly one resource, the new database. A release that adds a resource refuses the move until it
+has deployed. Pick the new database's name: letters, digits, `-` and `_`, at most 128 characters, not one that exists
+(`az sql db list --resource-group rg-ppa --server sql-ppa-<suffix> --query "[].name" -o tsv` lists them).
+
+### The inputs and the commands
+
+| Input | Values |
+|---|---|
+| `action` | `move`, `switch` or `retire` |
+| `target` | The database's name: a new one for `move`; an existing one for `switch` and `retire` |
+
+```
+gh workflow run db-move.yml --ref main -f action=move -f target=<new database>
+gh workflow run db-move.yml --ref main -f action=switch -f target=<old database>
+gh workflow run db-move.yml --ref main -f action=retire -f target=<old database>
+gh run list --workflow db-move.yml
+gh run view <run id> --log
+```
+
+### What `move` checks, and where it stops
+
+Each check a reviewer reads has its own line in the run's log, given here in quotes.
+
+1. **The inputs and the environment.** The action is one of the three, the target a well-formed name and not `master`,
+   and the environment's values are set. A failure stops the run before it reaches Azure.
+2. **What exists.** One SQL server `sql-ppa-*` and one web app `app-ppa-*`, the server's databases, the image the app
+   runs, and the database the app's connection setting names. Only that name is read from the setting. Stops when
+   there is not one of each, or a name is not of the expected form.
+3. **The target.** The target must not exist and must not be the app's database, and the app's database must be on
+   the free tier (`GP_S_Gen5`, `useFreeLimit` true). Stops with nothing changed.
+4. **The new database's preview.** The template, with the target added to the databases and the app's database
+   unchanged, is previewed. Each change has a line (`what-if: Create Microsoft.Sql/servers/databases
+   sql-ppa-<suffix>/<new database>`), then the counts (`what-if counts: 1 to create, 0 to delete`) and the new
+   database's sku (`what-if: the new database <new database>: sku GP_S_Gen5, useFreeLimit true,
+   freeLimitExhaustionBehavior AutoPause`). Unless it creates exactly that one database, on the free tier with
+   `AutoPause`, and deletes nothing, the run stops before deploying anything. The deployment then creates it, and the
+   database Azure made is read back (`new database <new database>: sku GP_S_Gen5, useFreeLimit true,
+   freeLimitExhaustionBehavior AutoPause`); another sku fails the run, leaving the new database for `retire`.
+5. **The new database's schema and user.** The runner's address is let through the firewall for the run, the run waits
+   for the new database to answer, applies the migrations, and makes the web app's managed identity a user with read
+   and write only, as a deploy does. A failure leaves the new database without data, and the app untouched.
+6. **The copy and its comparison.** The copy job refuses unless both databases stand at its own last migration and the
+   new one holds no row, copies every table in one transaction, and prints a line per table (`compare: Tenants: source
+   2 rows, checksum <n>; target 2 rows, checksum <n>: equal`). It commits only when every table is equal (`move: every
+   table equal (15 tables, the copy committed and compared again)`). Its exit code: 0 every table equal; 1 a table
+   differs, named (`DIFFERENT`), nothing committed; 2 refused, nothing written; 3 another failure (a database that did
+   not answer, a lost connection), nothing committed. Any code but 0 stops the run with the app untouched. The job's
+   last line says whether the copy was committed; only a failure after the commit leaves rows in the new database.
+   Either way, retire the new database, then move again.
+7. **The switch.** Only when every step before it succeeded, the copy among them. The template is previewed with the
+   app's database set to the target, then the app is stopped, the deployment changes the app's connection setting and
+   moves the allowance alert to the new database, and the app is started, so the smoke test meets only a process
+   started after the switch. The setting is read back and must name the target (`switch: the app's connection setting
+   names database <new database>`). A failed deployment starts the app again, on its old database, and stops the run.
+8. **The smoke test.** `/health` answers 200 within ten minutes of the start, a missing path answers 404 as a problem
+   document, and `/t/tenant-a/customers`, which reads the new database, answers 200 with a JSON array (`smoke:
+   /t/tenant-a/customers answered 200 with 1 customer(s), the app on database <new database>`). A failure leaves the
+   app on the new database: switch back (below).
+9. **The firewall rule** is removed last, whatever happened before.
+
+Each deployment of the template, the move's two among them, writes a new version of the vault's demonstration value
+("The vault's demonstration value"); the switch's restart reads the latest.
+
+### The way back before retiring
+
+The old database is untouched by a move. To put the app back on it:
+
+```
+gh workflow run db-move.yml --ref main -f action=switch -f target=<old database>
+```
+
+`switch` checks that the target exists, is not the database the app uses, stands at the same last migration as that
+database and holds the tenants; it then makes the app's database user if absent, and runs the same stop, switch,
+start, read-back and smoke test as `move`. Rows written to the new database after the move do not go back with it;
+the API has no write route today, so there are none.
+
+### Retiring the old database
+
+```
+gh workflow run db-move.yml --ref main -f action=retire -f target=<old database>
+```
+
+It deletes the database and every row in it. The guard reads the app's connection setting at that moment and refuses,
+deleting nothing, when it names the target or names no database; a target that does not exist is refused too.
+
+**The way back after retiring** is a restore from the deleted database's backups, by the owner, signed in to Azure:
+
+```
+az sql db list-deleted --resource-group rg-ppa --server sql-ppa-<suffix> --query "[].{name: databaseName, deleted: deletionDate}" -o table
+az sql db restore --resource-group rg-ppa --server sql-ppa-<suffix> --name <old database> --deleted-time "<its deletion time>" --dest-name <restored database>
+```
+
+Its limits, from Microsoft's pages read 2026-12-16:
+
+- **Within the backup retention only:** a deleted database keeps its backups for its own retention, which cannot be
+  changed once it is deleted, and a free-tier database's point-in-time retention is seven days. Its backups are
+  locally redundant: no geo-restore, and no long-term retention
+  ([free tier FAQ](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier-faq);
+  [automated backups](https://learn.microsoft.com/en-us/azure/azure-sql/database/automated-backups-overview)).
+- **On the same server only,** as a new database under a new name; deleting the server deletes every backup with it
+  ([restore from a backup](https://learn.microsoft.com/en-us/azure/azure-sql/database/recovery-using-backups)). A
+  deleted database can take several minutes to appear in the list.
+- **Never on the free tier:** "You can't restore or convert an existing database to the free tier", and `az sql db
+  restore` has no option for it ([free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier);
+  [az sql db restore](https://learn.microsoft.com/en-us/cli/azure/sql/db#az-sql-db-restore)). The restored database
+  is "charged at normal rates, based on its service tier and compute size". `move` refuses to start from it, so it is
+  for getting data back: `switch` can point the app at it, but leaving it again for the free tier is the move from a
+  paid database that is not built. Retire it once its data is no longer needed. The data is synthetic, so the seed
+  job's reference data on a fresh database is the cheaper way back.
+
+### What a move costs
+
+A move costs nothing while both databases are on the free tier. The free offer allows ten free databases in a
+subscription, and a move holds two until the old one is retired; a deleted free database's place takes up to an hour
+to free ([free tier FAQ](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier-faq), read 2026-12-16).
+Each free database has its own monthly allowance, and the copy, the migrations and the smoke test spend seconds of the
+new one's. A retired database's backups count against its own free 32 GB of backup storage, which a database this
+small stays far below; that it is not billed after the deletion is inferred, not measured on a bill. A restore is
+billed: from the Azure Retail Prices API (region `japanwest`, USD, read 2026-12-16), a General Purpose serverless
+database's compute is 0.64698 a vCore-hour while it runs and its storage 0.1518 a GB-month, and a Basic database 0.1819
+a day. Any charge is over the subscription's 1 USD budget, which e-mails the owner ("What the owner set up once").
 
 ## The first deploy's measurements
 
