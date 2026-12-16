@@ -157,7 +157,9 @@ password. In order:
 4. Signs in to Azure by OIDC as the deploy identity.
 5. Previews `infra/` with what-if, then creates or updates it, keeping the image the app runs now so the app does not
    move to the new image before the migrations. The one exception is the first deploy: no app exists yet, so this step
-   creates it with the new image, which runs before the migrations; no data route is called until the smoke test.
+   creates it set to the new image before the migrations. On the first deploy the container did not start then, but
+   only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
+   the smoke test.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
    seed job, which writes the reference data once, on an empty database.
@@ -193,7 +195,7 @@ requests, sent from 11:36:10 to 11:36:39, in the minute stamped 11:37.
 
 **Holds, with a wide margin.** F1 gives an app 60 CPU-minutes, 3,600 CPU-seconds, a day. On its first day, read at
 12:46, the app had used 8.454 CPU-seconds, 0.23% of the quota: the container's start, the deploy's smoke test, the
-requests up to 12:45 and the first database wake-up. With the minute stamps' lag, that reading holds nothing of the
+requests before 12:45 and the first database wake-up. With the minute stamps' lag, that reading holds nothing of the
 second wake-up, whose request was sent at 12:46:06. Idle, the app uses about 0.02 CPU-seconds a minute, about 1.2
 CPU-seconds an hour: 0.367 in the 19 idle minutes from 12:26. The app's `CpuTime` metric, in CPU-seconds, per day,
 per hour, and over that idle spell:
@@ -214,7 +216,7 @@ az monitor metrics list --resource "$app" --resource-group rg-ppa --resource-typ
 |---|---|
 | The day, 2026-12-16 | 8.454 |
 | The hour stamped 11:00: the start, the smoke test, the first requests | 6.672 |
-| The hour stamped 12:00, so far: the readings below up to 12:45 and the idle spells between them | 1.782 |
+| The hour stamped 12:00, so far: the readings below before 12:45 and the idle spells between them | 1.782 |
 | 12:26 to 12:45, no request | 0.367 |
 
 The container's start and the smoke test (11:36:10 to 11:36:39), with the first checks after them, are counted in

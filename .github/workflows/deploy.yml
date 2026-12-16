@@ -178,9 +178,10 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # The infrastructure step must not move the app to the new image before the migrations run, so it keeps the
-      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it with
-      # the new image: that one run starts the new image before the migrations, while nothing calls a data route
-      # until the smoke test.
+      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it set
+      # to the new image before the migrations. On the first deployment the container did not start then, but only at
+      # the image switch or the smoke test's first request, after the migrations; nothing calls a data route until the
+      # smoke test.
       - name: Read the image the app runs now
         id: current
         env:
