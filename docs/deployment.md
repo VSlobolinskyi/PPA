@@ -369,8 +369,11 @@ of a data route, the tenants' load included, is retried on the wake-up error wit
 whole request, each try cut to the time left of it; when the budget is spent, the route answers **503** with
 `Retry-After: 30` and a problem-details body saying the database is waking (about a minute) or, if the month's
 allowance is spent, paused until the next calendar month. The tenants are loaded before the tenant resolver runs,
-since the resolver takes a failed read for no tenant, which was v0.2.0's 404; a load that fails is not kept, and once
-one succeeds the tenants are answered from memory for the process's life. SqlClient's own retry of a failed connect
+since the resolver takes a failed read for no tenant, which was v0.2.0's 404. A load that fails, or that finds no
+tenant (the app can start on a first deployment before the seed job has run), is not kept; once one finds the tenants
+they are answered from memory for the process's life. The load is shared by the requests that arrive while it runs,
+under a budget of its own; each waits for it only until its own deadline, and one that joined another's load and saw
+it fail starts the next. SqlClient's own retry of a failed connect
 is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart, which alone outlasts
 the budget. The seed job retries the same error for about 2 minutes, enough to wait the resume out. The numbers and
 their reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. Neither the 503 nor the retries have
