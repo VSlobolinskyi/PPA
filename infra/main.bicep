@@ -29,7 +29,7 @@ param sqlAdminGroupId string
 param sqlAdminGroupName string
 
 @secure()
-@description('The address the alerts write to, the operator\'s. Secure, so a deployment\'s record keeps no copy of it.')
+@description('The address the alerts write to, the owner\'s. Secure, so a deployment\'s record keeps no copy of it.')
 param alertEmail string
 
 // Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.

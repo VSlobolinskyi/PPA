@@ -1,5 +1,5 @@
-// The operator hears before the free database's monthly allowance is gone: an action group that writes to the
-// operator's address, and a metric alert on the allowance left.
+// The owner hears before the free database's monthly allowance is gone: an action group that writes to the
+// owner's address, and a metric alert on the allowance left.
 
 @description('The name stem of the alert resources.')
 param name string
@@ -23,8 +23,8 @@ param alertEmail string
 var freeAllowanceVCoreSeconds = 100000
 var alertBelowVCoreSeconds = freeAllowanceVCoreSeconds / 2
 
-resource operator 'Microsoft.Insights/actionGroups@2023-01-01' = {
-  name: 'ag-${name}-operator'
+resource owner 'Microsoft.Insights/actionGroups@2023-01-01' = {
+  name: 'ag-${name}-owner'
   // Action groups are global resources.
   location: 'global'
   properties: {
@@ -32,7 +32,7 @@ resource operator 'Microsoft.Insights/actionGroups@2023-01-01' = {
     enabled: true
     emailReceivers: [
       {
-        name: 'operator'
+        name: 'owner'
         emailAddress: alertEmail
         useCommonAlertSchema: true
       }
@@ -73,7 +73,7 @@ resource allowanceAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (profi
     }
     actions: [
       {
-        actionGroupId: operator.id
+        actionGroupId: owner.id
       }
     ]
   }
