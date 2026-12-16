@@ -13,8 +13,9 @@ param location string
 
 // The hosting profile. 'free' is the App Service plan F1 and the free-tier database. 'paid' is the plan B1 and a Basic
 // (DTU) database with no free allowance, for a period of steady use; it changes those two skus and nothing else.
-// Setting it back to 'free' is not how the hosting returns to free: that is a database move (a new free-tier database,
-// the schema from the migrations, the data copied across, the app switched over and the old database retired).
+// Setting it back to 'free' would not return the hosting to free, since an existing database cannot be made free: the
+// way back would be a database move from the Basic database to a new free one, which is not built, since this profile
+// is never applied. The database move that is built (db-move.yml) runs from the free tier to the free tier.
 @description('The hosting profile: free (F1 plan, free-tier database) or paid (B1 plan, Basic database).')
 @allowed([
   'free'
