@@ -4,7 +4,7 @@
 // deploy time.
 targetScope = 'resourceGroup'
 
-@description('The name stem of every resource. The web app, the SQL server and the Key Vault, whose names are global, add a suffix unique to the resource group. At most 7 characters, so the vault\'s name, kv-<name>-<13-character suffix>, stays within its 24.')
+@description('The name stem of every resource. The web app, the SQL server and the Key Vault, whose names are global, add a suffix unique to the resource group. At most 7 characters, so the vault\'s name, kv-<name>-<13-character suffix>, stays within its 24. deploy.yml finds the web app by the stem app-ppa-, so a copy that changes it changes deploy.yml too.')
 @maxLength(7)
 param name string = 'ppa'
 
