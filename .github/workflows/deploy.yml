@@ -11,11 +11,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# One deployment at a time. A second push waits for the running one, which is never cancelled half-way.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
 permissions: {}
 
 defaults:
@@ -39,6 +34,12 @@ jobs:
     # Only main deploys. The production environment admits main alone already; a run by hand on another branch is
     # skipped here too, before it asks the environment.
     if: github.ref == 'refs/heads/main'
+    # One deployment at a time. A second push waits for the running one, which is never cancelled half-way. The group
+    # is the job's, not the workflow's: a skipped job never joins it, so a run by hand on another branch cannot
+    # displace a deployment of main waiting its turn.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment:
       name: production
