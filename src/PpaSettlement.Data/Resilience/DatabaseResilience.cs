@@ -109,16 +109,28 @@ public sealed class WakeUpRetryingExecutionStrategy(
                 {
                     return await operation(context, s, attempt.Token);
                 }
-                catch (Exception e) when (timer.IsCancellationRequested && !token.IsCancellationRequested)
+                catch (Exception e) when (timer.IsCancellationRequested && !token.IsCancellationRequested
+                    && IsCancellation(e))
                 {
-                    // SqlClient reports a cancelled command as a SqlException, a cancelled open as cancellation: either
-                    // way, the attempt ran out of the budget's time.
+                    // The budget's cancellation ended the attempt: it ran out of the budget's time. Any other failure,
+                    // one that came just after the deadline included, goes on as itself.
                     throw new TimeoutException("The database did not answer within the time left of the retry budget.", e);
                 }
             },
             verifySucceeded,
             cancellationToken);
     }
+
+    /// <summary>
+    /// Whether <paramref name="exception"/> is a cancellation: an <see cref="OperationCanceledException"/> (a cancelled
+    /// open, or a wait), or SqlClient's answer to a command cancelled by its token, a <see cref="SqlException"/> whose
+    /// errors are all client-side, numbered 0 at class 11 ("A severe error occurred on the current command",
+    /// "Operation cancelled by user"; measured on SqlClient 6.1.7). A server's error has its own number.
+    /// </summary>
+    private static bool IsCancellation(Exception exception) =>
+        exception is OperationCanceledException
+        || exception is SqlException { Errors.Count: > 0 } sql
+            && sql.Errors.Cast<SqlError>().All(e => e.Number == 0 && e.Class == 11);
 
     protected override void OnFirstExecution()
     {
