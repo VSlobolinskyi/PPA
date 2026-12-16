@@ -57,10 +57,23 @@ registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Tel
 - **Traces:** one span per request, named by the route's template (`GET /t/{key}/customers`), and one per SQL
   command, as dependencies. The distribution samples at most 5 traces a second, its default. Requests to `/health` make
   no span.
-- **Metrics:** ASP.NET Core's request metrics, `/health` included.
+- **Metrics:** ASP.NET Core's request metrics (`/health` included) and HttpClient's, and the exporter's standard
+  metrics, `requests/duration` and `dependencies/duration`, derived from the requests and SQL commands traced, which
+  Application Insights shows as its request and dependency counts, failures and durations.
 - **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning.
-- **Live metrics** is off: it polls its service every few seconds for as long as the process runs, which spends the
-  free plan's CPU, and nothing here reads it.
+- **Customer SDK stats**, the distribution's default: every 15 minutes, counts of the telemetry the exporter sent,
+  dropped and retried, to this same Application Insights component
+  (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it off).
+- **Off**, since each runs in the background for as long as the process runs, on the free plan's CPU, and nothing
+  here reads it: **live metrics**, which polls its service every few seconds; and the **performance counters**
+  (process CPU, memory, exception rate).
+
+**What is sent to Microsoft, and what is not.** The telemetry above goes to this subscription's own Application
+Insights component and Log Analytics workspace, and nowhere else. **Statsbeat**, the exporter's report on itself (its
+version, the runtime, the operating system, the hosting resource and its send counts), which by default goes to an
+Application Insights resource of Microsoft's, is off: the template sets the app setting
+`APPLICATIONINSIGHTS_STATSBEAT_DISABLED=true`, which the exporter reads from the process's environment. Live metrics,
+which would send to Microsoft's live metrics service, is off too.
 
 **What it never records.**
 
@@ -76,8 +89,8 @@ The tests `TelemetryRecordsNoQueryValue` and `TelemetryRecordsNoSqlParameterValu
 and look for the request's query value and the tenant id the customers query takes as a parameter.
 
 **The saved query.** The workspace holds one saved search, in the category "API requests": "Requests per route per
-hour, last 24 hours: count, failures, p95 duration". For each route and hour of the last day it gives the requests,
-how many failed and the 95th-percentile duration in milliseconds, from the `AppRequests` table that workspace-based
+hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours (the
+hour under way is left out, so no row counts part of an hour) it gives the requests, how many failed and the 95th-percentile duration in milliseconds, from the `AppRequests` table that workspace-based
 Application Insights writes. A route is named by its template, so both tenants' requests to a route count together.
 It is in the workspace's Logs, under Queries, or from the command line, signed in with read access to `rg-ppa`; the
 last command comes with the Azure CLI's `log-analytics` extension (`az extension add --name log-analytics`):
