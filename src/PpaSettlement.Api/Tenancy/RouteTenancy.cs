@@ -1,7 +1,6 @@
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.Extensions;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 
@@ -10,8 +9,9 @@ namespace PpaSettlement.Api.Tenancy;
 /// <summary>
 /// The tenant a request names in its route (rule T1). A tenant route is one whose pattern starts <c>/t/{key}/</c>;
 /// for it, Finbuckle.MultiTenant's resolver reads <c>{key}</c> from the matched route, <see cref="TenantStore"/>
-/// finds the <c>Tenant</c> row with exactly that key, and <see cref="TenantScopeMiddleware"/> scopes the request's
-/// database context to it, or answers 404 when no tenant has the key. Every other route is left alone.
+/// finds the tenant with exactly that key among those <see cref="TenantDirectory"/> loaded once, and
+/// <see cref="TenantScopeMiddleware"/> scopes the request's database context to it, or answers 404 when no tenant has
+/// the key. Every other route is left alone.
 /// </summary>
 public static class RouteTenancy
 {
@@ -21,13 +21,17 @@ public static class RouteTenancy
     /// <summary>The route parameter that names the tenant, the second segment of a tenant route.</summary>
     public const string KeyParameter = "key";
 
-    /// <summary>The services: the strategy reading the route's key, and the store, scoped to share the request's context.</summary>
+    /// <summary>
+    /// The services: the strategy reading the route's key, the tenants loaded once for the process, and the store
+    /// answering from them.
+    /// </summary>
     public static IServiceCollection AddRouteTenancy(this IServiceCollection services)
     {
+        services.AddSingleton<TenantDirectory>();
         services.AddMultiTenant<RouteTenant>()
             .WithDelegateStrategy<HttpContext, RouteTenant>(httpContext =>
                 Task.FromResult(httpContext.GetRouteValue(KeyParameter) as string))
-            .WithStore<TenantStore>(ServiceLifetime.Scoped);
+            .WithStore<TenantStore>(ServiceLifetime.Singleton);
         return services;
     }
 
@@ -65,36 +69,29 @@ public sealed record RouteTenant : ITenantInfo
 }
 
 /// <summary>
-/// The tenants, read from the <c>Tenant</c> rows through the request's own <see cref="SettlementDbContext"/>
-/// (<c>Tenant</c> has no tenant filter). A key matches only exactly: the column's collation ignores case and trailing
-/// spaces, so the row it finds is checked ordinally too. Read-only: the seed job is the tenants' one writer (rule
-/// R2), so every write is refused.
+/// The tenants, answered from <see cref="TenantDirectory"/>, which reads the <c>Tenant</c> rows once for the process
+/// (<c>Tenant</c> has no tenant filter). A key matches only exactly (ordinally). Read-only: the seed job is the
+/// tenants' one writer (rule R2), so every write is refused.
 /// </summary>
-public sealed class TenantStore(SettlementDbContext context) : IMultiTenantStore<RouteTenant>
+public sealed class TenantStore(TenantDirectory directory) : IMultiTenantStore<RouteTenant>
 {
-    public async Task<RouteTenant?> GetByIdentifierAsync(string identifier)
-    {
-        var found = await context.Tenants.AsNoTracking()
-            .Where(t => t.Key == identifier)
-            .Select(t => new RouteTenant(t.Id, t.Key))
-            .ToListAsync();
-        return found.SingleOrDefault(t => string.Equals(t.Identifier, identifier, StringComparison.Ordinal));
-    }
+    public async Task<RouteTenant?> GetByIdentifierAsync(string identifier) =>
+        (await directory.GetAsync(CancellationToken.None)).GetValueOrDefault(identifier);
 
     public async Task<RouteTenant?> GetAsync(string id) =>
         Guid.TryParse(id, out var tenantId)
-            ? await context.Tenants.AsNoTracking()
-                .Where(t => t.Id == tenantId)
-                .Select(t => new RouteTenant(t.Id, t.Key))
-                .SingleOrDefaultAsync()
+            ? (await directory.GetAsync(CancellationToken.None)).Values.SingleOrDefault(t => t.TenantId == tenantId)
             : null;
 
-    public async Task<IEnumerable<RouteTenant>> GetAllAsync() =>
-        await context.Tenants.AsNoTracking().OrderBy(t => t.Key).Select(t => new RouteTenant(t.Id, t.Key)).ToListAsync();
+    public async Task<IEnumerable<RouteTenant>> GetAllAsync() => await OrderedAsync();
 
     public async Task<IEnumerable<RouteTenant>> GetAllAsync(int take, int skip) =>
-        await context.Tenants.AsNoTracking().OrderBy(t => t.Key).Skip(skip).Take(take)
-            .Select(t => new RouteTenant(t.Id, t.Key)).ToListAsync();
+        (await OrderedAsync()).Skip(skip).Take(take).ToList();
+
+    private async Task<List<RouteTenant>> OrderedAsync() =>
+        (await directory.GetAsync(CancellationToken.None)).Values
+            .OrderBy(t => t.Identifier, StringComparer.Ordinal)
+            .ToList();
 
     public Task<bool> AddAsync(RouteTenant tenantInfo) => Task.FromResult(false);
 
@@ -121,6 +118,10 @@ public sealed class TenantScopeMiddleware(RequestDelegate next)
         }
 
         var services = httpContext.RequestServices;
+        // The tenants are loaded here, before the resolver asks the store, so a load that fails (the database waking)
+        // reaches the exception handler as itself. Finbuckle.MultiTenant's resolver swallows a store's exception and
+        // resolves no tenant, which this middleware would answer as a key no tenant has.
+        await services.GetRequiredService<TenantDirectory>().GetAsync(httpContext.RequestAborted);
         var resolved = await services.GetRequiredService<ITenantResolver<RouteTenant>>().ResolveAsync(httpContext);
         if (!resolved.IsResolved || resolved.TenantInfo is not { } tenant)
         {
