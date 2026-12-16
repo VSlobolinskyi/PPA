@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data;
 
@@ -54,27 +55,16 @@ public static class ReferenceDataSeed
     /// <see cref="SeedLockTimeoutException"/>, and nothing is written.
     /// </summary>
     /// <remarks>
-    /// The transaction runs inside the context's execution strategy, as one unit: under a retrying strategy a
-    /// transient failure (the database waking) rolls the attempt back and runs it again from the start, lock
-    /// included. An attempt whose commit reached the server although its answer was lost is retried too; the retry
-    /// then takes the lock, finds the tenants the first attempt wrote, and writes nothing.
+    /// The transaction is one <see cref="RetriableUnit"/>: under a retrying strategy a transient failure (the database
+    /// waking) rolls the attempt back and runs it again from the start, lock included. An attempt whose commit reached
+    /// the server although its answer was lost is retried too; the retry then takes the lock, finds the tenants the
+    /// first attempt wrote, and writes nothing.
     /// </remarks>
     public static Task<SeedResult> RunAsync(
         SettlementDbContext context, TimeSpan lockTimeout, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(lockTimeout, TimeSpan.Zero);
-        var attempts = 0;
-        return context.Database.CreateExecutionStrategy().ExecuteAsync(
-            ct =>
-            {
-                // A failed attempt may have left its rows tracked; the next starts from nothing.
-                if (attempts++ > 0)
-                {
-                    context.ChangeTracker.Clear();
-                }
-                return RunOnceAsync(context, lockTimeout, ct);
-            },
-            cancellationToken);
+        return RetriableUnit.RunAsync(context, ct => RunOnceAsync(context, lockTimeout, ct), cancellationToken);
     }
 
     private static async Task<SeedResult> RunOnceAsync(

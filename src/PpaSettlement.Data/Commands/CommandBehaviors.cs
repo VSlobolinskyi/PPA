@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data.Commands;
 
@@ -59,23 +60,16 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
 
         context.CurrentTenantId = request.TenantId;
         var committed = false;
-        var attempts = 0;
         try
         {
-            // The transaction runs inside the context's execution strategy, as one unit: under a retrying strategy a
-            // transient failure (the database waking) rolls the attempt back and runs the whole command again, from
-            // its tenant check to its commit. If a commit reaches the server but its answer is lost, the retry writes
-            // the command's records a second time; the commands are run by the seed job and the tests, never by a
-            // public route, and the seed's own check under its lock writes nothing once its tenants exist.
-            return await context.Database.CreateExecutionStrategy().ExecuteAsync(
+            // One retriable unit, from the tenant check to the commit. If a commit reaches the server but its answer
+            // is lost, the retry writes the command's records a second time; the commands are run by the seed job and
+            // the tests, never by a public route, and the seed's own check under its lock writes nothing once its
+            // tenants exist.
+            return await RetriableUnit.RunAsync(
+                context,
                 async ct =>
                 {
-                    // An attempt that failed may have left its rows tracked; the next starts from nothing.
-                    if (attempts++ > 0)
-                    {
-                        context.ChangeTracker.Clear();
-                    }
-
                     await using var transaction = await context.Database.BeginTransactionAsync(ct);
                     if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, ct))
                     {
