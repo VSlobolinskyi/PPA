@@ -11,10 +11,12 @@ command is in place and refuses with `NotYetBuilt` (a typed error saying its rul
 money and invoice rules follow.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
-`/t/tenant-a/customers`). The free database pauses after about 20 idle minutes. The handling of a waking database that
-`SPEC.md` rule R4 sets is not built yet, so today the first data request after a pause answers 404 "No Tenant has the
-key ..." from the tenant lookup while the database resumes, and the same request a minute later answers 200
-(`docs/deployment.md`, "The cold start").
+`/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
+configured delay reads 60. A data request ends that pause. The handling of a waking database that `SPEC.md` rule R4
+sets is not built yet, so today the first data request after an idle pause answers 404 "No Tenant has the key ..."
+from the tenant lookup while the database resumes, and the same request about a minute later answers 200. A
+different pause comes if the month's free allowance runs out: the database then stays paused until the next calendar
+month, and no request ends it (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 

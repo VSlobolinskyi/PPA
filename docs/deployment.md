@@ -24,7 +24,7 @@ elsewhere gets its own.
 | App Service plan `plan-ppa`, F1 (Free), Linux | Hosts the one container. Free: 60 CPU-minutes a day, 1 GB of memory, no always-on, the `azurewebsites.net` host name only | $0 |
 | Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no secret | in the plan |
 | SQL server `sql-ppa-<suffix>` | Microsoft Entra sign-in only: its administrator is an Entra group and no SQL login works. Its firewall admits Azure services | $0 |
-| SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next request ends within a minute ("The cold start") | $0 |
+| SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next data request ends in about a minute ("The cold start") | $0 |
 | Log Analytics workspace `log-ppa` | Created for the telemetry and empty today: the app sends none yet (no exporter in it, no connection string in its settings); a later release wires it. 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | The telemetry's front end, empty today for the same reason; it bills through the workspace | $0 |
 
@@ -55,12 +55,26 @@ its group, `<admin group>` for the SQL administrators, `<region>` for the two gr
 only its own metadata; the resources go to Japan West whatever it is), `<owner>/<repo>` for the GitHub repository.
 `rg-ppa` is fixed: `deploy.yml` names it.
 
+The rights the owner needs, by Microsoft's pages: on the subscription, Owner ("full access to manage all resources,
+including the ability to assign roles") covers the Azure steps: registering the providers, creating the groups, the
+identity and the budget, and assigning the roles. Contributor alone "does not allow you to assign roles"; assigning
+needs `Microsoft.Authorization/roleAssignments/write`, as in Role Based Access Control Administrator
+([Privileged roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/privileged),
+[Assign Azure roles using Azure CLI](https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-cli),
+[Resource providers](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-providers-and-types),
+[Create and manage budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets)).
+Creating the Microsoft Entra group needs at least the Groups Administrator or User Administrator role in the tenant
+([How to manage groups](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups)).
+
 On Azure:
 
 1. An Azure subscription, with the resource providers the deployment uses registered (once each, by
    `az provider register --namespace <namespace>`): `Microsoft.Web`, `Microsoft.Sql`, `Microsoft.KeyVault`,
    `Microsoft.OperationalInsights`, `Microsoft.Insights` and `Microsoft.ManagedIdentity`.
-2. A monthly budget of 1 USD with e-mail alerts at 80% and 100%: the setup costs nothing, so any charge is a surprise.
+2. A budget on the subscription: 1 USD a month of actual cost, with e-mail alerts at 80% and 100% to the owner's
+   address (one recipient); the setup costs nothing, so any charge is a surprise. It was made through the Budgets API
+   (`az rest --method put` on the subscription's `Microsoft.Consumption/budgets/<name>`); the portal makes the same
+   from Subscriptions, the subscription, Budgets, Add. A budget only alerts: it stops nothing.
 3. The deploy identity: a user-assigned managed identity in a resource group of its own, so removing `rg-ppa` keeps it,
    and its one federated credential, which trusts GitHub's OIDC token for the repository's `production` environment:
 
@@ -124,8 +138,9 @@ On GitHub:
    `deploy.yml` does not read yet; a copy needs it only once an alert uses it.
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
-   no sign-in answered), so this needed no step. Where a package comes out private, its Package settings change its
-   visibility to Public.
+   no sign-in answered), so this needed no step. Where a copy's package comes out private, App Service cannot pull it
+   without a stored credential: make it public (GitHub, the owner's Packages, the package `ppa`, Package settings,
+   Change visibility, Public), then run the deploy again on `main` (`gh workflow run deploy.yml --ref main`).
 
 ## What a deploy runs
 
@@ -148,9 +163,10 @@ password. In order:
    seed job, which writes the reference data once, on an empty database.
 8. Points the app at the new image by digest, and removes the runner's firewall rule, whatever happened before.
 9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
-   `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The step waits up to ten
-   minutes for the new image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's
-   reason, not a measurement. Measured, the container's start took 22 seconds ("The cold start").
+   `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The host it checks is the
+   web app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the
+   new image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's reason, not a
+   measurement. Measured, the first `/health` waited 22 seconds ("The cold start").
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
@@ -175,11 +191,12 @@ requests, sent from 11:36:10 to 11:36:39, in the minute stamped 11:37.
 
 ### F1's daily CPU quota
 
-**Holds, with a wide margin.** F1 gives an app 60 CPU-minutes, 3,600 CPU-seconds, a day. On its first day, by 12:46,
-the app had used 8.454 CPU-seconds, 0.23% of the quota: the container's start, the deploy's smoke test, about two
-dozen requests, and two database wake-ups. Idle, it uses about 0.02 CPU-seconds a minute, about 1.2 CPU-seconds an hour:
-0.367 in the 19 idle minutes from 12:26. The app's `CpuTime` metric, in CPU-seconds, per day, per hour, and over that
-idle spell:
+**Holds, with a wide margin.** F1 gives an app 60 CPU-minutes, 3,600 CPU-seconds, a day. On its first day, read at
+12:46, the app had used 8.454 CPU-seconds, 0.23% of the quota: the container's start, the deploy's smoke test, the
+requests up to 12:45 and the first database wake-up. With the minute stamps' lag, that reading holds nothing of the
+second wake-up, whose request was sent at 12:46:06. Idle, the app uses about 0.02 CPU-seconds a minute, about 1.2
+CPU-seconds an hour: 0.367 in the 19 idle minutes from 12:26. The app's `CpuTime` metric, in CPU-seconds, per day,
+per hour, and over that idle spell:
 
 ```sh
 az monitor metrics list --resource "$app" --resource-group rg-ppa --resource-type Microsoft.Web/sites \
@@ -197,14 +214,14 @@ az monitor metrics list --resource "$app" --resource-group rg-ppa --resource-typ
 |---|---|
 | The day, 2026-12-16 | 8.454 |
 | The hour stamped 11:00: the start, the smoke test, the first requests | 6.672 |
-| The hour from 12:00, so far: the readings below and the idle spells between them | 1.782 |
+| The hour stamped 12:00, so far: the readings below up to 12:45 and the idle spells between them | 1.782 |
 | 12:26 to 12:45, no request | 0.367 |
 
-The container started at 11:36 and the smoke test ran from 11:36:10 to 11:36:39; their CPU, with the first checks
-after them, is counted in the two minutes stamped 11:38 and 11:39, 5.868 CPU-seconds, the first minutes with any
-`CpuTime` at all. The site's usage API, which reports each quota a Free app has used, lists `CpuTime` with a limit of
--1 and a current value of 0 for this Linux app: it tracks no daily CPU limit here, so the quota is read from the metric
-against Microsoft's published 60 minutes. What F1 does at the quota is not documented.
+The container's start and the smoke test (11:36:10 to 11:36:39), with the first checks after them, are counted in
+the two minutes stamped 11:38 and 11:39, 5.868 CPU-seconds, the first minutes with any `CpuTime` at all. The site's
+usage API, which reports each quota a Free app has used, lists `CpuTime` with a limit of -1 and a current value of 0
+for this Linux app: it tracks no daily CPU limit here, so the quota is read from the metric against Microsoft's
+published 60 minutes. What F1 does at the quota is not documented.
 
 ```sh
 az rest --method get \
@@ -228,17 +245,29 @@ curl -s -o /dev/null -w "%{http_code} %{time_total}\n" "$host/health"
 | 12:22:00 | 21 minutes (from 12:01:02) | 200 in 2.67 s | 200 in 2.04 s, 2.00 s |
 | 12:45:00 | 21 minutes (from 12:24:03) | 200 in 3.74 s | 200 in 2.04 s |
 
-An earlier reading, at 12:01:00 after about 19 idle minutes, took 2.28 s. The container's own start, when the deploy
-pointed the app at the new image, took 22.2 seconds: the smoke test's first `/health` was sent at 11:36:10.9 and
-answered 200 from the new image at 11:36:33.1. Both times are the line timestamps of the deploy run's log, in its step
-"Smoke test the live URL" (`gh run view 49784031961 --log`, the first deploy's run); the answer's line names the
-attempt, the first.
+An earlier reading, at 12:01:00 after about 19 idle minutes, took 2.28 s.
 
-**The database.** The free database pauses when idle, and the first data request afterwards resumes it. Its
-`autoPauseDelay` reads 60 minutes, but the pauses came sooner, and why is not known: the first at 12:02:03, about 20
-minutes after the last request before it (stamped 11:42, so sent by 11:41), and the second from 12:45:10 to 12:45:40,
-about 22 minutes after the data request of 12:23:40. This idle pause ends at the next data request. The other pause,
-when the month's free allowance runs out, lasts until the next calendar month begins, and no request ends it.
+**The container's start on the first deploy.** The infrastructure step created the app on the new image (11:32:09
+to 11:35:22), yet the app used no CPU until the minutes stamped 11:38, so no container ran while the app was created.
+Then the deploy set the app's image (11:35:58 to 11:36:08; on the first deploy, the image it already named), and the
+smoke test's first `/health` was sent at 11:36:10.9 and answered 200 from the new image at 11:36:33.1. That 22.2
+seconds is the wait the first `/health` saw. Which of the two, the image setting or the request, started the
+container, and so the start's whole length, the run log does not show: not measured. The times are the step times
+and the line timestamps of the run's log (`gh run view 49784031961 --log`; a copy finds its own run's id with
+`gh run list --workflow deploy.yml --branch main`); the answer's line names the attempt, the first.
+
+**The database.** The free database pauses when idle, and the first data request afterwards resumes it; `/health`
+does not (after the one at 12:22:00 the database still read `Paused` at 12:22:16). Its `autoPauseDelay` reads 60
+minutes, but the pauses came sooner: the first at 12:02:03, about 20 minutes after the last request before it
+(stamped 11:42, so sent by 11:41), and the second from 12:45:10 to 12:45:40, about 22 minutes after the data request
+of 12:23:40. Microsoft's page for the free tier states that free databases "automatically pause after 15 minutes of
+inactivity", a delay that "is fixed and can't be changed"
+([the free SQL database](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer)); why the property
+reads 60 is not documented there.
+
+This idle pause ends at the next data request. The other pause, when the month's free allowance runs out, lasts until
+"the allowance resets at the start of the next calendar month" (the same page, which names no time zone for it), and
+no request ends it. What a data route answers in that pause, and what a deploy meets then, are not measured.
 
 The first data request while the database is paused waits about 17 seconds, then answers **404**,
 `application/problem+json`, "No Tenant has the key tenant-a.". The 404 comes from the tenant lookup, before any route
