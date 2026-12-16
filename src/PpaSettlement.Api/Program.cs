@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
 
@@ -32,6 +33,9 @@ builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 
 // /health: liveness only, never the database (rule R4).
 builder.Services.AddHostHealth();
+
+// Traces, metrics and logs to Application Insights, only when the platform sets its connection string.
+builder.AddTelemetry();
 
 var app = builder.Build();
 

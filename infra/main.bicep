@@ -29,18 +29,25 @@ param sqlAdminGroupId string
 param sqlAdminGroupName string
 
 // Every name is known before the deployment runs, so no module waits on another's output and a preview can show
-// every resource.
+// every resource. The web app alone waits, for the Application Insights component whose connection string it is given.
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
 var databaseName = 'sqldb-${name}'
+var appInsightsName = 'appi-${name}'
 
 module observability 'modules/observability.bicep' = {
   name: 'observability'
   params: {
     workspaceName: 'log-${name}'
-    appInsightsName: 'appi-${name}'
+    appInsightsName: appInsightsName
     location: location
   }
+}
+
+// The component the observability module creates, read here for its connection string, which goes to the web app as
+// a secure value rather than as a module output kept in the deployment's record.
+resource appInsights 'Microsoft.Insights/components@2020-02-02' existing = {
+  name: appInsightsName
 }
 
 module sql 'modules/sql.bicep' = {
@@ -65,7 +72,11 @@ module app 'modules/app.bicep' = {
     image: image
     sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
     databaseName: databaseName
+    appInsightsConnectionString: appInsights.properties.ConnectionString
   }
+  dependsOn: [
+    observability
+  ]
 }
 
 @description('The web app\'s default host name.')

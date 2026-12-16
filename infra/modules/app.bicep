@@ -25,6 +25,10 @@ param sqlServerFqdn string
 @description('The settlement database\'s name.')
 param databaseName string
 
+@description('The Application Insights connection string the API sends its telemetry with. Secure, so a deployment\'s record keeps no copy of it.')
+@secure()
+param appInsightsConnectionString string
+
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: planName
   location: location
@@ -63,6 +67,12 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
           // database, so the string holds no secret.
           name: 'ConnectionStrings__Settlement'
           value: 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;Encrypt=True'
+        }
+        {
+          // The API sends its traces, metrics and logs to Application Insights when this is set, and nothing without
+          // it.
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: appInsightsConnectionString
         }
         {
           // The port the container listens on.
