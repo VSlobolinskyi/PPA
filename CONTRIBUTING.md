@@ -15,12 +15,12 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan` and
-`bicep` to pass; `integration` and `main` also require `promotion`, the promotion check, which a pull request that is
-not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The branch need not be up to
-date with its base first. None of the three can be deleted or force-pushed. No approving review is required: one account
-opens and merges every pull request, and GitHub lets no author approve their own; the independent review is the
-agents' (see "What a merge needs").
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan`,
+`bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the promotion check,
+which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The
+branch need not be up to date with its base first. None of the three can be deleted or force-pushed. No approving
+review is required: one account opens and merges every pull request, and GitHub lets no author approve their own; the
+independent review is the agents' (see "What a merge needs").
 
 Work branches start from `development` and are named `<type>/<short-slug>`, for example
 `feat/largest-remainder-allocation`; the types are those of the pull request title below. A hotfix starts from `main`
@@ -63,9 +63,13 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
    check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
    idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
-   checks against its pinned SHA-512 whether or not a migration exists; the leak scan over the pushed or proposed
+   checks against its pinned SHA-512 whether or not a migration exists, and the migrations bundle the deployment runs,
+   built for linux-x64 from the lock files and not run; the leak scan over the pushed or proposed
    commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
-   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure.
+   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure; and
+   the workflow lint, every file in `.github/workflows/` checked by actionlint, its archive checked against its pinned
+   SHA-256; and the container image, built from the `Dockerfile` and started once, never pushed: `/health` answers
+   200 naming the commit, and the process does not run as root.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -74,9 +78,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan` and `bicep` on
-   that exact commit, so every suite, and the migrations applied to a scratch database when one exists (`promotion` runs
-   on pull requests only).
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan`, `bicep`,
+   `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch database when
+   one exists (`promotion` runs on pull requests only).
 
 ## Versions
 
@@ -174,17 +178,21 @@ only, named last. How this repository does it today:
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
   restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
   not hold. `nuget.config` takes packages from nuget.org only.
-- **GitHub Actions:** each action in `.github/workflows/ci.yml` is pinned to a full commit SHA, its version in a
-  comment.
+- **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
+  commit SHA, its version in a comment.
 - **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
   integrity hash.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
-  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
-- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/`, its Linux binary checked against its
-  SHA-256 in `ci.yml`.
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI; actionlint v1.7.12,
+  which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in `ci.yml`; the .NET SDK
+  10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the digest of its multi-arch
+  index, its tag beside it.
+- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
+  its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
   records no hash, so a local `dotnet tool restore` checks the version only. CI checks the hash: the migrations job
   pins the version and the package's SHA-512 as nuget.org publishes it, fails when the manifest names another
   version, restores the tool into its own empty package folder, and compares the downloaded package with that
-  SHA-512 before the tool, extracted from that download, runs.
+  SHA-512 before the tool, extracted from that download, runs. The deployment checks it the same way before it
+  builds the migrations bundle.

@@ -1,0 +1,484 @@
+# The deployment: every push to `main` (a release or a hotfix, CONTRIBUTING.md, "Branches") takes that commit to the
+# one production environment. One job, in the `production` environment, so it signs in to Azure by OIDC as
+# `repo:<owner>/<repo>:environment:production`, the subject of the deploy identity's federated credential. It builds
+# the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations, makes the app's database
+# user, runs the seed job, moves the app to the new image and checks the live URL. Nothing here holds a password: the
+# database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own GITHUB_TOKEN.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  # The resource group the deploy identity may change; its resources' region is set in infra/main.bicepparam.
+  RESOURCE_GROUP: rg-ppa
+  # The Bicep CLI v0.49.2 and the SHA-256 of its Linux binary, as in ci.yml.
+  BICEP_VERSION: 0.49.2
+  BICEP_SHA256: 0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5
+  # The dotnet-ef version .config/dotnet-tools.json pins and its package's SHA-512, as in ci.yml.
+  DOTNET_EF_VERSION: 10.0.15
+  DOTNET_EF_SHA512: kRm0r7pooG6jYKsYO95re3OTg/41V0Wi5aPkmAZ+THQLd+e0ncvJd2w5l58Yf0znojIpRGI1DJt5MOHb9dv6uw==
+
+jobs:
+  deploy:
+    # Only main deploys. The production environment admits main alone already; a run by hand on another branch is
+    # skipped here too, before it asks the environment.
+    if: github.ref == 'refs/heads/main'
+    # One deployment at a time. A second push waits for the running one, which is never cancelled half-way. The group
+    # is the job's, not the workflow's: a skipped job never joins it, so a run by hand on another branch cannot
+    # displace a deployment of main waiting its turn.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://${{ steps.infra.outputs.host }}
+    permissions:
+      # The OIDC token azure/login exchanges for an Azure token; it grants no write access by itself.
+      id-token: write
+      contents: read
+      # Pushing the image to GHCR.
+      packages: write
+    timeout-minutes: 60
+    steps:
+      # The four Azure ids are the production environment's secrets, not its variables: this repository's logs are
+      # public, a variable's value is printed in clear in each step header that names it, and the preview and the
+      # Azure CLI's answers carry the ids in resource ids. GitHub masks a secret everywhere in the log from the job's
+      # start. Only the SQL admin group's name stays a variable. Each value the deployment needs must be set.
+      - name: Check the environment's values are set
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the production environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The image of the root Dockerfile, tagged with the commit and pushed to GHCR. The commit is also a build
+      # argument, which the image hands the API so /health names it, and the smoke test knows the new image answers.
+      # The token reaches docker login on stdin, never on a command line. The app runs the image by the digest the
+      # push returns, not by the tag.
+      - name: Build the image and push it to GHCR
+        id: image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ppa"
+          docker build --build-arg "BUILD_COMMIT=$GITHUB_SHA" -t "$repository:$GITHUB_SHA" .
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$repository:$GITHUB_SHA"
+          docker logout ghcr.io
+          image="$(docker inspect --format '{{index .RepoDigests 0}}' "$repository:$GITHUB_SHA")"
+          if [[ ! "$image" =~ ^ghcr\.io/[a-z0-9._-]+/ppa@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The pushed image has no digest of the expected form: $image"
+            exit 1
+          fi
+          echo "Pushed $image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # Everything the database steps run is built before anything reaches Azure, so a build failure changes nothing
+      # there.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # dotnet-ef is restored into an empty package folder and its package compared with the pinned SHA-512 before it
+      # runs, as ci.yml's migrations job does.
+      - name: Restore dotnet-ef, checked against its SHA-512
+        run: |
+          tools="$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["tools"])))' .config/dotnet-tools.json)"
+          if [ "$tools" != "dotnet-ef" ]; then
+            echo "::error::.config/dotnet-tools.json lists a tool besides dotnet-ef, which the restore would install unchecked."
+            exit 1
+          fi
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
+          if [ "$version" != "$DOTNET_EF_VERSION" ]; then
+            echo "::error::.config/dotnet-tools.json names dotnet-ef $version, but deploy.yml pins $DOTNET_EF_VERSION."
+            exit 1
+          fi
+          export NUGET_PACKAGES="$RUNNER_TEMP/nuget-packages"
+          if [ -n "$(ls -A "$NUGET_PACKAGES" 2> /dev/null)" ]; then
+            echo "::error::The package folder $NUGET_PACKAGES is not empty: the check needs the restore to download the package."
+            exit 1
+          fi
+          export DOTNET_CLI_HOME="$RUNNER_TEMP/dotnet-cli-home"
+          mkdir -p "$DOTNET_CLI_HOME"
+          echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_HOME=$DOTNET_CLI_HOME" >> "$GITHUB_ENV"
+          dotnet tool restore
+          package="$NUGET_PACKAGES/dotnet-ef/$version/dotnet-ef.$version.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::The restore left no dotnet-ef $version package in $NUGET_PACKAGES."
+            exit 1
+          fi
+          actual="$(openssl dgst -sha512 -binary "$package" | base64 -w 0)"
+          if [ "$actual" != "$DOTNET_EF_SHA512" ]; then
+            echo "::error::dotnet-ef $version: the restored package's SHA-512 is $actual, not the pinned $DOTNET_EF_SHA512."
+            exit 1
+          fi
+
+      # The migrations bundle applies every migration the database lacks, each once; the seed job is the console
+      # entry point. Both are built from the locked restore. dotnet-ef writes the bundle as a small project of its own
+      # in a new folder under the system's temporary folder, with a copy of this repository's nuget.config (nuget.org
+      # only), and publishes it for linux-x64, which restores the Data and Core projects again for that runtime.
+      # ContinuousIntegrationBuild puts that restore in locked mode too (Directory.Build.props): the runtime's
+      # packages are in their packages.lock.json, since both projects name linux-x64 among their runtime identifiers.
+      - name: Build the migrations bundle and the seed job
+        env:
+          ContinuousIntegrationBuild: "true"
+        run: |
+          dotnet restore PpaSettlement.slnx --locked-mode
+          dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
+            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --output "$RUNNER_TEMP/efbundle"
+          dotnet publish src/PpaSettlement.Seed --no-restore --configuration Release --output "$RUNNER_TEMP/seed"
+
+      - name: Install the Bicep CLI at the pin, checked against its checksum
+        run: |
+          dir="$RUNNER_TEMP/bicep"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/bicep" \
+            "https://github.com/Azure/bicep/releases/download/v${BICEP_VERSION}/bicep-linux-x64"
+          echo "$BICEP_SHA256  $dir/bicep" | sha256sum --check --strict
+          chmod +x "$dir/bicep"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Sign in to Azure by OIDC
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The infrastructure step must not move the app to the new image before the migrations run, so it keeps the
+      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it with
+      # the new image: that one run starts the new image before the migrations, while nothing calls a data route
+      # until the smoke test.
+      - name: Read the image the app runs now
+        id: current
+        env:
+          NEW_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          # Read first, so a failure of the Azure CLI fails the step rather than reading as no app.
+          list="$(az webapp list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'app-ppa-')].name" -o tsv)"
+          apps=()
+          if [ -n "$list" ]; then
+            mapfile -t apps <<< "$list"
+          fi
+          if [ "${#apps[@]}" -eq 0 ]; then
+            echo "::notice::No web app exists yet: this first deployment creates it with the new image."
+            image="$NEW_IMAGE"
+          elif [ "${#apps[@]}" -eq 1 ]; then
+            fx="$(az webapp config show --resource-group "$RESOURCE_GROUP" --name "${apps[0]}" --query linuxFxVersion -o tsv)"
+            image="${fx#DOCKER|}"
+          else
+            echo "::error::The resource group holds ${#apps[@]} web apps named app-ppa-*; the template makes one."
+            exit 1
+          fi
+          if [[ ! "$image" =~ ^ghcr\.io/[a-z0-9._-]+/ppa@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The app runs an image not named by digest: $image"
+            exit 1
+          fi
+          echo "The infrastructure step keeps $image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # The pinned Bicep CLI compiles the template and its parameters to JSON, so the Azure CLI's own Bicep is not
+      # used. The preview is printed first; the deployment then creates or updates what it showed.
+      - name: Preview, then create the infrastructure
+        id: infra
+        env:
+          PPA_IMAGE: ${{ steps.current.outputs.image }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+        run: |
+          bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
+          bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/main.parameters.json"
+          deployment="deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/main.parameters.json"
+          az deployment group create --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/main.parameters.json" \
+            --query properties.outputs -o json > "$RUNNER_TEMP/outputs.json"
+          host="$(jq -r '.appHostName.value' "$RUNNER_TEMP/outputs.json")"
+          sql_server="$(jq -r '.sqlServerName.value' "$RUNNER_TEMP/outputs.json")"
+          database="$(jq -r '.databaseName.value' "$RUNNER_TEMP/outputs.json")"
+          app_id="$(az webapp list --resource-group "$RESOURCE_GROUP" --query "[?defaultHostName=='$host'] | [0].id" -o tsv)"
+          sql_fqdn="$(az sql server show --resource-group "$RESOURCE_GROUP" --name "$sql_server" --query fullyQualifiedDomainName -o tsv)"
+          for value in "$host" "$sql_server" "$database" "$app_id" "$sql_fqdn"; do
+            if [[ -z "$value" || "$value" == "null" ]]; then
+              echo "::error::The deployment's outputs lack a value the next steps need."
+              exit 1
+            fi
+          done
+          {
+            echo "host=$host"
+            echo "sql-server=$sql_server"
+            echo "sql-fqdn=$sql_fqdn"
+            echo "database=$database"
+            echo "app-id=$app_id"
+            echo "app-name=${app_id##*/}"
+          } >> "$GITHUB_OUTPUT"
+
+      # The Azure CLI asks Microsoft Entra for each new token with the OIDC token of the first sign-in, which expires a
+      # few minutes after it is issued; the infrastructure step can take longer than that, and the database steps need
+      # a token for a resource not yet asked for. A second sign-in gives them a fresh one.
+      - name: Sign in to Azure again for the database steps
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The SQL server admits the web app through its rule for Azure services, which is not documented to admit a
+      # GitHub-hosted runner. This run's own public address is added for the run and removed by the step after the
+      # seed, whatever happens between. The address comes from an HTTPS echo service, which receives only the request.
+      - name: Open the database's firewall to this runner
+        id: firewall
+        env:
+          SQL_SERVER: ${{ steps.infra.outputs.sql-server }}
+        run: |
+          address="$(curl -sSf --retry 3 --max-time 15 https://checkip.amazonaws.com | tr -d '[:space:]')"
+          if ! python3 -c 'import ipaddress, sys; a = ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version == 4 and a.is_global else 1)' "$address" 2> /dev/null; then
+            echo "::error::The echo service did not answer with one public IPv4 address."
+            exit 1
+          fi
+          # A run that died before its removal step (a cancelled job, a lost runner) leaves its rule behind; the
+          # concurrency group means no other run is using one now, so every earlier run's rule goes first.
+          stale="$(az sql server firewall-rule list --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --query "[?starts_with(name, 'deploy-run-')].name" -o tsv)"
+          if [ -n "$stale" ]; then
+            while IFS= read -r old; do
+              az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$old"
+              echo "Removed the firewall rule $old an earlier run left."
+            done <<< "$stale"
+          fi
+          rule="deploy-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "rule=$rule" >> "$GITHUB_OUTPUT"
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "$rule" --start-ip-address "$address" --end-ip-address "$address" -o none
+          echo "Firewall rule $rule added for this runner."
+
+      # A firewall change can take up to five minutes to apply, and the serverless database may be waking up: the step
+      # signs in with an Entra token until the database answers, for at most six minutes. PowerShell, installed on the
+      # runner, opens the connection with its bundled SQL client; the token is masked and never printed.
+      - name: Wait for the database to answer
+        shell: pwsh
+        env:
+          SQL_FQDN: ${{ steps.infra.outputs.sql-fqdn }}
+          DATABASE: ${{ steps.infra.outputs.database }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Data.SqlClient
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
+          Write-Output "::add-mask::$token"
+          $connectionString = "Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:DATABASE);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60"
+          $deadline = (Get-Date).AddMinutes(6)
+          while ($true) {
+            $connection = [System.Data.SqlClient.SqlConnection]::new($connectionString)
+            $connection.AccessToken = $token
+            try {
+              $connection.Open()
+              Write-Output 'The database answers.'
+              break
+            } catch {
+              if ((Get-Date) -ge $deadline) { throw }
+              Write-Output "Not yet: $($_.Exception.Message)"
+              Start-Sleep -Seconds 15
+            } finally {
+              $connection.Dispose()
+            }
+          }
+
+      # As the deploy identity, a member of the SQL server's Entra admin group: the connection string names the
+      # Azure CLI's sign-in (Active Directory Default, narrowed to the Azure CLI's credential) and holds no password.
+      - name: Apply the migrations
+        env:
+          AZURE_TOKEN_CREDENTIALS: AzureCliCredential
+          SQL_FQDN: ${{ steps.infra.outputs.sql-fqdn }}
+          DATABASE: ${{ steps.infra.outputs.database }}
+        run: |
+          "$RUNNER_TEMP/efbundle" --connection "Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
+
+      # The web app's managed identity becomes a database user with read and write only. The user is made from the
+      # identity's client id (WITH SID ... TYPE = E), which the server does not look up in Microsoft Entra, so the
+      # server needs no directory role. A second run changes nothing; a user of the app's name left by an earlier app
+      # with another identity is replaced; a role beyond the two fails the step.
+      - name: Create the app's database user if absent
+        shell: pwsh
+        env:
+          SQL_FQDN: ${{ steps.infra.outputs.sql-fqdn }}
+          DATABASE: ${{ steps.infra.outputs.database }}
+          APP_ID: ${{ steps.infra.outputs.app-id }}
+          APP_NAME: ${{ steps.infra.outputs.app-name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Data.SqlClient
+          $clientId = az rest --method get --url "https://management.azure.com$($env:APP_ID)/providers/Microsoft.ManagedIdentity/identities/default?api-version=2024-11-30" --query properties.clientId -o tsv
+          if ($LASTEXITCODE -ne 0) { throw "The web app's managed identity could not be read." }
+          $clientId = [guid]::Parse($clientId.Trim())
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
+          Write-Output "::add-mask::$token"
+          $sql = @'
+          SET XACT_ABORT ON;
+          BEGIN TRANSACTION;
+          DECLARE @sid varbinary(16) = CONVERT(varbinary(16), @clientId);
+          DECLARE @existing varbinary(85) = (SELECT sid FROM sys.database_principals WHERE name = @name);
+          DECLARE @command nvarchar(max);
+          IF @existing IS NOT NULL AND @existing <> @sid
+          BEGIN
+              SET @command = N'DROP USER ' + QUOTENAME(@name) + N';';
+              EXEC (@command);
+              PRINT N'Replaced the user of an earlier app with another identity.';
+              SET @existing = NULL;
+          END;
+          IF @existing IS NULL
+          BEGIN
+              SET @command = N'CREATE USER ' + QUOTENAME(@name) + N' WITH SID = ' + CONVERT(nvarchar(max), @sid, 1) + N', TYPE = E;';
+              EXEC (@command);
+              PRINT N'Created the app''s database user.';
+          END;
+          DECLARE @others nvarchar(max) = (
+              SELECT STRING_AGG(r.name, N', ')
+              FROM sys.database_role_members AS m
+              JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+              JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
+              WHERE u.name = @name AND r.name NOT IN (N'db_datareader', N'db_datawriter'));
+          IF @others IS NOT NULL
+          BEGIN
+              DECLARE @message nvarchar(2048) = N'The app''s database user holds roles beyond read and write: ' + @others;
+              THROW 50000, @message, 1;
+          END;
+          DECLARE @role sysname;
+          DECLARE roles CURSOR LOCAL FAST_FORWARD FOR
+              SELECT role FROM (VALUES (N'db_datareader'), (N'db_datawriter')) AS wanted(role)
+              WHERE NOT EXISTS (
+                  SELECT 1
+                  FROM sys.database_role_members AS m
+                  JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+                  JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
+                  WHERE u.name = @name AND r.name = wanted.role);
+          OPEN roles;
+          FETCH NEXT FROM roles INTO @role;
+          WHILE @@FETCH_STATUS = 0
+          BEGIN
+              SET @command = N'ALTER ROLE ' + QUOTENAME(@role) + N' ADD MEMBER ' + QUOTENAME(@name) + N';';
+              EXEC (@command);
+              PRINT N'Added the user to ' + @role + N'.';
+              FETCH NEXT FROM roles INTO @role;
+          END;
+          CLOSE roles;
+          DEALLOCATE roles;
+          COMMIT;
+          '@
+          $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:DATABASE);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
+          $connection.AccessToken = $token
+          $connection.add_InfoMessage({ param($source, $info) Write-Output $info.Message })
+          try {
+            $connection.Open()
+            $command = $connection.CreateCommand()
+            $command.CommandText = $sql
+            [void]$command.Parameters.Add('@name', [System.Data.SqlDbType]::NVarChar, 128)
+            $command.Parameters['@name'].Value = $env:APP_NAME
+            [void]$command.Parameters.Add('@clientId', [System.Data.SqlDbType]::UniqueIdentifier)
+            $command.Parameters['@clientId'].Value = $clientId
+            [void]$command.ExecuteNonQuery()
+            Write-Output "The database user $($env:APP_NAME) has db_datareader and db_datawriter only."
+          } finally {
+            $connection.Dispose()
+          }
+
+      # The seed job writes the reference data once, on an empty database, under its database lock; on a database
+      # that holds a tenant it writes nothing.
+      - name: Run the seed job
+        env:
+          AZURE_TOKEN_CREDENTIALS: AzureCliCredential
+          SQL_FQDN: ${{ steps.infra.outputs.sql-fqdn }}
+          DATABASE: ${{ steps.infra.outputs.database }}
+        run: |
+          export ConnectionStrings__Settlement="Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
+          dotnet "$RUNNER_TEMP/seed/PpaSettlement.Seed.dll"
+
+      - name: Point the app at the new image
+        env:
+          APP_NAME: ${{ steps.infra.outputs.app-name }}
+          NEW_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          az webapp config set --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --linux-fx-version "DOCKER|$NEW_IMAGE" -o none
+          echo "The app now runs $NEW_IMAGE"
+
+      - name: Remove the runner's firewall rule
+        if: always() && steps.firewall.outputs.rule != ''
+        env:
+          SQL_SERVER: ${{ steps.infra.outputs.sql-server }}
+          RULE: ${{ steps.firewall.outputs.rule }}
+        run: |
+          az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$RULE"
+          echo "Firewall rule $RULE removed."
+
+      # The live URL, once the new image answers: App Service swaps containers after the change, and the old one may
+      # answer meanwhile (a free plan's cold start can take minutes), so the step waits until /health answers 200 and
+      # names this run's commit, which the image was built with. Then a path that does not exist answers 404 as a
+      # problem document, and a data route answers 200 with a JSON array. Any other answer fails the run.
+      - name: Smoke test the live URL
+        env:
+          HOST: ${{ steps.infra.outputs.host }}
+        run: |
+          base="https://$HOST"
+          health="$RUNNER_TEMP/health.json"
+          for attempt in $(seq 1 60); do
+            status="$(curl -s -o "$health" -w '%{http_code}' --max-time 30 "$base/health" || true)"
+            commit="$(jq -r '.commit // empty' "$health" 2> /dev/null || true)"
+            if [ "$status" = "200" ] && [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "/health answered 200 from the new image, commit $commit (attempt $attempt)."
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "::error::/health did not answer 200 with commit $GITHUB_SHA within ten minutes (last status $status, commit ${commit:-none})."
+              exit 1
+            fi
+            sleep 10
+          done
+
+          headers="$RUNNER_TEMP/missing.headers"
+          status="$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time 60 "$base/no-such-path-$GITHUB_SHA")"
+          type="$(grep -i '^content-type:' "$headers" | tail -n 1 | cut -d: -f2- | tr -d ' \r')"
+          if [ "$status" != "404" ] || [[ "$type" != application/problem+json* ]]; then
+            echo "::error::A missing path answered $status with $type, not 404 with application/problem+json."
+            exit 1
+          fi
+          echo "A missing path answered 404 with $type."
+
+          body="$RUNNER_TEMP/customers.json"
+          status="$(curl -s -o "$body" -w '%{http_code}' --max-time 120 "$base/t/tenant-a/customers")"
+          if [ "$status" != "200" ] || ! jq -e 'type == "array"' "$body" > /dev/null; then
+            echo "::error::/t/tenant-a/customers answered $status, not 200 with a JSON array."
+            exit 1
+          fi
+          echo "/t/tenant-a/customers answered 200 with $(jq length "$body") customer(s)."
