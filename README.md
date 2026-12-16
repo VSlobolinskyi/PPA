@@ -11,9 +11,10 @@ command is in place and refuses with `NotYetBuilt` (a typed error saying its rul
 money and invoice rules follow.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
-`/t/tenant-a/customers`). The free database pauses after about 20 idle minutes; until the answer `SPEC.md` rule R4 sets
-for a waking database is built, the first data request after a pause answers 404, and the same request a minute later
-answers 200 (`docs/deployment.md`, "The cold start").
+`/t/tenant-a/customers`). The free database pauses after about 20 idle minutes. The handling of a waking database that
+`SPEC.md` rule R4 sets is not built yet, so today the first data request after a pause answers 404 "No Tenant has the
+key ..." from the tenant lookup while the database resumes, and the same request a minute later answers 200
+(`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 
@@ -33,8 +34,9 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 - **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, xUnit v3 with FsCheck, Testcontainers.
 - **Hosting:** Azure, in Japan West: the API's container on App Service's free F1 plan, the Azure SQL Database free
-  tier signed in to by the app's managed identity, Log Analytics and Application Insights under their free allowance.
-  It costs nothing a month. Bicep describes it (`infra/`), and GitHub Actions deploys every push to `main` through
+  tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, created
+  under their free allowance and empty until a later release sends the app's telemetry to them. It costs nothing a
+  month. Bicep describes it (`infra/`), and GitHub Actions deploys every push to `main` through
   OIDC, with no stored password. `docs/deployment.md` gives each resource's cost, the one-time setup, the deploy's
   steps and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's

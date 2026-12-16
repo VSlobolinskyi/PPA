@@ -3,24 +3,30 @@
 The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` by
 `.github/workflows/deploy.yml`. It first answered there on 2026-12-16, deployed from v0.2.0. Its routes are `SPEC.md`'s
 public surface (section 2); today `/health` and `/t/{key}/customers` (the tenants `tenant-a` and `tenant-b`) answer,
-and any other path answers 404 with a problem-details body.
+and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the **data routes**: only
+they read the database.
 
 This page gives the resources and what each costs, what the owner set up once, what a deploy runs, and three
 measurements taken on the first deploy. The template is `infra/` (`AGENTS.md`, "Layout").
 
 ## The resources and what each costs
 
-Every resource is in one resource group, `rg-ppa`, and in the region Japan West (`infra/main.bicepparam`). The free
-profile, the one deployed, costs nothing a month while the use stays inside the free allowances below.
+Every resource is in one resource group, `rg-ppa`, and in the region Japan West, which `infra/main.bicepparam` sets
+whatever the group's own region. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
+one deployed, costs nothing a month while the use stays inside the free allowances below.
+
+The web app's and the SQL server's names must be unique across Azure, so the template adds a `<suffix>`:
+`uniqueString()` of the resource group's id, 13 characters that differ for each subscription and group. A copy deployed
+elsewhere gets its own.
 
 | Resource | What it is | A month |
 |---|---|---|
 | App Service plan `plan-ppa`, F1 (Free), Linux | Hosts the one container. Free: 60 CPU-minutes a day, 1 GB of memory, no always-on, the `azurewebsites.net` host name only | $0 |
 | Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no secret | in the plan |
 | SQL server `sql-ppa-<suffix>` | Microsoft Entra sign-in only: its administrator is an Entra group and no SQL login works. Its firewall admits Azure services | $0 |
-| SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database is then unavailable until the month resets | $0 |
-| Log Analytics workspace `log-ppa` | Holds the telemetry for 30 days. A daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
-| Application Insights `appi-ppa` | The telemetry's front end; it bills through the workspace | $0 |
+| SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next request ends within a minute ("The cold start") | $0 |
+| Log Analytics workspace `log-ppa` | Created for the telemetry and empty today: the app sends none yet (no exporter in it, no connection string in its settings); a later release wires it. 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
+| Application Insights `appi-ppa` | The telemetry's front end, empty today for the same reason; it bills through the workspace | $0 |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -33,46 +39,100 @@ Microsoft's: [the free SQL database](https://learn.microsoft.com/en-us/azure/azu
 Service's limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)
 and [Azure Monitor's pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/).
 
-`infra/main.bicep` has a second profile, `paid` (the plan B1 and a Basic database), for a period of steady use. It
-changes the two skus only; it is not deployed.
+The second profile, `paid`, is for a period of steady use and is not deployed. It makes the plan B1 and the database
+Basic (5 DTUs, never paused), turns the database's free allowance off (`useFreeLimit: false`) and sets its size to 2 GB,
+Basic's largest. It is chosen by the environment variable `PPA_PROFILE=paid`, which `infra/main.bicepparam` reads;
+`deploy.yml` never sets it, so every deploy is `free`. Setting the parameter back to `free` does not return to the free
+tier: that is a database move (a new free-tier database, the schema from the migrations, the data copied across, the
+app switched over and the old database retired), as `infra/main.bicep` says.
 
 ## What the owner set up once
 
 These steps come before the first deploy and are not in the repository's code, since the deployment's own identity
-cannot make them.
+cannot make them. The commands below make them with the Azure CLI and `gh`, each signed in as the owner. The names in
+angle brackets are the ones a copy chooses: `<identity group>` and `<deploy identity>` for the deploy identity and
+its group, `<admin group>` for the SQL administrators, `<region>` for the two groups' region (a group's region holds
+only its own metadata; the resources go to Japan West whatever it is), `<owner>/<repo>` for the GitHub repository.
+`rg-ppa` is fixed: `deploy.yml` names it.
 
 On Azure:
 
-1. An Azure subscription, with the resource providers for App Service, SQL, Key Vault, Log Analytics and Application
-   Insights registered.
+1. An Azure subscription, with the resource providers the deployment uses registered (once each, by
+   `az provider register --namespace <namespace>`): `Microsoft.Web`, `Microsoft.Sql`, `Microsoft.KeyVault`,
+   `Microsoft.OperationalInsights`, `Microsoft.Insights` and `Microsoft.ManagedIdentity`.
 2. A monthly budget of 1 USD with e-mail alerts at 80% and 100%: the setup costs nothing, so any charge is a surprise.
-3. The deploy identity: a user-assigned managed identity in a resource group of its own, so removing `rg-ppa` keeps it.
-   Its one federated credential trusts GitHub's OIDC token for this repository's `production` environment, by the
-   subject `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`. That is GitHub's immutable subject form,
-   which this repository issues (its OIDC subject setting `use_immutable_subject`, read with
-   `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`); a credential naming the classic
-   `repo:<owner>/<repo>:environment:production` is refused at the sign-in, as the first deploy's first attempt was.
+3. The deploy identity: a user-assigned managed identity in a resource group of its own, so removing `rg-ppa` keeps it,
+   and its one federated credential, which trusts GitHub's OIDC token for the repository's `production` environment:
+
+   ```sh
+   az group create --name <identity group> --location <region>
+   az identity create --name <deploy identity> --resource-group <identity group>
+   az identity federated-credential create --name github-production --identity-name <deploy identity> \
+     --resource-group <identity group> --issuer https://token.actions.githubusercontent.com \
+     --audiences api://AzureADTokenExchange --subject "<subject>"
+   ```
+
+   `<subject>` must be the subject GitHub issues for the repository, which
+   `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` decides. When it reports `use_immutable_subject: true`,
+   as it does for this repository, the subject is the immutable form
+   `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, the two numbers from
+   `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`; otherwise it is the classic
+   `repo:<owner>/<repo>:environment:production`. A credential naming the other form is refused at the sign-in
+   (`AADSTS700213`), as the first deploy's first attempt was.
 4. The resource group `rg-ppa`, and two roles there for the deploy identity: Contributor, and Role Based Access Control
-   Administrator under a condition that lets it assign one role only, Key Vault Secrets User, to a service principal
-   only (for a later vault; nothing assigns it yet).
+   Administrator under a condition that lets it assign one role only, Key Vault Secrets User
+   (`4633458b-17de-408a-b874-0445c86b69e6`), and only to a service principal, for a later vault; nothing assigns it
+   yet. `<principal id>` is the identity's, from
+   `az identity show --name <deploy identity> --resource-group <identity group> --query principalId -o tsv`:
+
+   ```sh
+   az group create --name rg-ppa --location <region>
+   scope=$(az group show --name rg-ppa --query id -o tsv)
+   az role assignment create --assignee-object-id <principal id> --assignee-principal-type ServicePrincipal \
+     --role Contributor --scope "$scope"
+   az role assignment create --assignee-object-id <principal id> --assignee-principal-type ServicePrincipal \
+     --role "Role Based Access Control Administrator" --scope "$scope" --condition-version 2.0 \
+     --condition "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {4633458b-17de-408a-b874-0445c86b69e6} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {4633458b-17de-408a-b874-0445c86b69e6} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}))"
+   ```
+
 5. A Microsoft Entra group, the SQL server's administrator, holding the owner and the deploy identity, so the
-   deployment applies the migrations and creates the app's database user with no person in the run.
+   deployment applies the migrations and creates the app's database user with no person in the run:
+
+   ```sh
+   az ad group create --display-name <admin group> --mail-nickname <admin group>
+   az ad group member add --group <admin group> --member-id "$(az ad signed-in-user show --query id -o tsv)"
+   az ad group member add --group <admin group> --member-id <principal id>
+   ```
 
 On GitHub:
 
 6. The public repository.
-7. The `production` environment, which deploys from `main` only. Its secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
-   `AZURE_SUBSCRIPTION_ID` and `SQL_ADMIN_GROUP_ID`, which `deploy.yml` reads, and `ALERT_EMAIL`, kept for an alert
-   still to come; its variable `SQL_ADMIN_GROUP_NAME`. The four ids are secrets so that no log of the public
-   repository prints them.
+7. The `production` environment, which deploys from `main` only (Settings, Environments, Deployment branches and
+   tags: the branch `main`). Its secrets, which `deploy.yml` reads, each set with
+   `gh secret set <name> --env production`, which asks for the value rather than taking it on the command line:
+
+   | Secret | Its value | Read with |
+   |---|---|---|
+   | `AZURE_CLIENT_ID` | the deploy identity's client id | `az identity show --name <deploy identity> --resource-group <identity group> --query clientId -o tsv` |
+   | `AZURE_TENANT_ID` | the Microsoft Entra tenant's id | `az account show --query tenantId -o tsv` |
+   | `AZURE_SUBSCRIPTION_ID` | the subscription's id | `az account show --query id -o tsv` |
+   | `SQL_ADMIN_GROUP_ID` | the admin group's object id | `az ad group show --group <admin group> --query id -o tsv` |
+
+   And its variable `SQL_ADMIN_GROUP_NAME`, the admin group's display name, set with
+   `gh variable set SQL_ADMIN_GROUP_NAME --env production --body <admin group>`. The four ids are secrets so that no
+   log of the public repository prints them. The environment here also holds a secret `ALERT_EMAIL`, which
+   `deploy.yml` does not read yet; a copy needs it only once an alert uses it.
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
-   no sign-in answered), so this needed no step.
+   no sign-in answered), so this needed no step. Where a package comes out private, its Package settings change its
+   visibility to Public.
 
 ## What a deploy runs
 
-`deploy.yml` runs on every push to `main` (a release or a hotfix, `CONTRIBUTING.md`, "Branches") and by hand on
-`main`, one deployment at a time, in one job in the `production` environment. Nothing in it holds a password. In order:
+`deploy.yml` runs on every push to `main` and by hand on `main`, one deployment at a time, in one job in the
+`production` environment. A push to `main` is either a release, the tested `integration` branch promoted, or a hotfix,
+a fix branched from `main` and merged straight back (`CONTRIBUTING.md`, "Branches"). Nothing in the workflow holds a
+password. In order:
 
 1. Checks the environment's values are set.
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
@@ -81,13 +141,16 @@ On GitHub:
    SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
 5. Previews `infra/` with what-if, then creates or updates it, keeping the image the app runs now so the app does not
-   move to the new image before the migrations.
+   move to the new image before the migrations. The one exception is the first deploy: no app exists yet, so this step
+   creates it with the new image, which runs before the migrations; no data route is called until the smoke test.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
    seed job, which writes the reference data once, on an empty database.
 8. Points the app at the new image by digest, and removes the runner's firewall rule, whatever happened before.
 9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
-   `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array.
+   `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The step waits up to ten
+   minutes for the new image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's
+   reason, not a measurement. Measured, the container's start took 22 seconds ("The cold start").
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
@@ -97,15 +160,18 @@ The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creatin
 Three questions were open until the service ran: whether F1's daily CPU quota holds the app's start and its traffic,
 how long the app takes to start after idle, and whether the free database accepts Microsoft Entra sign-in only. Each
 was read on 2026-12-16 with the command given, by an Azure CLI signed in with read access to `rg-ppa`, from bash. The
-shell variables the commands use:
+shell variables the commands use, read from the group, so they name a copy's own app and server too (here
+`app-ppa-4l2dy2vkzm4ok` and the live URL above):
 
 ```sh
-app=app-ppa-4l2dy2vkzm4ok
-host=https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net
+app=$(az webapp list --resource-group rg-ppa --query "[0].name" -o tsv)
+host=https://$(az webapp list --resource-group rg-ppa --query "[0].defaultHostName" -o tsv)
 sql=$(az sql server list --resource-group rg-ppa --query "[0].name" -o tsv)
 ```
 
-Times are UTC. The metrics' minute stamps run about a minute behind the requests they count.
+Times are UTC. A metric's minute stamp comes one to two minutes after the request it counts, as measured on this
+app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the smoke test's three
+requests, sent from 11:36:10 to 11:36:39, in the minute stamped 11:37.
 
 ### F1's daily CPU quota
 
@@ -130,15 +196,15 @@ az monitor metrics list --resource "$app" --resource-group rg-ppa --resource-typ
 | Read at 12:46 | CPU-seconds |
 |---|---|
 | The day, 2026-12-16 | 8.454 |
-| The hour from 11:00: the start, the smoke test, the first requests | 6.672 |
+| The hour stamped 11:00: the start, the smoke test, the first requests | 6.672 |
 | The hour from 12:00, so far: the readings below and the idle spells between them | 1.782 |
 | 12:26 to 12:45, no request | 0.367 |
 
-The two minutes stamped 11:38 and 11:39, the start, the smoke test and the first checks after it, took 5.868
-CPU-seconds. The site's
-usage API, which reports each quota a Free app has used, lists `CpuTime` with a limit of -1 and a current value of 0
-for this Linux app: it tracks no daily CPU limit here, so the quota is read from the metric against Microsoft's
-published 60 minutes. What F1 does at the quota is not documented.
+The container started at 11:36 and the smoke test ran from 11:36:10 to 11:36:39; their CPU, with the first checks
+after them, is counted in the two minutes stamped 11:38 and 11:39, 5.868 CPU-seconds, the first minutes with any
+`CpuTime` at all. The site's usage API, which reports each quota a Free app has used, lists `CpuTime` with a limit of
+-1 and a current value of 0 for this Linux app: it tracks no daily CPU limit here, so the quota is read from the metric
+against Microsoft's published 60 minutes. What F1 does at the quota is not documented.
 
 ```sh
 az rest --method get \
@@ -164,14 +230,22 @@ curl -s -o /dev/null -w "%{http_code} %{time_total}\n" "$host/health"
 
 An earlier reading, at 12:01:00 after about 19 idle minutes, took 2.28 s. The container's own start, when the deploy
 pointed the app at the new image, took 22.2 seconds: the smoke test's first `/health` was sent at 11:36:10.9 and
-answered 200 from the new image at 11:36:33.1.
+answered 200 from the new image at 11:36:33.1. Both times are the line timestamps of the deploy run's log, in its step
+"Smoke test the live URL" (`gh run view 49784031961 --log`, the first deploy's run); the answer's line names the
+attempt, the first.
 
-**The database.** The free database pauses when idle: its `autoPauseDelay` reads 60 minutes, but the first pause came
-at 12:02:03, about 20 minutes after the last request of the deploy's checks (11:41 or before), and it was paused again
-by 12:46, 23 minutes after the data request of 12:23:40. The first data request while it is paused waits about 17
-seconds, then answers **404**, `application/problem+json`, "No Tenant has the key tenant-a.": the tenant lookup reads
-the database's wake-up error as a missing tenant. That request starts the database's resume, which took one minute
-(started 12:22:40, done 12:23:40), and the same request then answers 200:
+**The database.** The free database pauses when idle, and the first data request afterwards resumes it. Its
+`autoPauseDelay` reads 60 minutes, but the pauses came sooner, and why is not known: the first at 12:02:03, about 20
+minutes after the last request before it (stamped 11:42, so sent by 11:41), and the second from 12:45:10 to 12:45:40,
+about 22 minutes after the data request of 12:23:40. This idle pause ends at the next data request. The other pause,
+when the month's free allowance runs out, lasts until the next calendar month begins, and no request ends it.
+
+The first data request while the database is paused waits about 17 seconds, then answers **404**,
+`application/problem+json`, "No Tenant has the key tenant-a.". The 404 comes from the tenant lookup, before any route
+handler runs: the tenant resolver it runs through takes the failed read, the error a paused database returns while it
+resumes (error 40613 in `SPEC.md` rule R4), for no tenant. That request starts the resume, which took one minute the
+first time (12:22:40 to 12:23:40) and 30 seconds the second (12:46:36 to 12:47:06); the same request sent after it
+answers 200:
 
 ```sh
 az sql db show --resource-group rg-ppa --server "$sql" --name sqldb-ppa \
@@ -189,8 +263,9 @@ curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 | 12:47:21 | Online | 200 in 3.37 s | |
 
 `SPEC.md` rule R4 sets the answer while the database wakes: retry within the request for at most 20 seconds, then 503
-with `Retry-After: 30`. That rule is not built yet; until it is, a 404 from a data route after an idle spell means the
-database is waking, and the request answers within a minute.
+with `Retry-After: 30`. That handling is not built yet, and it must cover the tenant lookup too, since that is where
+the wake-up error is met first and turned into today's 404. Until then, a 404 "No Tenant has the key ..." from a data
+route after an idle spell means the database is waking, and the same request answers within about a minute.
 
 ### Entra-only sign-in on the free database
 
