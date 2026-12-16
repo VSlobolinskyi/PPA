@@ -34,10 +34,13 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 ## How it is built
 
-- **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, xUnit v3 with FsCheck, Testcontainers.
+- **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, OpenTelemetry to Application Insights,
+  xUnit v3 with FsCheck, Testcontainers.
 - **Hosting:** Azure, in Japan West: the API's container on App Service's free F1 plan, the Azure SQL Database free
-  tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, created
-  under their free allowance and empty until a later release sends the app's telemetry to them. It costs nothing a
+  tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, under
+  their free allowance. The API sends its traces, metrics and logs there through OpenTelemetry when the platform gives
+  it the connection string, never a query string or SQL parameter value, and the workspace holds one saved query,
+  requests per route per hour. App Service's health check calls `/health`, which reads no database. It costs nothing a
   month. Bicep describes it (`infra/`), and GitHub Actions deploys every push to `main` through
   OIDC, with no stored password. `docs/deployment.md` gives each resource's cost, the one-time setup, the deploy's
   steps and the first deploy's measurements.
@@ -58,11 +61,11 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 |---|---|
 | `src/PpaSettlement.Core` | Domain types: the JST half-hour and billing-month time model, enumerations |
 | `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
-| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health` |
+| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
-| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
+| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `docs/` | `deployment.md`: the live service's resources and their cost, the one-time setup, what a deploy runs, the first deploy's measurements |
