@@ -4,7 +4,8 @@
 // deploy time.
 targetScope = 'resourceGroup'
 
-@description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
+@description('The name stem of every resource. The web app, the SQL server and the Key Vault, whose names are global, add a suffix unique to the resource group. At most 7 characters, so the vault\'s name, kv-<name>-<13-character suffix>, stays within its 24.')
+@maxLength(7)
 param name string = 'ppa'
 
 @description('The Azure region of every resource, which main.bicepparam sets. It has no default, so a deployment without that file cannot fall back to the resource group\'s region.')
@@ -35,13 +36,14 @@ param sqlAdminGroupName string
 param alertEmail string
 
 // Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.
-// One value comes from another module's output: the Application Insights connection string, a secure output of the
-// observability module, which the web app waits for and a preview shows as not yet known.
+// Two values come from another module's output, which a preview shows as not yet known: the Application Insights
+// connection string, a secure output of the observability module, which the web app waits for; and the web app's
+// identity, its principal id, which the vault module waits for to give it the vault's read role.
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
 var siteName = 'app-${name}-${suffix}'
 var databaseName = 'sqldb-${name}'
-// A vault's name is global too: 'kv-ppa-' and the suffix make 20 characters of the 24 allowed.
+// A vault's name is global too, of 3 to 24 characters: 'kv-', the stem, '-' and the 13-character suffix, 20 for 'ppa'.
 var vaultName = 'kv-${name}-${suffix}'
 var demoSecretName = 'demo-value'
 

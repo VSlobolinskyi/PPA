@@ -42,6 +42,7 @@ resource vault 'Microsoft.KeyVault/vaults@2024-11-01' = {
     }
     // RBAC mode: reading the value takes a role assignment; the vault holds no access policy.
     enableRbacAuthorization: true
+    accessPolicies: []
     // A deleted vault is kept for 7 days, the shortest Azure allows, and its name stays taken for those 7 days: a vault
     // of the same name cannot be created until then. Purge protection is left off (once on, it cannot be turned off,
     // and the deleted vault could not be purged early), so a value that is only a demonstration keeps nothing longer.
