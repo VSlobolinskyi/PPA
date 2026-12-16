@@ -113,8 +113,9 @@ public sealed class WakeUpRetryingExecutionStrategy(
                 catch (Exception e) when (timer.IsCancellationRequested && !token.IsCancellationRequested
                     && IsCancellation(e))
                 {
-                    // The budget's cancellation ended the attempt: it ran out of the budget's time. Any other failure,
-                    // one that came just after the deadline included, goes on as itself.
+                    // The budget's cancellation ended the attempt: it ran out of the budget's time. After the cut, any
+                    // SqlException counts as the cut too, since SqlClient reports a cancelled open or command in more
+                    // than one shape (IsCancellation); any other failure goes on as itself.
                     throw new TimeoutException("The database did not answer within the time left of the retry budget.", e);
                 }
             },
