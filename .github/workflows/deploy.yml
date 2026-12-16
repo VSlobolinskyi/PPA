@@ -1,9 +1,12 @@
 # The deployment: every push to `main` (a release or a hotfix, CONTRIBUTING.md, "Branches") takes that commit to the
 # one production environment. One job, in the `production` environment, so it signs in to Azure by OIDC as
-# `repo:<owner>/<repo>:environment:production`, the subject of the deploy identity's federated credential. It builds
-# the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations, makes the app's database
-# user, runs the seed job, moves the app to the new image and checks the live URL. Nothing here holds a password: the
-# database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own GITHUB_TOKEN.
+# `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, the subject of the deploy identity's federated
+# credential. That is GitHub's immutable subject form, which this repository issues (its OIDC subject setting
+# `use_immutable_subject`); a credential naming the classic `repo:<owner>/<repo>:environment:production` is refused at
+# the sign-in. It builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations,
+# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Nothing
+# here holds a password: the database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own
+# GITHUB_TOKEN.
 name: deploy
 
 on:
