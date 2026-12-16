@@ -62,9 +62,12 @@ public static class TelemetryRegistration
         });
 
         // App Service's health check calls /health every minute: those requests are left out of the traces, so they
-        // neither fill the workspace nor crowd the requests a reader looks for. Only that path, matched whole.
+        // neither fill the workspace nor crowd the requests a reader looks for. Only that path, matched whole, with or
+        // without the trailing slash routing also serves it under; a path below it is traced.
         builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
-            options.Filter = context => !context.Request.Path.Equals(HostHealth.Path, StringComparison.OrdinalIgnoreCase));
+            options.Filter = context =>
+                !context.Request.Path.Equals(HostHealth.Path, StringComparison.OrdinalIgnoreCase)
+                && !context.Request.Path.Equals(HostHealth.Path + "/", StringComparison.OrdinalIgnoreCase));
 
         // ASP.NET Core's information logs name each request with its full query string.
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning);

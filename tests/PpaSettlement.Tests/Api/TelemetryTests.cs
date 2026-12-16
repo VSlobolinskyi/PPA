@@ -50,11 +50,7 @@ public sealed class TelemetryTests
     {
         IReadOnlyList<ServiceDescriptor> registered = [];
         await using var host = new ApiHost().WithWebHostBuilder(builder =>
-        {
-            // Set to empty, so a connection string in the shell's environment cannot turn the exporter on here.
-            builder.UseSetting(TelemetryRegistration.ConnectionStringKey, "");
-            builder.ConfigureTestServices(services => registered = services.ToList());
-        });
+            builder.ConfigureTestServices(services => registered = services.ToList()));
 
         Assert.Null(host.Services.GetService<TracerProvider>());
         Assert.Null(host.Services.GetService<MeterProvider>());
@@ -76,8 +72,9 @@ public sealed class TelemetryTests
         await using var host = new ApiHost().WithWebHostBuilder(telemetry.Enable);
         using var client = host.CreateClient();
 
-        using (var health = await client.GetAsync("/health", cancel))
+        foreach (var path in new[] { "/health", "/health/", "/HEALTH" })
         {
+            using var health = await client.GetAsync(path, cancel);
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         }
         using (var probe = await client.GetAsync($"/test-only/probe?name={value}", cancel))
@@ -94,7 +91,7 @@ public sealed class TelemetryTests
             s => s.Kind == ActivityKind.Server && s.Tag("url.path") == "/test-only/probe", cancel);
         Assert.Equal("name=Redacted", span.Tag("url.query")?.TrimStart('?'));
         await telemetry.WaitForSpanAsync(s => s.Kind == ActivityKind.Server && s.Tag("url.path") == "/health/other", cancel);
-        Assert.DoesNotContain(telemetry.Spans, s => s.Tag("url.path") == "/health");
+        Assert.DoesNotContain(telemetry.Spans, s => s.Tag("url.path") is "/health" or "/health/" or "/HEALTH");
         var leaks = telemetry.AllText.Where(text => text.Contains(value, StringComparison.Ordinal)).ToList();
         Assert.True(leaks.Count == 0, "the query value would be exported: " + string.Join(" | ", leaks));
     }
