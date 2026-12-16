@@ -5,6 +5,7 @@ using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
+using PpaSettlement.Api.Vault;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
 
@@ -43,6 +44,9 @@ builder.Services.AddHostHealth();
 
 // Traces, metrics and logs to Application Insights, only when the platform sets its connection string.
 builder.AddTelemetry();
+
+// One line at start-up saying whether the vault's demonstration value resolved, never the value.
+builder.Services.AddHostedService<VaultValueCheck>();
 
 var app = builder.Build();
 
