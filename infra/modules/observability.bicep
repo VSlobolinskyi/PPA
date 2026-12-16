@@ -30,9 +30,9 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
 // One saved query, under the workspace's saved searches: each route's requests per hour over the last 24 whole hours,
 // with how many failed and the 95th-percentile duration. The hour under way is left out, and the last hour is taken
 // only 10 minutes after it ends, since requests reach the workspace a few minutes late; one that arrives later still is
-// missing from its hour until it lands. AppRequests is the table workspace-based Application Insights writes requests to; a route is named by its
-// template (GET /t/{key}/customers), so each tenant's requests count together. The health check's requests are not
-// traced, so they do not appear.
+// missing from its hour until it lands. AppRequests is the table workspace-based Application Insights writes requests
+// to; a route is named by its template (GET /t/{key}/customers), so each tenant's requests count together. The health
+// check's requests are not traced, so they do not appear.
 resource requestsPerRoute 'Microsoft.OperationalInsights/workspaces/savedSearches@2023-09-01' = {
   parent: workspace
   name: 'requests-per-route-hourly'
