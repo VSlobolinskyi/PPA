@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace PpaSettlement.Api.Pipeline;
@@ -6,8 +7,7 @@ namespace PpaSettlement.Api.Pipeline;
 /// The answer of a data route whose database did not answer within the request's retry budget (rule R4): 503 with
 /// <c>Retry-After: 30</c> and a problem-details body that says both of what the service cannot tell apart, in R4's
 /// words: a database still waking (about a minute), and one whose free monthly allowance is spent (paused until the
-/// next month). The body never
-/// holds the exception's message, a stack trace or the server's name.
+/// next month). The body never holds the exception's message, a stack trace or the server's name.
 /// </summary>
 public static class DatabaseUnavailable
 {
@@ -32,4 +32,22 @@ public static class DatabaseUnavailable
     /// at the budget's end inside it.
     /// </summary>
     public static bool Is(Exception exception) => exception is RetryLimitExceededException;
+
+    /// <summary>
+    /// The number of the innermost <see cref="SqlException"/> in <paramref name="exception"/>'s chain of inner
+    /// exceptions, if any: what a log may record of a database error, which is never its message (it names the server
+    /// and the database).
+    /// </summary>
+    public static int? InnermostSqlErrorNumber(Exception exception)
+    {
+        int? number = null;
+        for (Exception? e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is SqlException sql)
+            {
+                number = sql.Number;
+            }
+        }
+        return number;
+    }
 }

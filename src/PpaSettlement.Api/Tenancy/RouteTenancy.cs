@@ -10,9 +10,9 @@ namespace PpaSettlement.Api.Tenancy;
 /// <summary>
 /// The tenant a request names in its route (rule T1). A tenant route is one whose pattern starts <c>/t/{key}/</c>;
 /// for it, Finbuckle.MultiTenant's resolver reads <c>{key}</c> from the matched route, <see cref="TenantStore"/>
-/// finds the tenant with exactly that key among those <see cref="TenantDirectory"/> loaded once, and
-/// <see cref="TenantScopeMiddleware"/> scopes the request's database context to it, or answers 404 when no tenant has
-/// the key. Every other route is left alone.
+/// finds the tenant with exactly that key among those <see cref="TenantDirectory"/> keeps once a load has found them,
+/// and <see cref="TenantScopeMiddleware"/> scopes the request's database context to it, or answers 404 when no tenant
+/// has the key. Every other route is left alone.
 /// </summary>
 public static class RouteTenancy
 {
@@ -23,15 +23,16 @@ public static class RouteTenancy
     public const string KeyParameter = "key";
 
     /// <summary>
-    /// The services: the strategy reading the route's key, the tenants loaded once for the process, and the store
-    /// answering from them.
+    /// The services: the strategy reading the route's key, the tenants' directory (kept for the process once a load
+    /// has found them, loaded again until then), and the store answering from it.
     /// </summary>
     public static IServiceCollection AddRouteTenancy(this IServiceCollection services)
     {
         services.AddSingleton(provider => new TenantDirectory(
             TenantDirectory.FromDatabase(provider.GetRequiredService<IServiceScopeFactory>()),
             provider.GetRequiredService<RetryPolicy>(),
-            provider.GetRequiredService<TimeProvider>()));
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<TenantDirectory>>()));
         services.AddMultiTenant<RouteTenant>()
             .WithDelegateStrategy<HttpContext, RouteTenant>(httpContext =>
                 Task.FromResult(httpContext.GetRouteValue(KeyParameter) as string))

@@ -60,6 +60,19 @@ public sealed class WakeUpTests
             Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
         }
 
+        // Both warnings name the SQL error's number, never its message or the server: the 503's, and the tenants'
+        // load's own, which is logged as the load fails, whether or not a request still waits for it.
+        var loadFailed = "The tenants' load failed (RetryLimitExceededException, SQL error 40613)";
+        for (var waited = 0; waited < 50 && !api.Log.Entries.Any(e => e.Message == loadFailed); waited++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancel);
+        }
+        Assert.Contains(api.Log.Entries, e => e.Message == loadFailed);
+        var unavailable = Assert.Single(api.Log.Entries,
+            e => e.Message.StartsWith("The database did not answer", StringComparison.Ordinal));
+        Assert.EndsWith("(SqlException, SQL error 40613)", unavailable.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(WakeUpError.Server, unavailable.Message, StringComparison.Ordinal);
+
         // /health answers from the host alone, database or not.
         using var health = await client.GetAsync("/health", cancel);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);

@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data.Resilience;
 using PpaSettlement.Testing;
@@ -21,24 +22,24 @@ public sealed class TenantDirectoryTests
     ];
 
     /// <summary>
-    /// Request A starts the load at 0 s, with a deadline at 20 s; B joins it at 19.5 s, with a deadline at 39.5 s.
-    /// The load gives up on its own budget: A, out of time, fails as the database not answering; B, with time of its
-    /// own, starts the next load and gets the tenants. Two requests, two loads. The load runs with neither request's
-    /// database deadline nor its trace.
+    /// Request A starts the load at 0 s, with a deadline at 15 s; B joins it at 19.5 s, with a deadline at 39.5 s.
+    /// The load gives up on its own budget: A fails as the database not answering; B, with time of its own, starts the
+    /// next load and gets the tenants. Two requests, two loads. The load runs under its own deadline, 20 s from its
+    /// start, which its read sees, not A's, and without A's trace.
     /// </summary>
     [Fact]
     public async Task LateJoinerGetsItsOwnBudget()
     {
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
         var reads = new Reads();
-        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock);
+        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock, NullLogger<TenantDirectory>.Instance);
         var start = clock.GetUtcNow();
 
         using var trace = new Activity("request A").Start();
-        var a = InRequest(directory, start + TimeSpan.FromSeconds(20));
+        var a = InRequest(directory, start + TimeSpan.FromSeconds(15));
         trace.Stop();
         var first = await reads.NextAsync();
-        Assert.Null(first.Deadline);
+        Assert.Equal(start + RetryPolicy.Api.Budget, first.Deadline);
         Assert.Null(first.Activity);
 
         clock.Advance(TimeSpan.FromSeconds(19.5));
@@ -64,7 +65,7 @@ public sealed class TenantDirectoryTests
     {
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
         var reads = new Reads(inlineCompletion: true);
-        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock);
+        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock, NullLogger<TenantDirectory>.Instance);
 
         var gaveUp = InRequest(directory, clock.GetUtcNow() + TimeSpan.FromMilliseconds(100));
         var first = await reads.NextAsync();
@@ -93,7 +94,8 @@ public sealed class TenantDirectoryTests
         for (var i = 0; i < 300; i++)
         {
             var directory = new TenantDirectory(
-                _ => Task.FromResult<IReadOnlyCollection<RouteTenant>>(Two), RetryPolicy.Api, clock);
+                () => Task.FromResult<IReadOnlyCollection<RouteTenant>>(Two), RetryPolicy.Api, clock,
+                NullLogger<TenantDirectory>.Instance);
             string outcome;
             try
             {
@@ -114,13 +116,34 @@ public sealed class TenantDirectoryTests
             "outcomes: " + string.Join(", ", outcomes.Select(o => $"{o.Key} {o.Value}")));
     }
 
+    /// <summary>
+    /// A load that ends cancelled fails its waiting request as the database not answering (the 503), never with the
+    /// cancellation (a 500), and the next request starts a new load.
+    /// </summary>
+    [Fact]
+    public async Task CancelledLoadIsUnavailable()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        var reads = new Reads();
+        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock, NullLogger<TenantDirectory>.Instance);
+
+        var waiting = InRequest(directory, clock.GetUtcNow() + TimeSpan.FromSeconds(20));
+        (await reads.NextAsync()).Gate.SetCanceled(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<RetryLimitExceededException>(() => waiting);
+
+        var next = InRequest(directory, clock.GetUtcNow() + TimeSpan.FromSeconds(20));
+        (await reads.NextAsync()).Gate.SetResult(Two);
+        Assert.Equal(2, (await next).Count);
+        Assert.Equal(2, reads.Count);
+    }
+
     /// <summary>Once a load has found tenants, a lookup answers from them and starts no load.</summary>
     [Fact]
     public async Task KeptTenantsAreServedWithoutAnotherLoad()
     {
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
         var reads = new Reads();
-        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock);
+        var directory = new TenantDirectory(reads.Read, RetryPolicy.Api, clock, NullLogger<TenantDirectory>.Instance);
 
         var first = InRequest(directory, clock.GetUtcNow() + TimeSpan.FromSeconds(20));
         (await reads.NextAsync()).Gate.SetResult(Two);
@@ -159,7 +182,7 @@ public sealed class TenantDirectoryTests
             }
         }
 
-        public Task<IReadOnlyCollection<RouteTenant>> Read(CancellationToken cancellationToken)
+        public Task<IReadOnlyCollection<RouteTenant>> Read()
         {
             var gate = new TaskCompletionSource<IReadOnlyCollection<RouteTenant>>(
                 inlineCompletion ? TaskCreationOptions.None : TaskCreationOptions.RunContinuationsAsynchronously);

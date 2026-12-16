@@ -67,10 +67,13 @@ public sealed class ProblemExceptionHandler(ILogger<ProblemExceptionHandler> log
                 result = TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: missing.Message);
                 break;
             case var unavailable when DatabaseUnavailable.Is(unavailable):
-                // The cause's type only: its message names the server and the database.
-                logger.LogWarning("The database did not answer within the retry budget on {Method} {Path} ({Cause})",
+                // The cause's type and its innermost SQL error number only: the message names the server and the
+                // database. The number tells a wake-up (40613) from an error met at the budget's cut.
+                logger.LogWarning(
+                    "The database did not answer within the retry budget on {Method} {Path} ({Cause}, SQL error {SqlErrorNumber})",
                     httpContext.Request.Method, httpContext.Request.Path,
-                    (unavailable.InnerException ?? unavailable).GetType().Name);
+                    (unavailable.InnerException ?? unavailable).GetType().Name,
+                    DatabaseUnavailable.InnermostSqlErrorNumber(unavailable));
                 httpContext.Response.Headers.RetryAfter = DatabaseUnavailable.RetryAfterSeconds;
                 result = TypedResults.Problem(
                     statusCode: StatusCodes.Status503ServiceUnavailable,
