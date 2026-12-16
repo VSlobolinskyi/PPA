@@ -49,7 +49,8 @@ public sealed record RetryPolicy(
 /// <summary>
 /// The time a request's database work must end by, for the request in all: set by the host as the request starts,
 /// read by <see cref="WakeUpRetryingExecutionStrategy"/>, so several operations in one request share one budget. It
-/// flows with the request's asynchronous work, a load the request starts included.
+/// flows with the request's asynchronous work; work started with the flow suppressed (the API's shared load of the
+/// tenants) carries none, and its strategy sets its own budget.
 /// </summary>
 public static class DatabaseDeadline
 {
@@ -122,15 +123,25 @@ public sealed class WakeUpRetryingExecutionStrategy(
     }
 
     /// <summary>
-    /// Whether <paramref name="exception"/> is a cancellation: an <see cref="OperationCanceledException"/> (a cancelled
-    /// open, or a wait), or SqlClient's answer to a command cancelled by its token, a <see cref="SqlException"/> whose
-    /// errors are all client-side, numbered 0 at class 11 ("A severe error occurred on the current command",
-    /// "Operation cancelled by user"; measured on SqlClient 6.1.7). A server's error has its own number.
+    /// Whether <paramref name="exception"/>, once the budget's timer has fired, is the budget's cut: an
+    /// <see cref="OperationCanceledException"/> or a <see cref="SqlException"/> anywhere in its chain of inner
+    /// exceptions, since EF Core wraps a failed save in a <c>DbUpdateException</c>. Any <see cref="SqlException"/>
+    /// counts, not one error number: SqlClient reports a cancelled open or command in more than one shape (a cancelled
+    /// command, measured on SqlClient 6.1.7, is a SqlException of client-side errors numbered 0 at class 11, "A severe
+    /// error occurred on the current command" and "Operation cancelled by user"; a cancelled open can surface as a
+    /// cancellation or as a connection error). Any other exception keeps its own type.
     /// </summary>
-    private static bool IsCancellation(Exception exception) =>
-        exception is OperationCanceledException
-        || exception is SqlException { Errors.Count: > 0 } sql
-            && sql.Errors.Cast<SqlError>().All(e => e.Number == 0 && e.Class == 11);
+    private static bool IsCancellation(Exception exception)
+    {
+        for (Exception? e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is OperationCanceledException or SqlException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     protected override void OnFirstExecution()
     {
