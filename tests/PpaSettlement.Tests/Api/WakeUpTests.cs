@@ -100,8 +100,9 @@ public sealed class WakeUpTests
 
     /// <summary>
     /// A failure that is not the budget's cancellation keeps its own type even when it comes just after the deadline:
-    /// a connect that, once its try is cancelled, fails with an error of its own answers 500, not the 503 of a database
-    /// that did not answer in time.
+    /// a connect that, once its try is cancelled, fails with an error of its own fails the query with that error, not
+    /// with the strategy's "retries ran out" that the API answers 503. The data route's 500 is the integration test
+    /// <c>ErrorAfterTheDeadlineAnswers500</c>'s.
     /// </summary>
     [Fact]
     public async Task ErrorAfterTheDeadlineKeepsItsType()
@@ -113,19 +114,16 @@ public sealed class WakeUpTests
             MaxRetryCount: 10,
             MinimumAttempt: TimeSpan.FromMilliseconds(500));
         var failing = new FailsWhenCancelled();
-        await using var api = new ApiHost();
-        await using var host = api.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.AddSingleton(policy);
-            services.ConfigureDbContext<SettlementDbContext>(options => options.AddInterceptors(failing));
-        }));
-        using var client = host.CreateClient();
+        failing.Arm();
+        await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(ApiHost.UnreachableDatabase, policy, TimeProvider.System)
+            .AddInterceptors(failing)
+            .Options);
 
-        using var response = await client.GetAsync("/t/tenant-a/customers", cancel);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => context.Tenants.ToListAsync(cancel));
 
+        Assert.Equal(FailsWhenCancelled.Message, error.Message);
         Assert.Equal(1, failing.Failed);
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Null(response.Headers.RetryAfter);
     }
 
     private static WebApplicationFactory<Program> WithFault(ApiHost api, DatabaseFault fault, TimeProvider clock) =>
@@ -134,30 +132,6 @@ public sealed class WakeUpTests
             services.AddSingleton(clock);
             services.ConfigureDbContext<SettlementDbContext>(options => options.AddInterceptors(fault));
         }));
-
-    /// <summary>A connect that waits until its try is cancelled, then fails with an error that is not a cancellation.</summary>
-    private sealed class FailsWhenCancelled : DbConnectionInterceptor
-    {
-        private int _failed;
-
-        public int Failed => Volatile.Read(ref _failed);
-
-        public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection, ConnectionEventData eventData, InterceptionResult result,
-            CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                Interlocked.Increment(ref _failed);
-                throw new InvalidOperationException("A failure of its own, just after the deadline.");
-            }
-            return result;
-        }
-    }
 
     /// <summary>A connect that never answers: it waits until its try is cancelled.</summary>
     private sealed class HangingOpen : DbConnectionInterceptor

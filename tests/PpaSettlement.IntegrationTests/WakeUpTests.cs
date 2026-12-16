@@ -129,6 +129,38 @@ public sealed class WakeUpTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A data route whose query meets a real error just after its try is cut at the request's deadline answers 500,
+    /// the error's own answer, not the 503 of a database that did not answer in time. The tenants are loaded first, so
+    /// the error comes on the route's own query.
+    /// </summary>
+    [Fact]
+    public async Task ErrorAfterTheDeadlineAnswers500()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "wakeup_500", cancel);
+        var failing = new FailsWhenCancelled();
+        var shortBudget = Quick with { Budget = TimeSpan.FromSeconds(2) };
+        await using var factory = new WebApplicationFactory<Program>();
+        await using var host = new DatabaseActivity().Host(factory, database, services =>
+        {
+            services.AddSingleton(shortBudget);
+            services.ConfigureDbContext<SettlementDbContext>(options => options.AddInterceptors(failing));
+        });
+        using var client = host.CreateClient();
+        using (var loaded = await client.GetAsync("/t/tenant-a/customers", cancel))
+        {
+            Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
+        }
+
+        failing.Arm();
+        using var response = await client.GetAsync("/t/tenant-b/customers", cancel);
+
+        Assert.Equal(1, failing.Failed);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Null(response.Headers.RetryAfter);
+    }
+
+    /// <summary>
     /// What the strategy around the transaction prevents: a transaction started outside it, under the retrying
     /// strategy, is refused by EF Core at its first query, so every command would fail on the deployed database.
     /// </summary>
