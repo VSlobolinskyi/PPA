@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The integration tests skip a table through the copy's internal options, to prove the comparison sees it. -->
+    <InternalsVisibleTo Include="PpaSettlement.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

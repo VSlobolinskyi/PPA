@@ -1,0 +1,173 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Data;
+using PpaSettlement.Data.Resilience;
+
+namespace PpaSettlement.Move;
+
+/// <summary>
+/// The database move's copy job: copies every table of the model from the source database to an empty target migrated
+/// to the same last migration, in one transaction on the target, and compares each table's row count and checksum on
+/// both sides. Both databases are named by the environment; neither connection string is ever printed.
+/// </summary>
+public static class Program
+{
+    /// <summary>The environment variable naming the database copied from: the one the app uses.</summary>
+    public const string SourceVariable = "ConnectionStrings__Source";
+
+    /// <summary>The environment variable naming the database copied to: new, migrated and empty.</summary>
+    public const string TargetVariable = "ConnectionStrings__Target";
+
+    /// <summary>Every table equal on both sides, the copy committed.</summary>
+    public const int Equal = 0;
+
+    /// <summary>A table differs; each one is named.</summary>
+    public const int Different = 1;
+
+    /// <summary>Refused before anything was written: a variable unset, one database named twice, the migrations not
+    /// the job's own on both sides, or a target that holds a row.</summary>
+    public const int Refused = 2;
+
+    /// <summary>Anything else failed (a database that does not answer, a lost connection): nothing committed.</summary>
+    public const int Failed = 3;
+
+    private const string Usage =
+        $"usage: set {SourceVariable} and {TargetVariable}, then run with no argument. Exit codes: 0 every table equal and " +
+        "the copy committed; 1 a table differs, named; 2 refused, nothing written; 3 failed, nothing committed.";
+
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.Length > 0)
+        {
+            await Console.Error.WriteLineAsync(Usage);
+            return Refused;
+        }
+
+        using var cancel = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            cancel.Cancel();
+        };
+        return await RunAsync(Environment.GetEnvironmentVariable, Console.Out, Console.Error, MoveOptions.None, cancel.Token);
+    }
+
+    /// <summary>
+    /// The job, with its environment, its output and its options passed in, so a test runs it as the console does.
+    /// </summary>
+    internal static async Task<int> RunAsync(
+        Func<string, string?> environment,
+        TextWriter output,
+        TextWriter error,
+        MoveOptions options,
+        CancellationToken cancel)
+    {
+        var source = Parse(environment, SourceVariable, "the database to copy from", out var sourceProblem);
+        var target = Parse(environment, TargetVariable, "the empty database to copy to", out var targetProblem);
+        var problem = sourceProblem ?? targetProblem;
+        if (problem is not null)
+        {
+            await error.WriteLineAsync($"move: refused: {problem}; nothing written");
+            await error.WriteLineAsync(Usage);
+            return Refused;
+        }
+        if (SameDatabase(source!, target!))
+        {
+            await error.WriteLineAsync($"move: refused: {SourceVariable} and {TargetVariable} name the same database; nothing written");
+            return Refused;
+        }
+
+        await output.WriteLineAsync($"move: from database {source!.InitialCatalog} to database {target!.InitialCatalog}");
+        var committed = false;
+        try
+        {
+            // Retried while either database wakes, for about two minutes each (RetryPolicy.Seed).
+            await using var sourceContext = NewContext(source.ConnectionString);
+            await using var targetContext = NewContext(target.ConnectionString);
+            var result = await DatabaseMove.RunAsync(sourceContext, targetContext, options, cancel);
+            switch (result)
+            {
+                case MoveResult.Refused refused:
+                    await error.WriteLineAsync($"move: refused: {refused.Reason}; nothing written");
+                    return Refused;
+                case MoveResult.Different different:
+                    committed = different.Committed;
+                    await WriteTablesAsync(output, different.Tables);
+                    var names = string.Join(", ", different.Tables.Where(t => !t.Equal).Select(t => t.Table));
+                    await error.WriteLineAsync(different.Committed
+                        ? $"move: the committed copy differs in {names}; do not switch to it"
+                        : $"move: {names} differ; nothing committed, the target is left empty");
+                    return Different;
+                case MoveResult.Equal equal:
+                    committed = true;
+                    await WriteTablesAsync(output, equal.Tables);
+                    await output.WriteLineAsync(
+                        $"move: every table equal ({equal.Tables.Count} tables, the copy committed and compared again)");
+                    return Equal;
+                default:
+                    throw new InvalidOperationException($"Unknown result {result.GetType().Name}");
+            }
+        }
+        catch (Exception e)
+        {
+            // The message names the cause; a connection string, which may hold a password, is never printed.
+            var inner = e.InnerException is { } cause ? $" ({cause.GetType().Name}: {cause.Message})" : "";
+            await error.WriteLineAsync(
+                $"move: failed: {e.GetType().Name}: {e.Message}{inner}; {(committed ? "the copy was committed" : "nothing committed")}");
+            return Failed;
+        }
+    }
+
+    private static async Task WriteTablesAsync(TextWriter output, IReadOnlyList<TableComparison> tables)
+    {
+        foreach (var table in tables)
+        {
+            await output.WriteLineAsync(table.ToString());
+        }
+    }
+
+    /// <summary>
+    /// The connection string in <paramref name="variable"/>, or the reason it cannot be used. The reason names the
+    /// variable, never its value: a parse error's own message can quote part of the string.
+    /// </summary>
+    private static SqlConnectionStringBuilder? Parse(
+        Func<string, string?> environment, string variable, string purpose, out string? problem)
+    {
+        var value = environment(variable);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            problem = $"{variable} is not set; it names {purpose}";
+            return null;
+        }
+        try
+        {
+            var builder = new SqlConnectionStringBuilder(value);
+            problem = string.IsNullOrWhiteSpace(builder.InitialCatalog) ? $"{variable} names no database" : null;
+            return builder;
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or KeyNotFoundException)
+        {
+            problem = $"{variable} is not a connection string SqlClient reads";
+            return null;
+        }
+    }
+
+    private static bool SameDatabase(SqlConnectionStringBuilder source, SqlConnectionStringBuilder target) =>
+        string.Equals(Server(source.DataSource), Server(target.DataSource), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(source.InitialCatalog, target.InitialCatalog, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The server's name without the protocol prefix or the default port.</summary>
+    private static string Server(string dataSource)
+    {
+        var server = dataSource.Trim();
+        if (server.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase))
+        {
+            server = server[4..];
+        }
+        return server.EndsWith(",1433", StringComparison.Ordinal) ? server[..^5] : server;
+    }
+
+    private static SettlementDbContext NewContext(string connection) =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System).Options);
+}
