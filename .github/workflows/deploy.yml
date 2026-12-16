@@ -218,52 +218,9 @@ jobs:
       # database's name is read from the setting; the setting itself is never printed.
       - name: Read the databases that exist and the one the app uses
         id: databases
-        run: |
-          # Read first, so a failure of the Azure CLI fails the step rather than reading as no server.
-          list="$(az sql server list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'sql-ppa-')].name" -o tsv)"
-          servers=()
-          if [ -n "$list" ]; then
-            mapfile -t servers <<< "$list"
-          fi
-          list="$(az webapp list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'app-ppa-')].name" -o tsv)"
-          apps=()
-          if [ -n "$list" ]; then
-            mapfile -t apps <<< "$list"
-          fi
-          if [ "${#servers[@]}" -gt 1 ] || [ "${#apps[@]}" -gt 1 ]; then
-            echo "::error::The resource group holds ${#servers[@]} SQL servers named sql-ppa-* and ${#apps[@]} web apps named app-ppa-*; the template makes one of each."
-            exit 1
-          fi
-          databases=()
-          if [ "${#servers[@]}" -eq 1 ]; then
-            list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "${servers[0]}" --query "[?name != 'master'].name" -o tsv)"
-            if [ -n "$list" ]; then
-              mapfile -t databases <<< "$list"
-            fi
-          fi
-          app_database=sqldb-ppa
-          if [ "${#apps[@]}" -eq 1 ]; then
-            setting="$(az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "${apps[0]}" \
-              --query "[?name=='ConnectionStrings__Settlement'].value | [0]" -o tsv)"
-            if [ -n "$setting" ]; then
-              app_database="$(python3 -c 'import sys; parts = [p.split("=", 1) for p in sys.argv[1].split(";") if "=" in p]; d = {k.strip().lower(): v.strip() for k, v in parts}; print(d.get("database") or d.get("initial catalog") or "")' "$setting")"
-            fi
-          fi
-          if [ "${#databases[@]}" -eq 0 ]; then
-            databases=("$app_database")
-          fi
-          for database in "${databases[@]}" "$app_database"; do
-            if [[ ! "$database" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]; then
-              echo "::error::A database name read from Azure is not of the expected form: $database"
-              exit 1
-            fi
-          done
-          joined="$(IFS=,; echo "${databases[*]}")"
-          echo "The server's databases: $joined. The app uses $app_database."
-          {
-            echo "names=$joined"
-            echo "app=$app_database"
-          } >> "$GITHUB_OUTPUT"
+        env:
+          DEFAULT_DATABASE: sqldb-ppa
+        run: bash .github/scripts/read-databases.sh
 
       # The pinned Bicep CLI compiles the template and its parameters to JSON, so the Azure CLI's own Bicep is not
       # used. The preview is printed first; the deployment then creates or updates what it showed.
@@ -272,8 +229,8 @@ jobs:
         env:
           PPA_IMAGE: ${{ steps.current.outputs.image }}
           # Read by infra/main.bicepparam: the databases to keep, and the app's.
-          PPA_DATABASES: ${{ steps.databases.outputs.names }}
-          PPA_APP_DATABASE: ${{ steps.databases.outputs.app }}
+          PPA_DATABASES: ${{ steps.databases.outputs.databases }}
+          PPA_APP_DATABASE: ${{ steps.databases.outputs.app-database }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
           # Read by infra/main.bicepparam (readEnvironmentVariable) into the template's secure parameter.
@@ -399,83 +356,7 @@ jobs:
           DATABASE: ${{ steps.infra.outputs.database }}
           APP_ID: ${{ steps.infra.outputs.app-id }}
           APP_NAME: ${{ steps.infra.outputs.app-name }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Data.SqlClient
-          $clientId = az rest --method get --url "https://management.azure.com$($env:APP_ID)/providers/Microsoft.ManagedIdentity/identities/default?api-version=2024-11-30" --query properties.clientId -o tsv
-          if ($LASTEXITCODE -ne 0) { throw "The web app's managed identity could not be read." }
-          $clientId = [guid]::Parse($clientId.Trim())
-          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
-          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
-          Write-Output "::add-mask::$token"
-          $sql = @'
-          SET XACT_ABORT ON;
-          BEGIN TRANSACTION;
-          DECLARE @sid varbinary(16) = CONVERT(varbinary(16), @clientId);
-          DECLARE @existing varbinary(85) = (SELECT sid FROM sys.database_principals WHERE name = @name);
-          DECLARE @command nvarchar(max);
-          IF @existing IS NOT NULL AND @existing <> @sid
-          BEGIN
-              SET @command = N'DROP USER ' + QUOTENAME(@name) + N';';
-              EXEC (@command);
-              PRINT N'Replaced the user of an earlier app with another identity.';
-              SET @existing = NULL;
-          END;
-          IF @existing IS NULL
-          BEGIN
-              SET @command = N'CREATE USER ' + QUOTENAME(@name) + N' WITH SID = ' + CONVERT(nvarchar(max), @sid, 1) + N', TYPE = E;';
-              EXEC (@command);
-              PRINT N'Created the app''s database user.';
-          END;
-          DECLARE @others nvarchar(max) = (
-              SELECT STRING_AGG(r.name, N', ')
-              FROM sys.database_role_members AS m
-              JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
-              JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
-              WHERE u.name = @name AND r.name NOT IN (N'db_datareader', N'db_datawriter'));
-          IF @others IS NOT NULL
-          BEGIN
-              DECLARE @message nvarchar(2048) = N'The app''s database user holds roles beyond read and write: ' + @others;
-              THROW 50000, @message, 1;
-          END;
-          DECLARE @role sysname;
-          DECLARE roles CURSOR LOCAL FAST_FORWARD FOR
-              SELECT role FROM (VALUES (N'db_datareader'), (N'db_datawriter')) AS wanted(role)
-              WHERE NOT EXISTS (
-                  SELECT 1
-                  FROM sys.database_role_members AS m
-                  JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
-                  JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
-                  WHERE u.name = @name AND r.name = wanted.role);
-          OPEN roles;
-          FETCH NEXT FROM roles INTO @role;
-          WHILE @@FETCH_STATUS = 0
-          BEGIN
-              SET @command = N'ALTER ROLE ' + QUOTENAME(@role) + N' ADD MEMBER ' + QUOTENAME(@name) + N';';
-              EXEC (@command);
-              PRINT N'Added the user to ' + @role + N'.';
-              FETCH NEXT FROM roles INTO @role;
-          END;
-          CLOSE roles;
-          DEALLOCATE roles;
-          COMMIT;
-          '@
-          $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:DATABASE);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
-          $connection.AccessToken = $token
-          $connection.add_InfoMessage({ param($source, $info) Write-Output $info.Message })
-          try {
-            $connection.Open()
-            $command = $connection.CreateCommand()
-            $command.CommandText = $sql
-            [void]$command.Parameters.Add('@name', [System.Data.SqlDbType]::NVarChar, 128)
-            $command.Parameters['@name'].Value = $env:APP_NAME
-            [void]$command.Parameters.Add('@clientId', [System.Data.SqlDbType]::UniqueIdentifier)
-            $command.Parameters['@clientId'].Value = $clientId
-            [void]$command.ExecuteNonQuery()
-            Write-Output "The database user $($env:APP_NAME) has db_datareader and db_datawriter only."
-          } finally {
-            $connection.Dispose()
-          }
+        run: ./.github/scripts/database-user.ps1
 
       # The seed job writes the reference data once, on an empty database, under its database lock; on a database
       # that holds a tenant it writes nothing.
@@ -584,36 +465,5 @@ jobs:
       - name: Smoke test the live URL
         env:
           HOST: ${{ steps.infra.outputs.host }}
-        run: |
-          base="https://$HOST"
-          health="$RUNNER_TEMP/health.json"
-          for attempt in $(seq 1 60); do
-            status="$(curl -s -o "$health" -w '%{http_code}' --max-time 30 "$base/health" || true)"
-            commit="$(jq -r '.commit // empty' "$health" 2> /dev/null || true)"
-            if [ "$status" = "200" ] && [ "$commit" = "$GITHUB_SHA" ]; then
-              echo "/health answered 200 from the new image, commit $commit (attempt $attempt)."
-              break
-            fi
-            if [ "$attempt" -eq 60 ]; then
-              echo "::error::/health did not answer 200 with commit $GITHUB_SHA within ten minutes (last status $status, commit ${commit:-none})."
-              exit 1
-            fi
-            sleep 10
-          done
-
-          headers="$RUNNER_TEMP/missing.headers"
-          status="$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time 60 "$base/no-such-path-$GITHUB_SHA")"
-          type="$(grep -i '^content-type:' "$headers" | tail -n 1 | cut -d: -f2- | tr -d ' \r')"
-          if [ "$status" != "404" ] || [[ "$type" != application/problem+json* ]]; then
-            echo "::error::A missing path answered $status with $type, not 404 with application/problem+json."
-            exit 1
-          fi
-          echo "A missing path answered 404 with $type."
-
-          body="$RUNNER_TEMP/customers.json"
-          status="$(curl -s -o "$body" -w '%{http_code}' --max-time 120 "$base/t/tenant-a/customers")"
-          if [ "$status" != "200" ] || ! jq -e 'type == "array"' "$body" > /dev/null; then
-            echo "::error::/t/tenant-a/customers answered $status, not 200 with a JSON array."
-            exit 1
-          fi
-          echo "/t/tenant-a/customers answered 200 with $(jq length "$body") customer(s)."
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: bash .github/scripts/smoke-test.sh
