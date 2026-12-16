@@ -2,6 +2,19 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.3.0 (2026-12-16)
+
+### Features
+
+- feat(api): telemetry to Application Insights, /health as health check
+- feat(api): noindex, tenant cache, wake-up retries, allowance alert
+- feat(infra): Key Vault with a demonstration value read by identity
+- feat(ci): move the database to a new free-tier database, copy compared
+
+### Documentation
+
+- docs(docs): the live URL, and the deployment and its measurements
+
 ## v0.2.0 (2026-12-16)
 
 ### Features
