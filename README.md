@@ -50,7 +50,8 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   resolves it again at the app's next start, or within 24 hours. The hosting costs nothing a month beyond Key Vault's
   charge per operation, an estimated fraction of a cent a month at this use. Bicep describes the hosting (`infra/`),
   and GitHub Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
-  resource's cost, the one-time setup, the deploy's steps and the first deploy's measurements.
+  resource's cost, the one-time setup, the deploy's steps, the move to a new free-tier database by
+  `.github/workflows/db-move.yml` ("Moving the database") and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
