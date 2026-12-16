@@ -58,7 +58,8 @@ jobs:
       # The four Azure ids are the production environment's secrets, not its variables: this repository's logs are
       # public, a variable's value is printed in clear in each step header that names it, and the preview and the
       # Azure CLI's answers carry the ids in resource ids. GitHub masks a secret everywhere in the log from the job's
-      # start. Only the SQL admin group's name stays a variable. Each value the deployment needs must be set.
+      # start. Only the SQL admin group's name stays a variable. The alerts' address, ALERT_EMAIL, is a secret too, so
+      # the preview's listing of the action group shows it masked. Each value the deployment needs must be set.
       - name: Check the environment's values are set
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -66,9 +67,10 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
           missing=0
-          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME; do
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME ALERT_EMAIL; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set in the production environment."
               missing=1
@@ -218,6 +220,8 @@ jobs:
           PPA_IMAGE: ${{ steps.current.outputs.image }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          # Read by infra/main.bicepparam (readEnvironmentVariable) into the template's secure parameter.
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
           bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/main.parameters.json"
