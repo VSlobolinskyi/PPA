@@ -77,15 +77,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image of the root Dockerfile, tagged with the commit and pushed to GHCR. The token reaches docker login on
-      # stdin, never on a command line. The app runs the image by the digest the push returns, not by the tag.
+      # The image of the root Dockerfile, tagged with the commit and pushed to GHCR. The commit is also a build
+      # argument, which the image hands the API so /health names it, and the smoke test knows the new image answers.
+      # The token reaches docker login on stdin, never on a command line. The app runs the image by the digest the
+      # push returns, not by the tag.
       - name: Build the image and push it to GHCR
         id: image
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ppa"
-          docker build -t "$repository:$GITHUB_SHA" .
+          docker build --build-arg "BUILD_COMMIT=$GITHUB_SHA" -t "$repository:$GITHUB_SHA" .
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$repository:$GITHUB_SHA"
           docker logout ghcr.io
@@ -439,22 +441,25 @@ jobs:
           az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$RULE"
           echo "Firewall rule $RULE removed."
 
-      # The live URL, once the app answers after its restart (a free plan's cold start can take minutes): /health
-      # answers 200, a path that does not exist answers 404 as a problem document, and a data route answers 200 with
-      # a JSON array. Any other answer fails the run.
+      # The live URL, once the new image answers: App Service swaps containers after the change, and the old one may
+      # answer meanwhile (a free plan's cold start can take minutes), so the step waits until /health answers 200 and
+      # names this run's commit, which the image was built with. Then a path that does not exist answers 404 as a
+      # problem document, and a data route answers 200 with a JSON array. Any other answer fails the run.
       - name: Smoke test the live URL
         env:
           HOST: ${{ steps.infra.outputs.host }}
         run: |
           base="https://$HOST"
+          health="$RUNNER_TEMP/health.json"
           for attempt in $(seq 1 60); do
-            status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$base/health" || true)"
-            if [ "$status" = "200" ]; then
-              echo "/health answered 200 (attempt $attempt)."
+            status="$(curl -s -o "$health" -w '%{http_code}' --max-time 30 "$base/health" || true)"
+            commit="$(jq -r '.commit // empty' "$health" 2> /dev/null || true)"
+            if [ "$status" = "200" ] && [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "/health answered 200 from the new image, commit $commit (attempt $attempt)."
               break
             fi
             if [ "$attempt" -eq 60 ]; then
-              echo "::error::/health did not answer 200 within ten minutes (last status $status)."
+              echo "::error::/health did not answer 200 with commit $GITHUB_SHA within ten minutes (last status $status, commit ${commit:-none})."
               exit 1
             fi
             sleep 10
