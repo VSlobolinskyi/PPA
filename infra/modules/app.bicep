@@ -51,6 +51,10 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
       linuxFxVersion: 'DOCKER|${image}'
       // The free plan has no always-on; it stays off on the paid plan too, since the profile changes the sku alone.
       alwaysOn: false
+      // App Service's health check calls /health once a minute. The API answers it from the host alone, so it never
+      // wakes the database. On the free plan it gives the health metric and alerts only: a single instance is never
+      // taken out of rotation, and a free plan cannot scale out to replace one.
+      healthCheckPath: '/health'
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       appSettings: [

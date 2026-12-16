@@ -3,8 +3,12 @@ using System.Text.Json;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
@@ -245,7 +249,7 @@ public sealed class ApiHostTests
         var cancel = TestContext.Current.CancellationToken;
         const string commit = "0123456789abcdef0123456789abcdef01234567";
         await using var host = new ApiHost();
-        await using var built = host.WithWebHostBuilder(builder => builder.UseSetting(HealthHandler.CommitKey, commit));
+        await using var built = host.WithWebHostBuilder(builder => builder.UseSetting(HealthResponseWriter.CommitKey, commit));
 
         using (var client = built.CreateClient())
         using (var response = await client.GetAsync("/health", cancel))
@@ -264,6 +268,51 @@ public sealed class ApiHostTests
                 body.RootElement.TryGetProperty("commit", out var none) && none.ValueKind != JsonValueKind.Null,
                 "a host given no commit names one: " + body.RootElement);
         }
+    }
+
+    /// <summary>
+    /// Every health check the host registers is built and run, and none takes a database context: <c>/health</c> is a
+    /// liveness check of the host alone (SPEC.md rule R4), so App Service's check a minute never wakes the database.
+    /// </summary>
+    [Fact]
+    public async Task HealthChecksTakeNoDatabaseContext()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new ApiHost();
+        var registrations = host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
+        Assert.NotEmpty(registrations);
+
+        var took = new List<string>();
+        foreach (var registration in registrations)
+        {
+            var before = host.ContextsResolved;
+            using (var scope = host.Services.CreateScope())
+            {
+                var check = registration.Factory(scope.ServiceProvider);
+                await check.CheckHealthAsync(new HealthCheckContext { Registration = registration }, cancel);
+            }
+            if (host.ContextsResolved != before)
+            {
+                took.Add(registration.Name);
+            }
+        }
+
+        Assert.True(took.Count == 0, "health checks that take the database context: " + string.Join(", ", took));
+    }
+
+    /// <summary><c>/health</c> answers 200 on a host given no connection string at all.</summary>
+    [Fact]
+    public async Task HealthAnswersWithNoConnectionString()
+    {
+        await using var host = new WebApplicationFactory<Program>();
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync("/health", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(host.Services.GetRequiredService<IConfiguration>().GetConnectionString(Program.ConnectionStringName));
+        using var body = await ReadJsonAsync(response);
+        Assert.Equal("healthy", body.RootElement.GetProperty("status").GetString());
     }
 
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response) =>

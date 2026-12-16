@@ -1,6 +1,7 @@
 using FastEndpoints;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
@@ -29,6 +30,9 @@ builder.Services.AddFastEndpoints(options => options.IncludeAbstractValidators =
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 
+// /health: liveness only, never the database (rule R4).
+builder.Services.AddHostHealth();
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -43,6 +47,7 @@ app.UseFastEndpoints(config =>
     config.Errors.ProducesMetadataType = typeof(HttpValidationProblemDetails);
     config.Errors.ResponseBuilder = (failures, httpContext, status) => ProblemResponses.Validation(failures, status, httpContext);
 });
+app.MapHostHealth();
 
 app.Run();
 
