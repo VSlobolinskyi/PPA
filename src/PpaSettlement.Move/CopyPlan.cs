@@ -75,7 +75,7 @@ internal sealed class CopyPlan
             var ready = left.FirstOrDefault(t => ordering.All(e => e.Dependent != t || ordered.Contains(e.Principal)));
             if (ready is null)
             {
-                throw new NotSupportedException(
+                throw new MoveException(
                     "The model's foreign keys form a cycle with no nullable key, which no order of inserts can satisfy: " +
                     string.Join(", ", left.Select(t => t.Name)));
             }
@@ -98,7 +98,7 @@ internal sealed class CopyPlan
                     var name = check.Name ?? check.ModelName;
                     if (!KnownConstraints.TryGetValue(name, out var substitute))
                     {
-                        throw new NotSupportedException(
+                        throw new MoveException(
                             $"The copy writes {table.Name} across a cycle of foreign keys, with {string.Join(", ", deferredColumns)} " +
                             $"empty at first, and does not know a value that keeps its check constraint {name} true meanwhile.");
                     }
@@ -110,7 +110,7 @@ internal sealed class CopyPlan
                 table.Name,
                 table.Columns.Select(c => c.Name).ToList(),
                 table.PrimaryKey?.Columns.Select(c => c.Name).ToList()
-                    ?? throw new NotSupportedException($"The table {table.Name} has no primary key, which the second pass needs."),
+                    ?? throw new MoveException($"The table {table.Name} has no primary key, which the second pass needs."),
                 deferredColumns,
                 substitutes);
         }).ToList());
@@ -135,6 +135,12 @@ internal sealed class CopyPlan
         return false;
     }
 }
+
+/// <summary>
+/// A failure the copy job raises itself, whose message names tables, columns and migrations from the model only, never a
+/// row's value: the one kind of exception whose message the job prints.
+/// </summary>
+internal sealed class MoveException(string message) : Exception(message);
 
 /// <summary>T-SQL quoting for names that come from the model, never from input.</summary>
 internal static class Sql

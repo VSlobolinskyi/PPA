@@ -22,12 +22,9 @@ internal sealed record MoveOptions
     public IReadOnlySet<string> Skip { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Run on the target inside the copy's transaction, after the copy and before the comparison: a test changes one
-    /// value there, to show the comparison finds it.
+    /// EF Core interceptors added to the target's context, the extension point the tests' fault injection uses: a test
+    /// changes one value inside the copy's transaction, loses the commit's answer, or fails the check after the commit.
     /// </summary>
-    public Func<SqlConnection, SqlTransaction, CancellationToken, Task>? BeforeCompare { get; init; }
-
-    /// <summary>Interceptors added to the target's context: a test injects a fault at or after the commit.</summary>
     public IReadOnlyList<IInterceptor> TargetInterceptors { get; init; } = [];
 }
 
@@ -99,7 +96,7 @@ internal static class DatabaseMove
     {
         var plan = CopyPlan.For(target);
         var expected = target.Database.GetMigrations().LastOrDefault()
-            ?? throw new InvalidOperationException("The copy job holds no migration.");
+            ?? throw new MoveException("The copy job holds no migration.");
 
         // Each database may be paused: a first statement wakes it, retried under the seed's policy, before the copy's
         // own budget starts.
@@ -172,10 +169,6 @@ internal static class DatabaseMove
             foreach (var table in plan.Tables.Where(t => t.Deferred.Count > 0 && !options.Skip.Contains(t.Name)))
             {
                 await SetDeferredAsync(sourceConnection, targetConnection, sqlTransaction, table, cancel);
-            }
-            if (options.BeforeCompare is { } change)
-            {
-                await change(targetConnection, sqlTransaction, cancel);
             }
 
             var tables = await CompareAsync(source, target, plan, sqlTransaction, cancel);

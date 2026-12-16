@@ -7,7 +7,7 @@ namespace PpaSettlement.Move;
 
 /// <summary>
 /// The database move's copy job: copies every table of the model from the source database to an empty target migrated
-/// to the same last migration, in one transaction on the target, and compares each table's row count and checksum on
+/// to the same last migration, in one transaction on the target, and compares each table's row count and SHA-256 on
 /// both sides. Both databases are named by the environment; neither connection string is ever printed.
 /// </summary>
 public static class Program
@@ -117,13 +117,14 @@ public static class Program
                         $"move: every table equal ({equal.Tables.Count} tables, the copy committed and compared again)");
                     return Equal;
                 default:
-                    throw new InvalidOperationException($"Unknown result {result.GetType().Name}");
+                    throw new MoveException($"Unknown result {result.GetType().Name}");
             }
         }
         catch (Exception e)
         {
-            // The line names the cause; a connection string, which may hold a password, is never printed, and a
-            // SqlException is named by its number and class alone, since its message can quote a key.
+            // The line names the cause by its type: a connection string, which may hold a password, is never printed,
+            // and no message but the job's own is, since another's can quote a value (a key, or a bulk copy's
+            // conversion error).
             if (progress.Committed || progress.CommitStarted)
             {
                 await error.WriteLineAsync(
@@ -137,12 +138,19 @@ public static class Program
         }
     }
 
-    /// <summary>The exception and its cause, each a SqlException by its number and class only.</summary>
+    /// <summary>
+    /// The exception and its cause, each by its type alone: a SqlException with its number and class, the job's own
+    /// <see cref="MoveException"/> with its message, which quotes no value.
+    /// </summary>
     private static string Describe(Exception e)
     {
-        static string One(Exception x) => x is SqlException sql
-            ? $"SqlException number {sql.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}, class {sql.Class.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-            : $"{x.GetType().Name}: {x.Message}";
+        static string One(Exception x) => x switch
+        {
+            MoveException own => $"{own.Message}",
+            SqlException sql => $"SqlException number {sql.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}, " +
+                $"class {sql.Class.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+            _ => x.GetType().Name,
+        };
         return e.InnerException is { } cause ? $"{One(e)} ({One(cause)})" : One(e);
     }
 

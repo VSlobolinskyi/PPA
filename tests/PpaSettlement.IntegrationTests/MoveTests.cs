@@ -96,8 +96,10 @@ public sealed class MoveTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// One value changed on the target inside the copy's transaction, one site's name, is found by the row hashes: the
-    /// comparison names Sites, exit 1, and nothing is committed.
+    /// One value changed on the target inside the copy's transaction is found by the row hashes. The test's interceptor,
+    /// as the copy's transaction starts, creates in it a trigger that adds 0.0001 yen to tenant B's contract price when
+    /// the second pass sets that contract's designated site. The comparison names Contracts, exit 1, and the rollback
+    /// takes the copy and the trigger with it.
     /// </summary>
     [Fact]
     public async Task MoveFindsOneValueChangedBeforeTheCommit()
@@ -105,25 +107,21 @@ public sealed class MoveTests(SqlServerFixture sql)
         var cancel = TestContext.Current.CancellationToken;
         await using var source = await FullSourceAsync(cancel);
         await using var target = await TestDatabase.MigratedAsync(sql, "move_value", cancel);
-        var options = new MoveOptions
-        {
-            BeforeCompare = async (connection, transaction, ct) =>
-            {
-                await using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText =
-                    "UPDATE TOP (1) [dbo].[Sites] SET [Name] = [Name] + N'.' WHERE [Code] = N'S02';";
-                Assert.Equal(1, await command.ExecuteNonQueryAsync(ct));
-            },
-        };
+        var change = new OneValueChanged();
+        var options = new MoveOptions { TargetInterceptors = [change] };
 
         var (code, output, error) = await RunAsync(source, target, options, cancel);
 
+        Assert.Equal(1, change.Fired);
         Assert.Equal(MoveJob.Different, code);
-        Assert.Contains(output.Split('\n'), line => line.StartsWith("compare: Sites: ", StringComparison.Ordinal)
+        Assert.Contains(output.Split('\n'), line => line.StartsWith("compare: Contracts: ", StringComparison.Ordinal)
             && line.TrimEnd().EndsWith(": DIFFERENT", StringComparison.Ordinal));
-        Assert.Contains("move: Sites differ; nothing committed", error, StringComparison.Ordinal);
+        Assert.Contains("move: Contracts differ; nothing committed", error, StringComparison.Ordinal);
         Assert.All(await target.TableStatesAsync(cancel), t => Assert.Equal(0, t.Value.Rows));
+        await using var context = target.NewContext();
+        Assert.Equal(0, await context.Database
+            .SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.triggers")
+            .SingleAsync(cancel));
     }
 
     /// <summary>
@@ -165,7 +163,9 @@ public sealed class MoveTests(SqlServerFixture sql)
         var (code, _, error) = await RunAsync(source, target, options, cancel);
 
         Assert.Equal(MoveJob.CommittedUnverified, code);
-        Assert.Contains("move: failed after the commit: ", error, StringComparison.Ordinal);
+        Assert.Contains("move: failed after the commit: InvalidOperationException;", error, StringComparison.Ordinal);
+        // Only the exception's type is printed, never its message, which can quote a value.
+        Assert.DoesNotContain("injected after the commit", error, StringComparison.Ordinal);
         Assert.Contains("the copy is committed and not checked", error, StringComparison.Ordinal);
         Assert.Equal(await source.TableStatesAsync(cancel), await target.TableStatesAsync(cancel));
     }
@@ -264,6 +264,35 @@ public sealed class MoveTests(SqlServerFixture sql)
         Assert.True(position["Tenants"] < position["Contracts"] && position["Contracts"] < position["Sites"]);
         Assert.True(position["Invoices"] < position["InvoiceLines"] && position["Sites"] < position["InvoiceLines"]);
         Assert.Equal(context.Model.GetEntityTypes().Count(), plan.Tables.Count);
+    }
+
+    /// <summary>
+    /// Creates, the first time a transaction of its context starts, a trigger in that transaction: after an update of
+    /// Contracts that leaves a contract in DesignatedSite mode, its PPA unit price gains 0.0001 yen.
+    /// </summary>
+    private sealed class OneValueChanged : DbTransactionInterceptor
+    {
+        private int _fired;
+
+        public int Fired => Volatile.Read(ref _fired);
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _fired) == 1)
+            {
+                await using var command = connection.CreateCommand();
+                command.Transaction = result;
+                command.CommandText =
+                    "CREATE TRIGGER [dbo].[TR_Contracts_OneValue] ON [dbo].[Contracts] AFTER UPDATE AS " +
+                    "SET NOCOUNT ON; " +
+                    "UPDATE c SET c.[PpaUnitPriceYenPerKwh] = c.[PpaUnitPriceYenPerKwh] + 0.0001 " +
+                    "FROM [dbo].[Contracts] AS c JOIN inserted AS i ON i.[Id] = c.[Id] WHERE i.[RemainderMode] = 1;";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return result;
+        }
     }
 
     /// <summary>Runs an action once, the first time a transaction of its context has committed.</summary>
