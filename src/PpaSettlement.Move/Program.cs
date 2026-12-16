@@ -21,19 +21,28 @@ public static class Program
     /// <summary>Every table equal on both sides, the copy committed.</summary>
     public const int Equal = 0;
 
-    /// <summary>A table differs; each one is named.</summary>
+    /// <summary>A table differs before the commit; each one is named, and nothing is committed.</summary>
     public const int Different = 1;
 
     /// <summary>Refused before anything was written: a variable unset, one database named twice, the migrations not
     /// the job's own on both sides, or a target that holds a row.</summary>
     public const int Refused = 2;
 
-    /// <summary>Anything else failed (a database that does not answer, a lost connection): nothing committed.</summary>
+    /// <summary>Anything else failed before the commit (a database that does not answer, a lost connection): nothing
+    /// committed.</summary>
     public const int Failed = 3;
+
+    /// <summary>
+    /// The copy is committed, or its commit's outcome is unknown, and its check after the commit failed or found a
+    /// difference: do not switch to it; retire it.
+    /// </summary>
+    public const int CommittedUnverified = 4;
 
     private const string Usage =
         $"usage: set {SourceVariable} and {TargetVariable}, then run with no argument. Exit codes: 0 every table equal and " +
-        "the copy committed; 1 a table differs, named; 2 refused, nothing written; 3 failed, nothing committed.";
+        "the copy committed; 1 a table differs, named, nothing committed; 2 refused, nothing written; 3 failed, nothing " +
+        "committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or " +
+        "found a difference: do not switch to it; retire it.";
 
     public static async Task<int> Main(string[] args)
     {
@@ -78,28 +87,31 @@ public static class Program
         }
 
         await output.WriteLineAsync($"move: from database {source!.InitialCatalog} to database {target!.InitialCatalog}");
-        var committed = false;
+        var progress = new MoveProgress();
         try
         {
             // Retried while either database wakes, for about two minutes each (RetryPolicy.Seed).
-            await using var sourceContext = NewContext(source.ConnectionString);
-            await using var targetContext = NewContext(target.ConnectionString);
-            var result = await DatabaseMove.RunAsync(sourceContext, targetContext, options, cancel);
+            await using var sourceContext = NewContext(source.ConnectionString, []);
+            await using var targetContext = NewContext(target.ConnectionString, options.TargetInterceptors);
+            var result = await DatabaseMove.RunAsync(sourceContext, targetContext, options, progress, cancel);
             switch (result)
             {
                 case MoveResult.Refused refused:
                     await error.WriteLineAsync($"move: refused: {refused.Reason}; nothing written");
                     return Refused;
                 case MoveResult.Different different:
-                    committed = different.Committed;
                     await WriteTablesAsync(output, different.Tables);
                     var names = string.Join(", ", different.Tables.Where(t => !t.Equal).Select(t => t.Table));
-                    await error.WriteLineAsync(different.Committed
-                        ? $"move: the committed copy differs in {names}; do not switch to it"
-                        : $"move: {names} differ; nothing committed, the target is left empty");
+                    if (different.Committed)
+                    {
+                        await error.WriteLineAsync(
+                            $"move: the copy is committed, and its check after the commit found {names} different: " +
+                            "do not switch to it; retire it");
+                        return CommittedUnverified;
+                    }
+                    await error.WriteLineAsync($"move: {names} differ; nothing committed, the target is left empty");
                     return Different;
                 case MoveResult.Equal equal:
-                    committed = true;
                     await WriteTablesAsync(output, equal.Tables);
                     await output.WriteLineAsync(
                         $"move: every table equal ({equal.Tables.Count} tables, the copy committed and compared again)");
@@ -110,12 +122,28 @@ public static class Program
         }
         catch (Exception e)
         {
-            // The message names the cause; a connection string, which may hold a password, is never printed.
-            var inner = e.InnerException is { } cause ? $" ({cause.GetType().Name}: {cause.Message})" : "";
-            await error.WriteLineAsync(
-                $"move: failed: {e.GetType().Name}: {e.Message}{inner}; {(committed ? "the copy was committed" : "nothing committed")}");
+            // The line names the cause; a connection string, which may hold a password, is never printed, and a
+            // SqlException is named by its number and class alone, since its message can quote a key.
+            if (progress.Committed || progress.CommitStarted)
+            {
+                await error.WriteLineAsync(
+                    $"move: failed after the commit: {Describe(e)}; the copy is " +
+                    $"{(progress.Committed ? "committed" : "perhaps committed (the commit's answer was lost)")} and not " +
+                    "checked: do not switch to it; retire it");
+                return CommittedUnverified;
+            }
+            await error.WriteLineAsync($"move: failed: {Describe(e)}; nothing committed");
             return Failed;
         }
+    }
+
+    /// <summary>The exception and its cause, each a SqlException by its number and class only.</summary>
+    private static string Describe(Exception e)
+    {
+        static string One(Exception x) => x is SqlException sql
+            ? $"SqlException number {sql.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}, class {sql.Class.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            : $"{x.GetType().Name}: {x.Message}";
+        return e.InnerException is { } cause ? $"{One(e)} ({One(cause)})" : One(e);
     }
 
     private static async Task WriteTablesAsync(TextWriter output, IReadOnlyList<TableComparison> tables)
@@ -167,7 +195,9 @@ public static class Program
         return server.EndsWith(",1433", StringComparison.Ordinal) ? server[..^5] : server;
     }
 
-    private static SettlementDbContext NewContext(string connection) =>
+    private static SettlementDbContext NewContext(
+        string connection, IReadOnlyList<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> interceptors) =>
         new(new DbContextOptionsBuilder<SettlementDbContext>()
-            .UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System).Options);
+            .UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System)
+            .AddInterceptors(interceptors).Options);
 }

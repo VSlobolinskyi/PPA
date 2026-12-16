@@ -1,17 +1,21 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Core;
 using PpaSettlement.Data;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Move;
+using PpaSettlement.Testing;
 using MoveJob = PpaSettlement.Move.Program;
 
 namespace PpaSettlement.IntegrationTests;
 
 /// <summary>
 /// The database move's copy job on two databases of the shared container, run through its console entry with its two
-/// connection strings in its environment: it copies every table and compares them, exit 0; a table it skips, or a
-/// target table that stores a row differently, is found and rolled back, exit 1; a target that holds a row or stands at
-/// another last migration is refused with nothing written, exit 2.
+/// connection strings in its environment: it copies every table and compares them, exit 0; a table it skips, one value
+/// changed, or a target table that stores a row differently, is found and rolled back, exit 1; a target that holds a row
+/// or stands at another last migration is refused with nothing written, exit 2; a commit whose answer is lost is
+/// verified by the comparison, exit 0; a failure after the commit, exit 4.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -89,6 +93,81 @@ public sealed class MoveTests(SqlServerFixture sql)
             && line.TrimEnd().EndsWith(": DIFFERENT", StringComparison.Ordinal));
         Assert.Contains("move: Sites differ; nothing committed", error, StringComparison.Ordinal);
         Assert.All(await target.TableStatesAsync(cancel), t => Assert.Equal(0, t.Value.Rows));
+    }
+
+    /// <summary>
+    /// One value changed on the target inside the copy's transaction, one site's name, is found by the row hashes: the
+    /// comparison names Sites, exit 1, and nothing is committed.
+    /// </summary>
+    [Fact]
+    public async Task MoveFindsOneValueChangedBeforeTheCommit()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var source = await FullSourceAsync(cancel);
+        await using var target = await TestDatabase.MigratedAsync(sql, "move_value", cancel);
+        var options = new MoveOptions
+        {
+            BeforeCompare = async (connection, transaction, ct) =>
+            {
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText =
+                    "UPDATE TOP (1) [dbo].[Sites] SET [Name] = [Name] + N'.' WHERE [Code] = N'S02';";
+                Assert.Equal(1, await command.ExecuteNonQueryAsync(ct));
+            },
+        };
+
+        var (code, output, error) = await RunAsync(source, target, options, cancel);
+
+        Assert.Equal(MoveJob.Different, code);
+        Assert.Contains(output.Split('\n'), line => line.StartsWith("compare: Sites: ", StringComparison.Ordinal)
+            && line.TrimEnd().EndsWith(": DIFFERENT", StringComparison.Ordinal));
+        Assert.Contains("move: Sites differ; nothing committed", error, StringComparison.Ordinal);
+        Assert.All(await target.TableStatesAsync(cancel), t => Assert.Equal(0, t.Value.Rows));
+    }
+
+    /// <summary>
+    /// The commit reaches the database but its answer is lost: a transient error (the paused database's 40613) right
+    /// after it. The retry finds the target holding rows, compares them with the source instead of refusing, and exits
+    /// 0 with every table equal.
+    /// </summary>
+    [Fact]
+    public async Task MoveVerifiesACommitWhoseAnswerWasLost()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var source = await FullSourceAsync(cancel);
+        await using var target = await TestDatabase.MigratedAsync(sql, "move_lost", cancel);
+        var lost = new AfterCommit(() => throw WakeUpError.Create());
+        var options = new MoveOptions { TargetInterceptors = [lost] };
+
+        var (code, output, error) = await RunAsync(source, target, options, cancel);
+
+        Assert.True(code == MoveJob.Equal, $"exit {code}: {error}");
+        Assert.Equal(1, lost.Fired);
+        Assert.Contains("move: every table equal", output, StringComparison.Ordinal);
+        Assert.Equal(await source.TableStatesAsync(cancel), await target.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// The copy commits, then its check after the commit fails (the target does not open again): exit 4, the line
+    /// saying the copy is committed and not checked, and the target holding the copy.
+    /// </summary>
+    [Fact]
+    public async Task MoveReportsAFailureAfterTheCommit()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var source = await FullSourceAsync(cancel);
+        await using var target = await TestDatabase.MigratedAsync(sql, "move_after", cancel);
+        var fault = new DatabaseFault();
+        var arm = new AfterCommit(() => fault.Arm(() => new InvalidOperationException("injected after the commit")));
+        var options = new MoveOptions { TargetInterceptors = [arm, fault] };
+
+        var (code, _, error) = await RunAsync(source, target, options, cancel);
+
+        Assert.Equal(MoveJob.CommittedUnverified, code);
+        Assert.Contains("move: failed after the commit: ", error, StringComparison.Ordinal);
+        Assert.Contains("the copy is committed and not checked", error, StringComparison.Ordinal);
+        Assert.Equal(await source.TableStatesAsync(cancel), await target.TableStatesAsync(cancel));
     }
 
     /// <summary>A target that already holds a row is refused, exit 2, its rows unchanged.</summary>
@@ -185,6 +264,24 @@ public sealed class MoveTests(SqlServerFixture sql)
         Assert.True(position["Tenants"] < position["Contracts"] && position["Contracts"] < position["Sites"]);
         Assert.True(position["Invoices"] < position["InvoiceLines"] && position["Sites"] < position["InvoiceLines"]);
         Assert.Equal(context.Model.GetEntityTypes().Count(), plan.Tables.Count);
+    }
+
+    /// <summary>Runs an action once, the first time a transaction of its context has committed.</summary>
+    private sealed class AfterCommit(Action action) : DbTransactionInterceptor
+    {
+        private int _fired;
+
+        public int Fired => Volatile.Read(ref _fired);
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _fired) == 1)
+            {
+                action();
+            }
+            return Task.CompletedTask;
+        }
     }
 
     private Task<(int Code, string Output, string Error)> RunAsync(
