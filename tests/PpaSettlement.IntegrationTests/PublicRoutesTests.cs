@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
+using PpaSettlement.Api.Health;
+using PpaSettlement.Api.Robots;
 using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
@@ -44,6 +46,9 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
 
         var routes = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
         Assert.NotEmpty(routes);
+        // The routes the host answers alone are public routes too, and walked like the data routes.
+        Assert.Contains(routes, route => Display(route) == RobotsTxtEndpoint.Path);
+        Assert.Contains(routes, route => Display(route) == HostHealth.Path);
 
         var wrong = new List<string>();
         foreach (var route in routes)

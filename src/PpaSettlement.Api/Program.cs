@@ -39,6 +39,9 @@ builder.AddTelemetry();
 
 var app = builder.Build();
 
+// First, so every response carries X-Robots-Tag: noindex, the exception handler's and the status-code pages' included
+// (rule R4).
+app.UseNoIndex();
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
 // Routing first, so the tenant is read from the matched route before the endpoint runs.
