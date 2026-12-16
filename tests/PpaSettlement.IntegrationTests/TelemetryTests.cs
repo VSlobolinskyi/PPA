@@ -33,7 +33,8 @@ public sealed class TelemetryTests(SqlServerFixture sql)
         });
         using var client = host.CreateClient();
 
-        using (var response = await client.GetAsync("/t/tenant-a/customers", cancel))
+        // Through the recorder, in a trace of its own, so the spans checked are this request's.
+        using (var response = await telemetry.GetAsync(client, "/t/tenant-a/customers", cancel))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }

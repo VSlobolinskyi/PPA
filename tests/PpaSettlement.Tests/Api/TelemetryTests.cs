@@ -72,17 +72,19 @@ public sealed class TelemetryTests
         await using var host = new ApiHost().WithWebHostBuilder(telemetry.Enable);
         using var client = host.CreateClient();
 
+        // Each request through the recorder, in a trace of its own: another test's host may serve the same routes
+        // meanwhile, and its spans reach this recorder too.
         foreach (var path in new[] { "/health", "/health/", "/HEALTH" })
         {
-            using var health = await client.GetAsync(path, cancel);
+            using var health = await telemetry.GetAsync(client, path, cancel);
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         }
-        using (var probe = await client.GetAsync($"/test-only/probe?name={value}", cancel))
+        using (var probe = await telemetry.GetAsync(client, $"/test-only/probe?name={value}", cancel))
         {
             Assert.Equal(HttpStatusCode.OK, probe.StatusCode);
         }
         // Only /health itself is left out: a path below it is traced as any other.
-        using (var below = await client.GetAsync("/health/other", cancel))
+        using (var below = await telemetry.GetAsync(client, "/health/other", cancel))
         {
             Assert.Equal(HttpStatusCode.NotFound, below.StatusCode);
         }
