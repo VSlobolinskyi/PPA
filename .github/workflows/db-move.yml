@@ -1,0 +1,697 @@
+# The database move, run by hand on `main` only. Going back to a fresh free-tier database is a move, never a change of
+# the database's tier: a new database is made beside the one the app uses, migrated, filled by the copy job, which
+# compares every table on both sides, and the app is switched to it and checked. Three actions, each its own dispatch:
+#
+# - move: make the target database on the free tier (the preview must show one database to create and none to
+#   delete), apply the migrations, make the app's database user, copy and compare (src/PpaSettlement.Move), then, only
+#   if every table is equal, switch the app to the target and smoke-test it. The old database stays, untouched.
+# - switch: point the app at the target, an existing database at the same migration that holds the tenants, and
+#   smoke-test it: the way back to the old database before it is retired.
+# - retire: delete the target, refused while the app's connection setting names it. A deleted database can be
+#   restored from its backups for their retention, as a new, billed database (docs/deployment.md).
+#
+# It runs in the production environment and the deploy's concurrency group, so it never overlaps a deployment, and
+# signs in to Azure by OIDC as deploy.yml does. Nothing here holds a password: the databases are reached with the
+# deploy identity's Entra sign-in. Each condition a reviewer checks has its own plain line in the log: the preview's
+# counts and the new database's sku ("what-if counts:", "what-if: the new database"), the database as created ("new
+# database"), each table's comparison ("compare:"), the setting read back ("switch:") and the smoke test ("smoke:").
+name: db-move
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "move: make the target, copy, compare, switch the app to it; switch: point the app at the target, an existing database; retire: delete the target, refused while the app uses it"
+        type: choice
+        options:
+          - move
+          - switch
+          - retire
+        required: true
+      target:
+        description: "The database's name: a new one for move, an existing one for switch and retire"
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  # The resource group the deploy identity may change, as in deploy.yml.
+  RESOURCE_GROUP: rg-ppa
+  # The Bicep CLI v0.49.2 and the SHA-256 of its Linux binary, as in ci.yml and deploy.yml.
+  BICEP_VERSION: 0.49.2
+  BICEP_SHA256: 0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5
+  # The dotnet-ef version .config/dotnet-tools.json pins and its package's SHA-512, as in ci.yml and deploy.yml.
+  DOTNET_EF_VERSION: 10.0.15
+  DOTNET_EF_SHA512: kRm0r7pooG6jYKsYO95re3OTg/41V0Wi5aPkmAZ+THQLd+e0ncvJd2w5l58Yf0znojIpRGI1DJt5MOHb9dv6uw==
+  # The inputs, read by every step from the environment and never written into a script.
+  ACTION: ${{ inputs.action }}
+  TARGET: ${{ inputs.target }}
+
+jobs:
+  database:
+    # Only main runs a move. The production environment admits main alone already.
+    if: github.ref == 'refs/heads/main'
+    # deploy.yml's group: a move waits for a running deployment, and a deployment for a running move.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+    permissions:
+      # The OIDC token azure/login exchanges for an Azure token.
+      id-token: write
+      contents: read
+    timeout-minutes: 60
+    steps:
+      - name: Check the inputs
+        run: |
+          case "$ACTION" in
+            move | switch | retire) ;;
+            *)
+              echo "::error::The action is move, switch or retire, not $ACTION."
+              exit 1
+              ;;
+          esac
+          if [[ ! "$TARGET" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]] || [ "${TARGET,,}" = "master" ]; then
+            echo "::error::The target is a database's name of letters, digits, '-' and '_', at most 128, and not master."
+            exit 1
+          fi
+          echo "Action $ACTION, target database $TARGET."
+
+      # As in deploy.yml: the four Azure ids and the alerts' address are the production environment's secrets, masked
+      # everywhere in the log; only the SQL admin group's name is a variable.
+      - name: Check the environment's values are set
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME ALERT_EMAIL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the production environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A move builds what its database steps run before anything reaches Azure, as deploy.yml does.
+      - if: inputs.action == 'move'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore dotnet-ef, checked against its SHA-512
+        if: inputs.action == 'move'
+        run: |
+          tools="$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["tools"])))' .config/dotnet-tools.json)"
+          if [ "$tools" != "dotnet-ef" ]; then
+            echo "::error::.config/dotnet-tools.json lists a tool besides dotnet-ef, which the restore would install unchecked."
+            exit 1
+          fi
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
+          if [ "$version" != "$DOTNET_EF_VERSION" ]; then
+            echo "::error::.config/dotnet-tools.json names dotnet-ef $version, but db-move.yml pins $DOTNET_EF_VERSION."
+            exit 1
+          fi
+          export NUGET_PACKAGES="$RUNNER_TEMP/nuget-packages"
+          if [ -n "$(ls -A "$NUGET_PACKAGES" 2> /dev/null)" ]; then
+            echo "::error::The package folder $NUGET_PACKAGES is not empty: the check needs the restore to download the package."
+            exit 1
+          fi
+          export DOTNET_CLI_HOME="$RUNNER_TEMP/dotnet-cli-home"
+          mkdir -p "$DOTNET_CLI_HOME"
+          echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_HOME=$DOTNET_CLI_HOME" >> "$GITHUB_ENV"
+          dotnet tool restore
+          package="$NUGET_PACKAGES/dotnet-ef/$version/dotnet-ef.$version.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::The restore left no dotnet-ef $version package in $NUGET_PACKAGES."
+            exit 1
+          fi
+          actual="$(openssl dgst -sha512 -binary "$package" | base64 -w 0)"
+          if [ "$actual" != "$DOTNET_EF_SHA512" ]; then
+            echo "::error::dotnet-ef $version: the restored package's SHA-512 is $actual, not the pinned $DOTNET_EF_SHA512."
+            exit 1
+          fi
+
+      # The migrations bundle and the copy job, built from the locked restore as deploy.yml builds the bundle and the
+      # seed job.
+      - name: Build the migrations bundle and the copy job
+        if: inputs.action == 'move'
+        env:
+          ContinuousIntegrationBuild: "true"
+        run: |
+          dotnet restore PpaSettlement.slnx --locked-mode
+          dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
+            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --output "$RUNNER_TEMP/efbundle"
+          dotnet publish src/PpaSettlement.Move --no-restore --configuration Release --output "$RUNNER_TEMP/move"
+
+      - name: Install the Bicep CLI at the pin, checked against its checksum
+        if: inputs.action != 'retire'
+        run: |
+          dir="$RUNNER_TEMP/bicep"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/bicep" \
+            "https://github.com/Azure/bicep/releases/download/v${BICEP_VERSION}/bicep-linux-x64"
+          echo "$BICEP_SHA256  $dir/bicep" | sha256sum --check --strict
+          chmod +x "$dir/bicep"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Sign in to Azure by OIDC
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # What exists now: the SQL server and its databases, the web app, the image it runs, and the database its
+      # connection setting names. Only that database's name is read from the setting; the setting is never printed.
+      - name: Read the server, the app and their databases
+        id: state
+        run: |
+          list="$(az sql server list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'sql-ppa-')].name" -o tsv)"
+          servers=()
+          if [ -n "$list" ]; then
+            mapfile -t servers <<< "$list"
+          fi
+          list="$(az webapp list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'app-ppa-')].name" -o tsv)"
+          apps=()
+          if [ -n "$list" ]; then
+            mapfile -t apps <<< "$list"
+          fi
+          if [ "${#servers[@]}" -ne 1 ] || [ "${#apps[@]}" -ne 1 ]; then
+            echo "::error::The resource group holds ${#servers[@]} SQL servers named sql-ppa-* and ${#apps[@]} web apps named app-ppa-*; a database move needs the one of each a deployment makes."
+            exit 1
+          fi
+          server="${servers[0]}"
+          app="${apps[0]}"
+          list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$server" --query "[?name != 'master'].name" -o tsv)"
+          databases=()
+          if [ -n "$list" ]; then
+            mapfile -t databases <<< "$list"
+          fi
+          setting="$(az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$app" \
+            --query "[?name=='ConnectionStrings__Settlement'].value | [0]" -o tsv)"
+          app_database="$(python3 -c 'import sys; parts = [p.split("=", 1) for p in sys.argv[1].split(";") if "=" in p]; d = {k.strip().lower(): v.strip() for k, v in parts}; print(d.get("database") or d.get("initial catalog") or "")' "$setting")"
+          for database in "${databases[@]}" "$app_database"; do
+            if [[ ! "$database" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]; then
+              echo "::error::A database name read from Azure, or the one the app's connection setting names, is not of the expected form: '$database'"
+              exit 1
+            fi
+          done
+          fx="$(az webapp config show --resource-group "$RESOURCE_GROUP" --name "$app" --query linuxFxVersion -o tsv)"
+          image="${fx#DOCKER|}"
+          if [[ ! "$image" =~ ^ghcr\.io/[a-z0-9._-]+/ppa@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The app runs an image not named by digest: $image"
+            exit 1
+          fi
+          host="$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$app" --query defaultHostName -o tsv)"
+          app_id="$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$app" --query id -o tsv)"
+          sql_fqdn="$(az sql server show --resource-group "$RESOURCE_GROUP" --name "$server" --query fullyQualifiedDomainName -o tsv)"
+          for value in "$host" "$app_id" "$sql_fqdn"; do
+            if [ -z "$value" ]; then
+              echo "::error::Azure did not answer a value the next steps need."
+              exit 1
+            fi
+          done
+          joined="$(IFS=,; echo "${databases[*]}")"
+          echo "The server's databases: $joined. The app uses $app_database and runs $image."
+          {
+            echo "server=$server"
+            echo "sql-fqdn=$sql_fqdn"
+            echo "app-name=$app"
+            echo "app-id=$app_id"
+            echo "host=$host"
+            echo "image=$image"
+            echo "databases=$joined"
+            echo "app-database=$app_database"
+          } >> "$GITHUB_OUTPUT"
+
+      # Names compare as SQL Server compares them, without regard to case. A move needs a target that does not exist
+      # and an app on a free-tier database: the move is free tier to free tier, and the paid profile is not moved from.
+      # A switch and a retire need a target that exists and that the app does not use.
+      - name: Check the target against the databases
+        env:
+          SERVER: ${{ steps.state.outputs.server }}
+          DATABASES: ${{ steps.state.outputs.databases }}
+          APP_DATABASE: ${{ steps.state.outputs.app-database }}
+        run: |
+          exists=no
+          IFS=, read -r -a databases <<< "$DATABASES"
+          for database in "${databases[@]}"; do
+            if [ "${database,,}" = "${TARGET,,}" ]; then
+              exists=yes
+            fi
+          done
+          if [ "${APP_DATABASE,,}" = "${TARGET,,}" ]; then
+            echo "::error::The app uses $TARGET: $ACTION refused, nothing changed."
+            exit 1
+          fi
+          if [ "$ACTION" = "move" ]; then
+            if [ "$exists" = "yes" ]; then
+              echo "::error::The database $TARGET exists already; a move makes a new one. Nothing changed."
+              exit 1
+            fi
+            tier="$(az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$APP_DATABASE" \
+              --query "join(' ', [sku.name, to_string(useFreeLimit)])" -o tsv)"
+            if [ "$tier" != "GP_S_Gen5 true" ]; then
+              echo "::error::The app's database $APP_DATABASE is not on the free tier ($tier); a move runs from the free tier to the free tier. Nothing changed."
+              exit 1
+            fi
+            echo "The target $TARGET is new, and the app's database $APP_DATABASE is on the free tier."
+          elif [ "$exists" = "no" ]; then
+            echo "::error::The database $TARGET does not exist: $ACTION refused, nothing changed."
+            exit 1
+          else
+            echo "The target $TARGET exists, and the app uses $APP_DATABASE."
+          fi
+
+      # The template, with the target added to the databases and the app's database unchanged. The preview must show
+      # exactly one resource to create, the target database, and none to delete, and the target's sku must be the free
+      # tier with AutoPause; otherwise nothing is deployed. The deployment then creates it, and the database Azure made
+      # is read back.
+      - name: Preview, then create the new database
+        if: inputs.action == 'move'
+        env:
+          SERVER: ${{ steps.state.outputs.server }}
+          DATABASES: ${{ steps.state.outputs.databases }}
+          APP_DATABASE: ${{ steps.state.outputs.app-database }}
+          PPA_IMAGE: ${{ steps.state.outputs.image }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: |
+          export PPA_DATABASES="$DATABASES,$TARGET"
+          export PPA_APP_DATABASE="$APP_DATABASE"
+          bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
+          bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/create.parameters.json"
+          deployment="db-move-create-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" \
+            --result-format FullResourcePayloads --no-pretty-print -o json > "$RUNNER_TEMP/create.what-if.json"
+          python3 -c '
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as preview:
+              changes = json.load(preview).get("changes") or []
+          target = "/databases/" + sys.argv[2].lower()
+          counts = {}
+          created, deleted, sku = [], [], None
+          for change in changes:
+              kind = change.get("changeType", "Unknown")
+              counts[kind] = counts.get(kind, 0) + 1
+              resource = change.get("resourceId", "")
+              # The type and name of the resource, from the part of its id after the resource group.
+              parts = resource.split("/providers/", 1)[-1].split("/")
+              resource_type = "/".join([parts[0]] + parts[1::2])
+              resource_name = "/".join(parts[2::2])
+              print(f"what-if: {kind} {resource_type} {resource_name}")
+              if kind == "Create":
+                  created.append(resource)
+                  if resource.lower().endswith(target):
+                      after = change.get("after") or {}
+                      properties = after.get("properties") or {}
+                      sku = ((after.get("sku") or {}).get("name"), properties.get("useFreeLimit"), properties.get("freeLimitExhaustionBehavior"))
+              elif kind == "Delete":
+                  deleted.append(resource)
+          print("what-if counts: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
+          print(f"what-if counts: {len(created)} to create, {len(deleted)} to delete")
+          if len(created) != 1 or sku is None or deleted:
+              print(f"::error::The preview must create one database, {sys.argv[2]}, and delete none: it creates {len(created)} resource(s) and deletes {len(deleted)}.")
+              sys.exit(1)
+          name, free, behavior = sku
+          print(f"what-if: the new database {sys.argv[2]}: sku {name}, useFreeLimit {str(free).lower()}, freeLimitExhaustionBehavior {behavior}")
+          if (name, free, behavior) != ("GP_S_Gen5", True, "AutoPause"):
+              print("::error::The new database is not on the free tier with AutoPause: GP_S_Gen5, useFreeLimit true, freeLimitExhaustionBehavior AutoPause.")
+              sys.exit(1)
+          ' "$RUNNER_TEMP/create.what-if.json" "$TARGET"
+          az deployment group create --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" -o none
+          made="$(az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$TARGET" \
+            --query "join(' ', [sku.name, to_string(useFreeLimit), freeLimitExhaustionBehavior])" -o tsv)"
+          read -r name free behavior <<< "$made"
+          echo "new database $TARGET: sku $name, useFreeLimit $free, freeLimitExhaustionBehavior $behavior"
+          if [ "$made" != "GP_S_Gen5 true AutoPause" ]; then
+            echo "::error::The database Azure made is not on the free tier with AutoPause."
+            exit 1
+          fi
+
+      # As in deploy.yml: the first sign-in's OIDC token expires within minutes, and the database steps need a token
+      # for a resource not yet asked for.
+      - name: Sign in to Azure again for the database steps
+        if: inputs.action != 'retire'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # deploy.yml's step: this run's public address is added for the run, and removed by the last step whatever
+      # happens between; a rule an earlier run left goes first.
+      - name: Open the database's firewall to this runner
+        id: firewall
+        if: inputs.action != 'retire'
+        env:
+          SQL_SERVER: ${{ steps.state.outputs.server }}
+        run: |
+          address="$(curl -sSf --retry 3 --max-time 15 https://checkip.amazonaws.com | tr -d '[:space:]')"
+          if ! python3 -c 'import ipaddress, sys; a = ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version == 4 and a.is_global else 1)' "$address" 2> /dev/null; then
+            echo "::error::The echo service did not answer with one public IPv4 address."
+            exit 1
+          fi
+          stale="$(az sql server firewall-rule list --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --query "[?starts_with(name, 'deploy-run-')].name" -o tsv)"
+          if [ -n "$stale" ]; then
+            while IFS= read -r old; do
+              az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$old"
+              echo "Removed the firewall rule $old an earlier run left."
+            done <<< "$stale"
+          fi
+          rule="deploy-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "rule=$rule" >> "$GITHUB_OUTPUT"
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "$rule" --start-ip-address "$address" --end-ip-address "$address" -o none
+          echo "Firewall rule $rule added for this runner."
+
+      # deploy.yml's step, on the target: until it answers, for at most six minutes.
+      - name: Wait for the target database to answer
+        if: inputs.action != 'retire'
+        shell: pwsh
+        env:
+          SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Data.SqlClient
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
+          Write-Output "::add-mask::$token"
+          $connectionString = "Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:TARGET);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60"
+          $deadline = (Get-Date).AddMinutes(6)
+          while ($true) {
+            $connection = [System.Data.SqlClient.SqlConnection]::new($connectionString)
+            $connection.AccessToken = $token
+            try {
+              $connection.Open()
+              Write-Output 'The target database answers.'
+              break
+            } catch {
+              if ((Get-Date) -ge $deadline) { throw }
+              Write-Output "Not yet: $($_.Exception.Message)"
+              Start-Sleep -Seconds 15
+            } finally {
+              $connection.Dispose()
+            }
+          }
+
+      - name: Apply the migrations to the target
+        if: inputs.action == 'move'
+        env:
+          AZURE_TOKEN_CREDENTIALS: AzureCliCredential
+          SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+        run: |
+          "$RUNNER_TEMP/efbundle" --connection "Server=tcp:$SQL_FQDN,1433;Database=$TARGET;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
+
+      # A switch's target must be what the app can serve: at the last migration of the database the app uses now, and
+      # holding the tenants. Read with the deploy identity's Entra token; nothing is written.
+      - name: Check the target is migrated and holds the tenants
+        if: inputs.action == 'switch'
+        shell: pwsh
+        env:
+          SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+          APP_DATABASE: ${{ steps.state.outputs.app-database }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Data.SqlClient
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
+          Write-Output "::add-mask::$token"
+          function Read-Database([string] $database) {
+            $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$database;Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
+            $connection.AccessToken = $token
+            try {
+              $connection.Open()
+              $command = $connection.CreateCommand()
+              $command.CommandText = "SELECT (SELECT MAX([MigrationId]) FROM [dbo].[__EFMigrationsHistory]), (SELECT COUNT_BIG(*) FROM [dbo].[Tenants]);"
+              $reader = $command.ExecuteReader()
+              [void]$reader.Read()
+              $migration = if ($reader.IsDBNull(0)) { '' } else { $reader.GetString(0) }
+              return [pscustomobject]@{ Migration = $migration; Tenants = $reader.GetInt64(1) }
+            } finally {
+              $connection.Dispose()
+            }
+          }
+          $current = Read-Database $env:APP_DATABASE
+          $target = Read-Database $env:TARGET
+          Write-Output "The app's database $($env:APP_DATABASE) is at $($current.Migration); the target $($env:TARGET) is at $($target.Migration) and holds $($target.Tenants) tenant(s)."
+          if ($target.Migration -ne $current.Migration -or -not $target.Migration) {
+            throw "The target is not at the last migration of the database the app uses; nothing changed."
+          }
+          if ($target.Tenants -lt 1) {
+            throw "The target holds no tenant; nothing changed."
+          }
+
+      # deploy.yml's step, on the target: the web app's managed identity becomes a database user with read and write
+      # only, replaced when an earlier app's user of the same name has another identity.
+      - name: Create the app's database user if absent
+        if: inputs.action != 'retire'
+        shell: pwsh
+        env:
+          SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+          APP_ID: ${{ steps.state.outputs.app-id }}
+          APP_NAME: ${{ steps.state.outputs.app-name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Data.SqlClient
+          $clientId = az rest --method get --url "https://management.azure.com$($env:APP_ID)/providers/Microsoft.ManagedIdentity/identities/default?api-version=2024-11-30" --query properties.clientId -o tsv
+          if ($LASTEXITCODE -ne 0) { throw "The web app's managed identity could not be read." }
+          $clientId = [guid]::Parse($clientId.Trim())
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
+          Write-Output "::add-mask::$token"
+          $sql = @'
+          SET XACT_ABORT ON;
+          BEGIN TRANSACTION;
+          DECLARE @sid varbinary(16) = CONVERT(varbinary(16), @clientId);
+          DECLARE @existing varbinary(85) = (SELECT sid FROM sys.database_principals WHERE name = @name);
+          DECLARE @command nvarchar(max);
+          IF @existing IS NOT NULL AND @existing <> @sid
+          BEGIN
+              SET @command = N'DROP USER ' + QUOTENAME(@name) + N';';
+              EXEC (@command);
+              PRINT N'Replaced the user of an earlier app with another identity.';
+              SET @existing = NULL;
+          END;
+          IF @existing IS NULL
+          BEGIN
+              SET @command = N'CREATE USER ' + QUOTENAME(@name) + N' WITH SID = ' + CONVERT(nvarchar(max), @sid, 1) + N', TYPE = E;';
+              EXEC (@command);
+              PRINT N'Created the app''s database user.';
+          END;
+          DECLARE @others nvarchar(max) = (
+              SELECT STRING_AGG(r.name, N', ')
+              FROM sys.database_role_members AS m
+              JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+              JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
+              WHERE u.name = @name AND r.name NOT IN (N'db_datareader', N'db_datawriter'));
+          IF @others IS NOT NULL
+          BEGIN
+              DECLARE @message nvarchar(2048) = N'The app''s database user holds roles beyond read and write: ' + @others;
+              THROW 50000, @message, 1;
+          END;
+          DECLARE @role sysname;
+          DECLARE roles CURSOR LOCAL FAST_FORWARD FOR
+              SELECT role FROM (VALUES (N'db_datareader'), (N'db_datawriter')) AS wanted(role)
+              WHERE NOT EXISTS (
+                  SELECT 1
+                  FROM sys.database_role_members AS m
+                  JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+                  JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
+                  WHERE u.name = @name AND r.name = wanted.role);
+          OPEN roles;
+          FETCH NEXT FROM roles INTO @role;
+          WHILE @@FETCH_STATUS = 0
+          BEGIN
+              SET @command = N'ALTER ROLE ' + QUOTENAME(@role) + N' ADD MEMBER ' + QUOTENAME(@name) + N';';
+              EXEC (@command);
+              PRINT N'Added the user to ' + @role + N'.';
+              FETCH NEXT FROM roles INTO @role;
+          END;
+          CLOSE roles;
+          DEALLOCATE roles;
+          COMMIT;
+          '@
+          $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:TARGET);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
+          $connection.AccessToken = $token
+          $connection.add_InfoMessage({ param($source, $info) Write-Output $info.Message })
+          try {
+            $connection.Open()
+            $command = $connection.CreateCommand()
+            $command.CommandText = $sql
+            [void]$command.Parameters.Add('@name', [System.Data.SqlDbType]::NVarChar, 128)
+            $command.Parameters['@name'].Value = $env:APP_NAME
+            [void]$command.Parameters.Add('@clientId', [System.Data.SqlDbType]::UniqueIdentifier)
+            $command.Parameters['@clientId'].Value = $clientId
+            [void]$command.ExecuteNonQuery()
+            Write-Output "The database user $($env:APP_NAME) has db_datareader and db_datawriter only on $($env:TARGET)."
+          } finally {
+            $connection.Dispose()
+          }
+
+      # The copy job (src/PpaSettlement.Move): from the database the app uses to the target, as the deploy identity.
+      # It refuses unless both stand at its last migration and the target is empty, copies every table in one
+      # transaction, and prints one comparison line per table. It commits only when every table is equal, and exits 0
+      # only then: 1 a table differs, 2 refused, 3 another failure, each leaving the target empty and the app untouched.
+      - name: Copy the data to the target and compare
+        id: copy
+        if: inputs.action == 'move'
+        env:
+          AZURE_TOKEN_CREDENTIALS: AzureCliCredential
+          SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+          APP_DATABASE: ${{ steps.state.outputs.app-database }}
+        run: |
+          export ConnectionStrings__Source="Server=tcp:$SQL_FQDN,1433;Database=$APP_DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
+          export ConnectionStrings__Target="Server=tcp:$SQL_FQDN,1433;Database=$TARGET;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
+          dotnet "$RUNNER_TEMP/move/PpaSettlement.Move.dll"
+
+      # The switch runs only when every step before it succeeded: for a move, the copy among them, which exits 0 only
+      # when every table is equal. The template, with the app's database set to the target, is previewed, then the app
+      # is stopped, the deployment changes the app's connection setting and moves the allowance alert to the target,
+      # and the app is started, so the smoke test meets only a process started after the switch. A failed deployment
+      # starts the app again before the step fails. The setting is then read back: it must name the target.
+      - name: Switch the app to the target database
+        if: success() && (inputs.action == 'move' || inputs.action == 'switch')
+        env:
+          SERVER: ${{ steps.state.outputs.server }}
+          APP_NAME: ${{ steps.state.outputs.app-name }}
+          PPA_IMAGE: ${{ steps.state.outputs.image }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: |
+          list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$SERVER" --query "[?name != 'master'].name" -o tsv)"
+          PPA_DATABASES="$(paste -sd, <<< "$list")"
+          export PPA_DATABASES
+          export PPA_APP_DATABASE="$TARGET"
+          bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
+          bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/switch.parameters.json"
+          deployment="db-move-switch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/switch.parameters.json"
+          start_app() {
+            for try in 1 2 3; do
+              if az webapp start --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::The app could not be started again."
+            return 1
+          }
+          az webapp stop --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none
+          echo "The app is stopped."
+          if ! az deployment group create --resource-group "$RESOURCE_GROUP" --name "$deployment" \
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/switch.parameters.json" -o none; then
+            echo "::error::The switch's deployment failed; the app is started again."
+            start_app || true
+            exit 1
+          fi
+          start_app
+          echo "The app is started."
+          setting="$(az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "[?name=='ConnectionStrings__Settlement'].value | [0]" -o tsv)"
+          database="$(python3 -c 'import sys; parts = [p.split("=", 1) for p in sys.argv[1].split(";") if "=" in p]; d = {k.strip().lower(): v.strip() for k, v in parts}; print(d.get("database") or d.get("initial catalog") or "")' "$setting")"
+          echo "switch: the app's connection setting names database $database"
+          if [ "${database,,}" != "${TARGET,,}" ]; then
+            echo "::error::The app's connection setting names $database, not the target $TARGET."
+            exit 1
+          fi
+
+      # deploy.yml's smoke test, after the switch: /health answers 200 once the restarted app is up (a free plan's cold
+      # start can take minutes), a missing path answers 404 as a problem document, and a data route, which reads the
+      # target database, answers 200 with a JSON array.
+      - name: Smoke test the app on the target database
+        if: success() && (inputs.action == 'move' || inputs.action == 'switch')
+        env:
+          HOST: ${{ steps.state.outputs.host }}
+        run: |
+          base="https://$HOST"
+          for attempt in $(seq 1 60); do
+            status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$base/health" || true)"
+            if [ "$status" = "200" ]; then
+              echo "/health answered 200 (attempt $attempt)."
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "::error::/health did not answer 200 within ten minutes (last status $status)."
+              exit 1
+            fi
+            sleep 10
+          done
+
+          headers="$RUNNER_TEMP/missing.headers"
+          status="$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time 60 "$base/no-such-path-$GITHUB_RUN_ID")"
+          type="$(grep -i '^content-type:' "$headers" | tail -n 1 | cut -d: -f2- | tr -d ' \r')"
+          if [ "$status" != "404" ] || [[ "$type" != application/problem+json* ]]; then
+            echo "::error::A missing path answered $status with $type, not 404 with application/problem+json."
+            exit 1
+          fi
+          echo "A missing path answered 404 with $type."
+
+          body="$RUNNER_TEMP/customers.json"
+          status="$(curl -s -o "$body" -w '%{http_code}' --max-time 120 "$base/t/tenant-a/customers")"
+          if [ "$status" != "200" ] || ! jq -e 'type == "array"' "$body" > /dev/null; then
+            echo "::error::/t/tenant-a/customers answered $status, not 200 with a JSON array."
+            exit 1
+          fi
+          echo "smoke: /t/tenant-a/customers answered 200 with $(jq length "$body") customer(s), the app on database $TARGET"
+
+      - name: Remove the runner's firewall rule
+        if: always() && steps.firewall.outputs.rule != ''
+        env:
+          SQL_SERVER: ${{ steps.state.outputs.server }}
+          RULE: ${{ steps.firewall.outputs.rule }}
+        run: |
+          az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$RULE"
+          echo "Firewall rule $RULE removed."
+
+      # The guard reads the app's connection setting again, now, and refuses when it names the target or cannot be
+      # read: a switch since the run's first read cannot slip through. Then the target is deleted. Its backups stay for
+      # their retention, from which it can be restored as a new, billed database (docs/deployment.md).
+      - name: Delete the target database, unless the app uses it
+        if: inputs.action == 'retire'
+        env:
+          SERVER: ${{ steps.state.outputs.server }}
+          APP_NAME: ${{ steps.state.outputs.app-name }}
+        run: |
+          setting="$(az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "[?name=='ConnectionStrings__Settlement'].value | [0]" -o tsv)"
+          database="$(python3 -c 'import sys; parts = [p.split("=", 1) for p in sys.argv[1].split(";") if "=" in p]; d = {k.strip().lower(): v.strip() for k, v in parts}; print(d.get("database") or d.get("initial catalog") or "")' "$setting")"
+          if [ -z "$database" ]; then
+            echo "::error::The app's connection setting names no database; retire refused, nothing deleted."
+            exit 1
+          fi
+          echo "retire: the app's connection setting names database $database"
+          if [ "${database,,}" = "${TARGET,,}" ]; then
+            echo "::error::The app uses $TARGET; retire refused, nothing deleted."
+            exit 1
+          fi
+          az sql db delete --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$TARGET" --yes
+          echo "retire: deleted the database $TARGET."
+          echo "Its backups stay for their retention; to restore it as a new, billed database: az sql db list-deleted, then az sql db restore --deleted-time (docs/deployment.md, \"Moving the database\")."

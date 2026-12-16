@@ -1,15 +1,19 @@
-// The SQL server, signed in to through Microsoft Entra only, and the settlement database on the free tier.
+// The SQL server, signed in to through Microsoft Entra only, and its databases on the free tier: the one the web app
+// uses, and any other a database move has made and not yet retired.
 
 @description('The SQL server\'s name, unique across Azure.')
 param serverName string
 
-@description('The settlement database\'s name.')
-param databaseName string
+@description('The databases that exist on the server, each declared so a deployment keeps it.')
+param databaseNames array
 
-@description('The Azure region of the server and its database.')
+@description('The database the web app uses: the hosting profile sets its sku. Declared even when databaseNames lacks it.')
+param appDatabaseName string
+
+@description('The Azure region of the server and its databases.')
 param location string
 
-@description('The hosting profile, which sets the database\'s sku: free is the free tier, paid is Basic.')
+@description('The hosting profile, which sets the sku of the app\'s database: free is the free tier, paid is Basic. Every other database stays on the free tier.')
 @allowed([
   'free'
   'paid'
@@ -81,12 +85,18 @@ var basic = {
   }
 }
 
-var databaseTier = profile == 'paid' ? basic : freeTier
+var appTier = profile == 'paid' ? basic : freeTier
 
-resource database 'Microsoft.Sql/servers/databases@2023-08-01' = {
-  parent: sqlServer
-  name: databaseName
-  location: location
-  sku: databaseTier.sku
-  properties: databaseTier.properties
-}
+// The list and the app's database, each name once. The free tier allows ten free databases in a subscription; a move
+// holds two until it retires the old one.
+var databases = union(databaseNames, [appDatabaseName])
+
+resource database 'Microsoft.Sql/servers/databases@2023-08-01' = [
+  for databaseName in databases: {
+    parent: sqlServer
+    name: databaseName
+    location: location
+    sku: databaseName == appDatabaseName ? appTier.sku : freeTier.sku
+    properties: databaseName == appDatabaseName ? appTier.properties : freeTier.properties
+  }
+]

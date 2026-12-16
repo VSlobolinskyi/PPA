@@ -35,6 +35,18 @@ param sqlAdminGroupName string
 @description('The address the alerts write to, the owner\'s. Secure, so a deployment\'s record keeps no copy of it.')
 param alertEmail string
 
+// The databases are two parameters, read from Azure before each deployment by the deploy and the database move
+// workflows: the server's databases, and the one the web app's connection setting names. A deployment therefore
+// declares every database that exists and keeps the app on the one it uses, so a deploy after a database move stays
+// on the moved-to database. The move adds its new database to the first list, then switches the second.
+@description('The databases that exist on the SQL server, each declared so a deployment keeps it. A database the list lacks is not deleted: the deployment is incremental. The first deployment names the one it creates.')
+param databaseNames array
+
+@description('The database the web app uses, its connection setting\'s Database. Declared even when databaseNames lacks it.')
+@minLength(1)
+@maxLength(128)
+param appDatabaseName string
+
 // Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.
 // Two values come from another module's output, which a preview shows as not yet known: the Application Insights
 // connection string, a secure output of the observability module, which the web app waits for; and the web app's
@@ -42,7 +54,6 @@ param alertEmail string
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
 var siteName = 'app-${name}-${suffix}'
-var databaseName = 'sqldb-${name}'
 // A vault's name is global too, of 3 to 24 characters: 'kv-', the stem, '-' and the 13-character suffix, 20 for 'ppa'.
 var vaultName = 'kv-${name}-${suffix}'
 var demoSecretName = 'demo-value'
@@ -60,7 +71,8 @@ module sql 'modules/sql.bicep' = {
   name: 'sql'
   params: {
     serverName: sqlServerName
-    databaseName: databaseName
+    databaseNames: databaseNames
+    appDatabaseName: appDatabaseName
     location: location
     profile: profile
     adminGroupId: sqlAdminGroupId
@@ -77,7 +89,7 @@ module app 'modules/app.bicep' = {
     profile: profile
     image: image
     sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
-    databaseName: databaseName
+    databaseName: appDatabaseName
     appInsightsConnectionString: observability.outputs.appInsightsConnectionString
     keyVaultName: vaultName
     demoSecretName: demoSecretName
@@ -98,13 +110,14 @@ module keyVault 'modules/keyvault.bicep' = {
   }
 }
 
-// The database's id is built from its names, known before the deployment runs, so the preview shows the alert's scope;
-// the module waits for the database itself.
+// The alert watches the database the app uses; a database move's switch moves it with the app. The database's id is
+// built from its names, known before the deployment runs, so the preview shows the alert's scope; the module waits for
+// the database itself.
 module alerts 'modules/alerts.bicep' = {
   name: 'alerts'
   params: {
     name: name
-    databaseId: resourceId('Microsoft.Sql/servers/databases', sqlServerName, databaseName)
+    databaseId: resourceId('Microsoft.Sql/servers/databases', sqlServerName, appDatabaseName)
     profile: profile
     alertEmail: alertEmail
   }
@@ -119,8 +132,8 @@ output appHostName string = app.outputs.hostName
 @description('The SQL server\'s name.')
 output sqlServerName string = sqlServerName
 
-@description('The settlement database\'s name.')
-output databaseName string = databaseName
+@description('The name of the database the web app uses.')
+output databaseName string = appDatabaseName
 
 @description('The principal id of the web app\'s system-assigned identity, which the deploy workflow makes a database user in a later step; this template creates no database user.')
 output appPrincipalId string = app.outputs.principalId
