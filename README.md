@@ -43,11 +43,14 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   requests per route per hour. App Service's health check calls `/health`, which reads no database. A Key Vault in RBAC
   mode holds one demonstration value, not a secret the service needs: a new GUID generated at each deploy, so each
   deploy adds a new version of it and no file holds it. The app's managed identity holds only Key Vault Secrets User
-  on that vault, App Service reads the value into an app setting through a Key Vault reference, and the API logs at
-  start-up only whether it resolved, never the value. It costs nothing a month beyond Key Vault's charge per
-  operation, a fraction of a cent a month at this use. Bicep describes it (`infra/`), and GitHub Actions deploys every
-  push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each resource's cost, the one-time setup, the deploy's
-  steps and the first deploy's measurements.
+  on that vault. App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference,
+  which the API reads as `Demo:VaultValue` (the same setting: `__` stands for `:` in an environment variable), and
+  the API logs at start-up only whether it resolved, never the value. The deploy's refresh (step 8 of "What a deploy
+  runs" in `docs/deployment.md`) has App Service resolve it once the app's role is in place; without it, App Service
+  resolves it again at the app's next start, or within 24 hours. It costs nothing a month beyond Key Vault's charge
+  per operation, an estimated fraction of a cent a month at this use. Bicep describes it (`infra/`), and GitHub
+  Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
+  resource's cost, the one-time setup, the deploy's steps and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
