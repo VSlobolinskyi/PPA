@@ -39,7 +39,7 @@ param alertEmail string
 // workflows: the server's databases, and the one the web app's connection setting names. A deployment therefore
 // declares every database that exists and keeps the app on the one it uses, so a deploy after a database move stays
 // on the moved-to database. The move adds its new database to the first list, then switches the second.
-@description('The databases that exist on the SQL server, each declared so a deployment keeps it. A database the list lacks is not deleted: the deployment is incremental. The first deployment names the one it creates.')
+@description('The free-tier databases that exist on the SQL server, each declared on the free tier so a deployment keeps it. A database the list lacks, one of another tier among them, is not deleted: the deployment is incremental. The first deployment names the one it creates.')
 param databaseNames array
 
 @description('The database the web app uses, its connection setting\'s Database. Declared even when databaseNames lacks it.')

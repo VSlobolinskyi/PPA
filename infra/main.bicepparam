@@ -13,7 +13,7 @@ param image = readEnvironmentVariable('PPA_IMAGE')
 param sqlAdminGroupId = readEnvironmentVariable('SQL_ADMIN_GROUP_ID')
 param sqlAdminGroupName = readEnvironmentVariable('SQL_ADMIN_GROUP_NAME')
 
-// The databases that exist on the SQL server, comma-separated, and the one the web app uses: the deploy and the
+// The free-tier databases on the SQL server, comma-separated, and the one the web app uses: the deploy and the
 // database move workflows read both from Azure before each deployment (the server's database list, and the app's
 // connection setting). A first deployment, with no server yet, names the database it creates in both.
 param databaseNames = split(readEnvironmentVariable('PPA_DATABASES'), ',')

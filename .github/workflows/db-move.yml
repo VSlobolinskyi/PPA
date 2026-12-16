@@ -229,44 +229,54 @@ jobs:
             echo "app-database=$APP_DATABASE"
           } >> "$GITHUB_OUTPUT"
 
-      # Names compare as SQL Server compares them, without regard to case. A move needs a target that does not exist
-      # and an app on a free-tier database: the move is free tier to free tier, and the paid profile is not moved from.
-      # A switch and a retire need a target that exists and that the app does not use.
+      # Names compare as SQL Server compares them, without regard to case, and the later steps use the target's name as
+      # the server lists it. A move needs a target that does not exist and an app on a free-tier database: the move is
+      # free tier to free tier, and the paid profile is not moved from. A switch needs a free-tier database that exists
+      # and that the app does not use: a database restored from a backup is never free tier, and is for reading its
+      # data back. A retire needs a database that exists, of any tier, and that the app does not use. Free tier is read
+      # as useFreeLimit alone: Azure gives the sku's name with its capacity (GP_S_Gen5_2), the template without it.
       - name: Check the target against the databases
+        id: check
         env:
           SERVER: ${{ steps.state.outputs.server }}
-          DATABASES: ${{ steps.state.outputs.databases }}
           APP_DATABASE: ${{ steps.state.outputs.app-database }}
         run: |
-          exists=no
-          IFS=, read -r -a databases <<< "$DATABASES"
-          for database in "${databases[@]}"; do
-            if [ "${database,,}" = "${TARGET,,}" ]; then
-              exists=yes
+          list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$SERVER" --query "[?name != 'master'].name" -o tsv)"
+          found=""
+          while IFS= read -r database; do
+            if [ -n "$database" ] && [ "${database,,}" = "${TARGET,,}" ]; then
+              found="$database"
             fi
-          done
+          done <<< "$list"
           if [ "${APP_DATABASE,,}" = "${TARGET,,}" ]; then
-            echo "::error::The app uses $TARGET: $ACTION refused, nothing changed."
+            echo "::error::The app uses $APP_DATABASE: $ACTION refused, nothing changed."
             exit 1
           fi
+          free() {
+            az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$1" --query "to_string(useFreeLimit)" -o tsv
+          }
           if [ "$ACTION" = "move" ]; then
-            if [ "$exists" = "yes" ]; then
-              echo "::error::The database $TARGET exists already; a move makes a new one. Nothing changed."
+            if [ -n "$found" ]; then
+              echo "::error::The database $found exists already; a move makes a new one. Nothing changed."
               exit 1
             fi
-            tier="$(az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$APP_DATABASE" \
-              --query "join(' ', [sku.name, to_string(useFreeLimit)])" -o tsv)"
-            if [ "$tier" != "GP_S_Gen5 true" ]; then
-              echo "::error::The app's database $APP_DATABASE is not on the free tier ($tier); a move runs from the free tier to the free tier. Nothing changed."
+            if [ "$(free "$APP_DATABASE")" != "true" ]; then
+              echo "::error::The app's database $APP_DATABASE is not on the free tier; a move runs from the free tier to the free tier. Nothing changed."
               exit 1
             fi
-            echo "The target $TARGET is new, and the app's database $APP_DATABASE is on the free tier."
-          elif [ "$exists" = "no" ]; then
+            target="$TARGET"
+            echo "The target $target is new, and the app's database $APP_DATABASE is on the free tier."
+          elif [ -z "$found" ]; then
             echo "::error::The database $TARGET does not exist: $ACTION refused, nothing changed."
             exit 1
+          elif [ "$ACTION" = "switch" ] && [ "$(free "$found")" != "true" ]; then
+            echo "::error::The database $found is not on the free tier; the app switches to free-tier databases only. A database restored from a backup is for reading its data back. Nothing changed."
+            exit 1
           else
-            echo "The target $TARGET exists, and the app uses $APP_DATABASE."
+            target="$found"
+            echo "The target $target exists, and the app uses $APP_DATABASE."
           fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
 
       # The template, with the target added to the databases and the app's database unchanged. The preview must show
       # exactly one resource to create, the target database, and none to delete, and the target's sku must be the free
@@ -282,6 +292,7 @@ jobs:
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           export PPA_DATABASES="$DATABASES,$TARGET"
           export PPA_APP_DATABASE="$APP_DATABASE"
@@ -291,48 +302,16 @@ jobs:
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
             --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" \
             --result-format FullResourcePayloads --no-pretty-print -o json > "$RUNNER_TEMP/create.what-if.json"
-          python3 -c '
-          import json, sys
-          with open(sys.argv[1], encoding="utf-8") as preview:
-              changes = json.load(preview).get("changes") or []
-          target = "/databases/" + sys.argv[2].lower()
-          counts = {}
-          created, deleted, sku = [], [], None
-          for change in changes:
-              kind = change.get("changeType", "Unknown")
-              counts[kind] = counts.get(kind, 0) + 1
-              resource = change.get("resourceId", "")
-              # The type and name of the resource, from the part of its id after the resource group.
-              parts = resource.split("/providers/", 1)[-1].split("/")
-              resource_type = "/".join([parts[0]] + parts[1::2])
-              resource_name = "/".join(parts[2::2])
-              print(f"what-if: {kind} {resource_type} {resource_name}")
-              if kind == "Create":
-                  created.append(resource)
-                  if resource.lower().endswith(target):
-                      after = change.get("after") or {}
-                      properties = after.get("properties") or {}
-                      sku = ((after.get("sku") or {}).get("name"), properties.get("useFreeLimit"), properties.get("freeLimitExhaustionBehavior"))
-              elif kind == "Delete":
-                  deleted.append(resource)
-          print("what-if counts: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
-          print(f"what-if counts: {len(created)} to create, {len(deleted)} to delete")
-          if len(created) != 1 or sku is None or deleted:
-              print(f"::error::The preview must create one database, {sys.argv[2]}, and delete none: it creates {len(created)} resource(s) and deletes {len(deleted)}.")
-              sys.exit(1)
-          name, free, behavior = sku
-          print(f"what-if: the new database {sys.argv[2]}: sku {name}, useFreeLimit {str(free).lower()}, freeLimitExhaustionBehavior {behavior}")
-          if (name, free, behavior) != ("GP_S_Gen5", True, "AutoPause"):
-              print("::error::The new database is not on the free tier with AutoPause: GP_S_Gen5, useFreeLimit true, freeLimitExhaustionBehavior AutoPause.")
-              sys.exit(1)
-          ' "$RUNNER_TEMP/create.what-if.json" "$TARGET"
+          python3 .github/scripts/what_if_gate.py "$RUNNER_TEMP/create.what-if.json" --create "$TARGET"
           az deployment group create --resource-group "$RESOURCE_GROUP" --name "$deployment" \
             --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" -o none
           made="$(az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$TARGET" \
-            --query "join(' ', [sku.name, to_string(useFreeLimit), freeLimitExhaustionBehavior])" -o tsv)"
-          read -r name free behavior <<< "$made"
-          echo "new database $TARGET: sku $name, useFreeLimit $free, freeLimitExhaustionBehavior $behavior"
-          if [ "$made" != "GP_S_Gen5 true AutoPause" ]; then
+            --query "join(' ', [sku.name, to_string(sku.capacity), to_string(useFreeLimit), freeLimitExhaustionBehavior])" -o tsv)"
+          read -r name capacity free behavior <<< "$made"
+          # Azure gives the sku's name with its capacity (GP_S_Gen5_2); the template and the preview give it without.
+          name="${name%_"$capacity"}"
+          echo "new database $TARGET: sku $name, capacity $capacity, useFreeLimit $free, freeLimitExhaustionBehavior $behavior"
+          if [ "$name $free $behavior" != "GP_S_Gen5 true AutoPause" ]; then
             echo "::error::The database Azure made is not on the free tier with AutoPause."
             exit 1
           fi
@@ -380,6 +359,7 @@ jobs:
         shell: pwsh
         env:
           SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.Data.SqlClient
@@ -409,6 +389,7 @@ jobs:
         env:
           AZURE_TOKEN_CREDENTIALS: AzureCliCredential
           SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           "$RUNNER_TEMP/efbundle" --connection "Server=tcp:$SQL_FQDN,1433;Database=$TARGET;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
 
@@ -420,6 +401,7 @@ jobs:
         env:
           SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
           APP_DATABASE: ${{ steps.state.outputs.app-database }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.Data.SqlClient
@@ -460,13 +442,15 @@ jobs:
           SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
           APP_ID: ${{ steps.state.outputs.app-id }}
           APP_NAME: ${{ steps.state.outputs.app-name }}
-          DATABASE: ${{ env.TARGET }}
+          DATABASE: ${{ steps.check.outputs.target }}
         run: ./.github/scripts/database-user.ps1
 
       # The copy job (src/PpaSettlement.Move): from the database the app uses to the target, as the deploy identity.
       # It refuses unless both stand at its last migration and the target is empty, copies every table in one
-      # transaction, and prints one comparison line per table. It commits only when every table is equal, and exits 0
-      # only then: 1 a table differs, 2 refused, 3 another failure, each leaving the target empty and the app untouched.
+      # transaction, and prints one comparison line per table (row count and SHA-256). It commits only when every table
+      # is equal, and exits 0 only then. 1 a table differs, 2 refused, 3 another failure: nothing committed, the target
+      # empty. 4: the copy is committed, or its commit's outcome is unknown, and its check after the commit failed or
+      # found a difference: do not switch to it; retire it. Any code but 0 stops the run here, the app untouched.
       - name: Copy the data to the target and compare
         id: copy
         if: inputs.action == 'move'
@@ -474,35 +458,42 @@ jobs:
           AZURE_TOKEN_CREDENTIALS: AzureCliCredential
           SQL_FQDN: ${{ steps.state.outputs.sql-fqdn }}
           APP_DATABASE: ${{ steps.state.outputs.app-database }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           export ConnectionStrings__Source="Server=tcp:$SQL_FQDN,1433;Database=$APP_DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
           export ConnectionStrings__Target="Server=tcp:$SQL_FQDN,1433;Database=$TARGET;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
           dotnet "$RUNNER_TEMP/move/PpaSettlement.Move.dll"
 
       # The switch runs only when every step before it succeeded: for a move, the copy among them, which exits 0 only
-      # when every table is equal. The template, with the app's database set to the target, is previewed, then the app
-      # is stopped, the deployment changes the app's connection setting and moves the allowance alert to the target,
-      # and the app is started, so the smoke test meets only a process started after the switch. A failed deployment
-      # starts the app again before the step fails. The setting is then read back: it must name the target.
+      # when every table is equal. The template, with the server's free-tier databases and the app's database set to
+      # the target, is previewed, and the switch goes on only when the preview creates nothing and deletes nothing: a
+      # pending change of the template on main is deploy.yml's. Then the app is stopped, the deployment changes the
+      # app's connection setting, moves the allowance alert to the target and writes a new version of the vault's
+      # demonstration value (as every deployment of the template does), and the app is started, so the smoke test
+      # meets only a process started after the switch. A failed deployment starts the app again before the step fails.
+      # The setting is then read back: it must name the target.
       - name: Switch the app to the target database
         if: success() && (inputs.action == 'move' || inputs.action == 'switch')
         env:
-          SERVER: ${{ steps.state.outputs.server }}
           APP_NAME: ${{ steps.state.outputs.app-name }}
           PPA_IMAGE: ${{ steps.state.outputs.image }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
-          list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$SERVER" --query "[?name != 'master'].name" -o tsv)"
-          PPA_DATABASES="$(paste -sd, <<< "$list")"
+          # The free-tier databases now, the move's new one among them: deploy.yml's read, into a file of its own.
+          GITHUB_OUTPUT="$RUNNER_TEMP/switch.read" bash .github/scripts/read-databases.sh
+          PPA_DATABASES="$(sed -n 's/^databases=//p' "$RUNNER_TEMP/switch.read")"
           export PPA_DATABASES
           export PPA_APP_DATABASE="$TARGET"
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
           bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/switch.parameters.json"
           deployment="db-move-switch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
-            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/switch.parameters.json"
+            --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/switch.parameters.json" \
+            --no-pretty-print -o json > "$RUNNER_TEMP/switch.what-if.json"
+          python3 .github/scripts/what_if_gate.py "$RUNNER_TEMP/switch.what-if.json" --switch
           start_app() {
             for try in 1 2 3; do
               if az webapp start --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
@@ -537,7 +528,7 @@ jobs:
         if: success() && (inputs.action == 'move' || inputs.action == 'switch')
         env:
           HOST: ${{ steps.state.outputs.host }}
-          SMOKE_DATABASE: ${{ env.TARGET }}
+          SMOKE_DATABASE: ${{ steps.check.outputs.target }}
         run: bash .github/scripts/smoke-test.sh
 
       - name: Remove the runner's firewall rule
@@ -558,6 +549,7 @@ jobs:
         env:
           SERVER: ${{ steps.state.outputs.server }}
           APP_NAME: ${{ steps.state.outputs.app-name }}
+          TARGET: ${{ steps.check.outputs.target }}
         run: |
           if ! database="$(bash .github/scripts/app-database.sh)"; then
             echo "::error::The app's connection setting could not be read as a database's name; retire refused, nothing deleted."

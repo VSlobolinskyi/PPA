@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the deployment and the database move start from: the SQL server sql-ppa-* and the web app app-ppa-* in the
-# resource group (none or one of each; more fails), the server's databases, and the one the app's connection setting
-# names. deploy.yml and db-move.yml run it before each preview, so the template keeps every database and the app on
+# resource group (none or one of each; more fails), the server's free-tier databases, and the one the app's connection
+# setting names. deploy.yml and db-move.yml run it before each preview, so the template keeps every database and the app on
 # its own.
 #
 # From the environment: RESOURCE_GROUP; DEFAULT_DATABASE, the database named when no server or app exists yet (the
@@ -28,13 +28,25 @@ fi
 server="${servers[0]:-}"
 app="${apps[0]:-}"
 
-databases=()
+# The free-tier databases only: the template declares each listed one on the free tier, which a database of another
+# tier (one restored from a backup is never free) would refuse. Any other database is left as it is: the deployment
+# is incremental, so a database the template does not declare stays.
+listed=()
 if [ -n "$server" ]; then
-  list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$server" --query "[?name != 'master'].name" -o tsv)"
+  list="$(az sql db list --resource-group "$RESOURCE_GROUP" --server "$server" \
+    --query "[?name != 'master' && useFreeLimit].name" -o tsv)"
   if [ -n "$list" ]; then
-    mapfile -t databases <<< "$list"
+    mapfile -t listed <<< "$list"
   fi
 fi
+databases=()
+for database in "${listed[@]}"; do
+  if [[ "$database" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]; then
+    databases+=("$database")
+  else
+    echo "::notice::The database '$database' is left out of the template's list: its name is not of the expected form. The deployment leaves it as it is."
+  fi
+done
 app_database="${DEFAULT_DATABASE:-}"
 if [ -n "$app" ]; then
   app_database="$(APP_NAME="$app" bash "$here/app-database.sh")"
@@ -42,14 +54,8 @@ fi
 if [ "${#databases[@]}" -eq 0 ] && [ -n "$app_database" ]; then
   databases=("$app_database")
 fi
-for database in "${databases[@]}"; do
-  if [[ ! "$database" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]; then
-    echo "::error::A database name read from Azure is not of the expected form: $database"
-    exit 1
-  fi
-done
 joined="$(IFS=,; echo "${databases[*]}")"
-echo "The server's databases: $joined. The app uses $app_database."
+echo "The server's free-tier databases: $joined. The app uses $app_database."
 {
   echo "server=$server"
   echo "app-name=$app"

@@ -212,10 +212,11 @@ jobs:
           echo "The infrastructure step keeps $image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      # The template declares the databases that exist and keeps the app on the one its connection setting names, so a
-      # deploy after a database move (db-move.yml) stays on the moved-to database and never switches back. On the first
-      # deployment no server or app exists yet, and the one database the deployment creates is sqldb-ppa. Only the
-      # database's name is read from the setting; the setting itself is never printed.
+      # The template declares the free-tier databases that exist and keeps the app on the one its connection setting
+      # names, so a deploy after a database move (db-move.yml) stays on the moved-to database and never switches back.
+      # A database of another tier is left out of the list and left as it is. On the first deployment no server or app
+      # exists yet, and the one database the deployment creates is sqldb-ppa. Only the database's name is read from the
+      # setting; the setting itself is never printed (.github/scripts/read-databases.sh).
       - name: Read the databases that exist and the one the app uses
         id: databases
         env:

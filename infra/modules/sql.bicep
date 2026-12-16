@@ -4,7 +4,7 @@
 @description('The SQL server\'s name, unique across Azure.')
 param serverName string
 
-@description('The databases that exist on the server, each declared so a deployment keeps it.')
+@description('The free-tier databases that exist on the server, each declared on the free tier so a deployment keeps it.')
 param databaseNames array
 
 @description('The database the web app uses: the hosting profile sets its sku. Declared even when databaseNames lacks it.')
