@@ -36,6 +36,9 @@ env:
 
 jobs:
   deploy:
+    # Only main deploys. The production environment admits main alone already; a run by hand on another branch is
+    # skipped here too, before it asks the environment.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment:
       name: production
@@ -48,22 +51,26 @@ jobs:
       packages: write
     timeout-minutes: 60
     steps:
-      # The environment's ids are variables, not secrets, so the runner would print them; the preview and the Azure
-      # CLI's answers carry them in resource ids. This repository's logs are public, so each is masked first.
-      - name: Mask the Azure ids in this run's log
+      # The four Azure ids are the production environment's secrets, not its variables: this repository's logs are
+      # public, a variable's value is printed in clear in each step header that names it, and the preview and the
+      # Azure CLI's answers carry the ids in resource ids. GitHub masks a secret everywhere in the log from the job's
+      # start. Only the SQL admin group's name stays a variable. Each value the deployment needs must be set.
+      - name: Check the environment's values are set
         env:
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          SQL_ADMIN_GROUP_ID: ${{ vars.SQL_ADMIN_GROUP_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
         run: |
-          for value in "$AZURE_CLIENT_ID" "$AZURE_TENANT_ID" "$AZURE_SUBSCRIPTION_ID" "$SQL_ADMIN_GROUP_ID"; do
-            if [ -z "$value" ]; then
-              echo "::error::An Azure id of the production environment is not set."
-              exit 1
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the production environment."
+              missing=1
             fi
-            echo "::add-mask::$value"
           done
+          exit "$missing"
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,9 +161,9 @@ jobs:
       - name: Sign in to Azure by OIDC
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # The infrastructure step must not move the app to the new image before the migrations run, so it keeps the
       # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it with
@@ -196,7 +203,7 @@ jobs:
         id: infra
         env:
           PPA_IMAGE: ${{ steps.current.outputs.image }}
-          SQL_ADMIN_GROUP_ID: ${{ vars.SQL_ADMIN_GROUP_ID }}
+          SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
         run: |
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
@@ -233,9 +240,9 @@ jobs:
       - name: Sign in to Azure again for the database steps
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # The SQL server admits the web app through its rule for Azure services, which is not documented to admit a
       # GitHub-hosted runner. This run's own public address is added for the run and removed by the step after the
@@ -249,6 +256,16 @@ jobs:
           if ! python3 -c 'import ipaddress, sys; a = ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version == 4 and a.is_global else 1)' "$address" 2> /dev/null; then
             echo "::error::The echo service did not answer with one public IPv4 address."
             exit 1
+          fi
+          # A run that died before its removal step (a cancelled job, a lost runner) leaves its rule behind; the
+          # concurrency group means no other run is using one now, so every earlier run's rule goes first.
+          stale="$(az sql server firewall-rule list --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --query "[?starts_with(name, 'deploy-run-')].name" -o tsv)"
+          if [ -n "$stale" ]; then
+            while IFS= read -r old; do
+              az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" --name "$old"
+              echo "Removed the firewall rule $old an earlier run left."
+            done <<< "$stale"
           fi
           rule="deploy-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "rule=$rule" >> "$GITHUB_OUTPUT"
