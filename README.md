@@ -10,6 +10,14 @@ writing the reference data, the read routes `/health` and `/t/{key}/customers`, 
 command is in place and refuses with `NotYetBuilt` (a typed error saying its rules are not written yet). The energy,
 money and invoice rules follow.
 
+Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
+`/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
+configured delay reads 60. A data request ends that pause. The handling of a waking database that `SPEC.md` rule R4
+sets is not built yet, so today the first data request after an idle pause answers 404 "No Tenant has the key ..."
+from the tenant lookup while the database resumes, and the same request about a minute later answers 200. A
+different pause comes if the month's free allowance runs out: the database then stays paused until the next calendar
+month, and no request ends it (`docs/deployment.md`, "The cold start").
+
 ## What it is, and what it is not
 
 A retailer sits between a solar plant and a corporate buyer with several sites. Every month the service splits the
@@ -27,6 +35,12 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 ## How it is built
 
 - **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, xUnit v3 with FsCheck, Testcontainers.
+- **Hosting:** Azure, in Japan West: the API's container on App Service's free F1 plan, the Azure SQL Database free
+  tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, created
+  under their free allowance and empty until a later release sends the app's telemetry to them. It costs nothing a
+  month. Bicep describes it (`infra/`), and GitHub Actions deploys every push to `main` through
+  OIDC, with no stored password. `docs/deployment.md` gives each resource's cost, the one-time setup, the deploy's
+  steps and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
@@ -51,6 +65,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
+| `docs/` | `deployment.md`: the live service's resources and their cost, the one-time setup, what a deploy runs, the first deploy's measurements |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start
@@ -92,4 +107,4 @@ check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
 | Milestone | Date |
 |---|---|
 | `SPEC.md` approved | 2026-12-11 |
-| Live URL first works | not yet |
+| Live URL first works | 2026-12-16 |

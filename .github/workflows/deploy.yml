@@ -1,9 +1,12 @@
 # The deployment: every push to `main` (a release or a hotfix, CONTRIBUTING.md, "Branches") takes that commit to the
 # one production environment. One job, in the `production` environment, so it signs in to Azure by OIDC as
-# `repo:<owner>/<repo>:environment:production`, the subject of the deploy identity's federated credential. It builds
-# the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations, makes the app's database
-# user, runs the seed job, moves the app to the new image and checks the live URL. Nothing here holds a password: the
-# database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own GITHUB_TOKEN.
+# `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, the subject of the deploy identity's federated
+# credential. That is GitHub's immutable subject form, which this repository issues (its OIDC subject setting
+# `use_immutable_subject`); a credential naming the classic `repo:<owner>/<repo>:environment:production` is refused at
+# the sign-in. It builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations,
+# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Nothing
+# here holds a password: the database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own
+# GITHUB_TOKEN.
 name: deploy
 
 on:
@@ -175,9 +178,10 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # The infrastructure step must not move the app to the new image before the migrations run, so it keeps the
-      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it with
-      # the new image: that one run starts the new image before the migrations, while nothing calls a data route
-      # until the smoke test.
+      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it set
+      # to the new image before the migrations. On the first deployment the container did not start then, but only at
+      # the image switch or the smoke test's first request, after the migrations; nothing calls a data route until the
+      # smoke test.
       - name: Read the image the app runs now
         id: current
         env:
