@@ -1,18 +1,25 @@
 using FastEndpoints;
 using FluentValidation;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Resilience;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // The database is named by configuration only (ConnectionStrings:Settlement), never in a committed file. Nothing
-// connects until a handler that takes the context runs a query.
-builder.Services.AddDbContext<SettlementDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString(Program.ConnectionStringName)));
+// connects until a handler that takes the context runs a query. While the free database wakes, each operation is
+// retried within the request's budget (RetryPolicy.Api, rule R4).
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.TryAddSingleton(RetryPolicy.Api);
+builder.Services.AddDbContext<SettlementDbContext>((services, options) =>
+    options.UseSettlementSqlServer(
+        builder.Configuration.GetConnectionString(Program.ConnectionStringName),
+        services.GetRequiredService<RetryPolicy>(),
+        services.GetRequiredService<TimeProvider>()));
 
 // The tenant comes from the route, /t/{key}/ (rule T1).
 builder.Services.AddRouteTenancy();
@@ -39,6 +46,9 @@ builder.AddTelemetry();
 
 var app = builder.Build();
 
+// First, so every response carries X-Robots-Tag: noindex, the exception handler's and the status-code pages' included
+// (rule R4).
+app.UseNoIndex();
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
 // Routing first, so the tenant is read from the matched route before the endpoint runs.

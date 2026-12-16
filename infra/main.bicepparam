@@ -12,3 +12,7 @@ param profile = readEnvironmentVariable('PPA_PROFILE', 'free')
 param image = readEnvironmentVariable('PPA_IMAGE')
 param sqlAdminGroupId = readEnvironmentVariable('SQL_ADMIN_GROUP_ID')
 param sqlAdminGroupName = readEnvironmentVariable('SQL_ADMIN_GROUP_NAME')
+
+// The owner's address for the alerts: an environment secret, read only by the deploy workflow's run. A local
+// preview sets a placeholder under the reserved .invalid domain.
+param alertEmail = readEnvironmentVariable('ALERT_EMAIL')

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.IntegrationTests.Commands;
 
@@ -20,11 +21,25 @@ public sealed class CommandHost : IAsyncDisposable
     private readonly ServiceProvider _services;
     private readonly TransactionCounter _transactions = new();
 
-    public CommandHost(TestDatabase database)
+    /// <summary>
+    /// The commands on <paramref name="database"/>; with <paramref name="retry"/>, on SQL Server as the API and the
+    /// seed job configure it, under that retry policy, with <paramref name="interceptors"/> added to every context.
+    /// </summary>
+    public CommandHost(TestDatabase database, RetryPolicy? retry = null, params IInterceptor[] interceptors)
     {
         var services = new ServiceCollection();
         services.AddDbContext<SettlementDbContext>(options =>
-            options.UseSqlServer(database.ConnectionString).AddInterceptors(_transactions));
+        {
+            if (retry is null)
+            {
+                options.UseSqlServer(database.ConnectionString);
+            }
+            else
+            {
+                options.UseSettlementSqlServer(database.ConnectionString, retry, TimeProvider.System);
+            }
+            options.AddInterceptors([_transactions, .. interceptors]);
+        });
         services.AddSettlementCommands();
         services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<CommandHost>());
         services.AddValidatorsFromAssemblyContaining<CommandHost>();

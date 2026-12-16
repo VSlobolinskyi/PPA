@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data;
 
@@ -51,12 +52,24 @@ public static class ReferenceDataSeed
     /// for the lock. Before its empty-database check the run takes the exclusive application lock
     /// <see cref="LockResource"/>, owned by its transaction: a second run started at the same time waits for the first
     /// to commit, then finds its tenants and writes nothing. A lock not granted in time throws
-    /// <see cref="TimeoutException"/>, and nothing is written.
+    /// <see cref="SeedLockTimeoutException"/>, and nothing is written.
     /// </summary>
-    public static async Task<SeedResult> RunAsync(
+    /// <remarks>
+    /// The transaction is one <see cref="RetriableUnit"/>: under a retrying strategy a transient failure (the database
+    /// waking) rolls the attempt back and runs it again from the start, lock included. An attempt whose commit reached
+    /// the server although its answer was lost is retried too; the retry then takes the lock, finds the tenants the
+    /// first attempt wrote, and writes nothing.
+    /// </remarks>
+    public static Task<SeedResult> RunAsync(
         SettlementDbContext context, TimeSpan lockTimeout, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(lockTimeout, TimeSpan.Zero);
+        return RetriableUnit.RunAsync(context, ct => RunOnceAsync(context, lockTimeout, ct), cancellationToken);
+    }
+
+    private static async Task<SeedResult> RunOnceAsync(
+        SettlementDbContext context, TimeSpan lockTimeout, CancellationToken cancellationToken)
+    {
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await TakeLockAsync(context, lockTimeout, cancellationToken);
         if (await context.Tenants.AnyAsync(cancellationToken))
@@ -129,7 +142,7 @@ public static class ReferenceDataSeed
         var code = (int)result.Value;
         if (code == -1)
         {
-            throw new TimeoutException(
+            throw new SeedLockTimeoutException(
                 $"The seed's database lock {LockResource} was not granted within {lockTimeout.TotalSeconds:0.###} s: " +
                 "another run holds it. Nothing was written.");
         }
@@ -227,6 +240,13 @@ public static class ReferenceDataSeed
     private static Guid SeedId(int tenant, Row row, int number) =>
         new($"{tenant:x8}-{(int)row:x4}-0000-0000-{number:x12}");
 }
+
+/// <summary>
+/// The seed's database lock was not granted in time: another run holds it. Deliberately not a
+/// <see cref="TimeoutException"/>, which EF Core's SQL Server strategies count as transient: a retrying strategy would
+/// run the seed again only to wait behind the same run, and the default one would wrap it as a transient failure.
+/// </summary>
+public sealed class SeedLockTimeoutException(string message) : Exception(message);
 
 /// <summary>The seed job's reference data, as rows not yet written.</summary>
 public sealed class ReferenceData

@@ -1,5 +1,5 @@
-// The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, and the
-// telemetry workspace. Every id comes from main.bicepparam, which reads it from the environment at deploy time.
+// The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, the
+// telemetry workspace, and the alert at half the database's free monthly allowance. Every id comes from main.bicepparam, which reads it from the environment at deploy time.
 targetScope = 'resourceGroup'
 
 @description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
@@ -27,6 +27,10 @@ param sqlAdminGroupId string
 
 @description('The display name of that Microsoft Entra group.')
 param sqlAdminGroupName string
+
+@secure()
+@description('The address the alerts write to, the owner\'s. Secure, so a deployment\'s record keeps no copy of it.')
+param alertEmail string
 
 // Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.
 // One value comes from another module's output: the Application Insights connection string, a secure output of the
@@ -68,6 +72,21 @@ module app 'modules/app.bicep' = {
     databaseName: databaseName
     appInsightsConnectionString: observability.outputs.appInsightsConnectionString
   }
+}
+
+// The database's id is built from its names, known before the deployment runs, so the preview shows the alert's scope;
+// the module waits for the database itself.
+module alerts 'modules/alerts.bicep' = {
+  name: 'alerts'
+  params: {
+    name: name
+    databaseId: resourceId('Microsoft.Sql/servers/databases', sqlServerName, databaseName)
+    profile: profile
+    alertEmail: alertEmail
+  }
+  dependsOn: [
+    sql
+  ]
 }
 
 @description('The web app\'s default host name.')

@@ -27,6 +27,7 @@ elsewhere gets its own.
 | SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next data request ends in about a minute ("The cold start") | $0 |
 | Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
+| Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -202,11 +203,12 @@ On GitHub:
    | `AZURE_TENANT_ID` | the Microsoft Entra tenant's id | `az account show --query tenantId -o tsv` |
    | `AZURE_SUBSCRIPTION_ID` | the subscription's id | `az account show --query id -o tsv` |
    | `SQL_ADMIN_GROUP_ID` | the admin group's object id | `az ad group show --group <admin group> --query id -o tsv` |
+   | `ALERT_EMAIL` | the owner's address for the alerts, required: the deploy stops without it | the owner's own address, typed at `gh secret set ALERT_EMAIL --env production` |
 
    And its variable `SQL_ADMIN_GROUP_NAME`, the admin group's display name, set with
    `gh variable set SQL_ADMIN_GROUP_NAME --env production --body <admin group>`. The four ids are secrets so that no
-   log of the public repository prints them. The environment here also holds a secret `ALERT_EMAIL`, which
-   `deploy.yml` does not read yet; a copy needs it only once an alert uses it.
+   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no committed file and no public log holds the
+   address in clear (`infra/main.bicepparam` reads it from the environment into a secure parameter).
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
    no sign-in answered), so this needed no step. Where a copy's package comes out private, App Service cannot pull it
@@ -342,7 +344,7 @@ This idle pause ends at the next data request. The other pause, when the month's
 "the allowance resets at the start of the next calendar month" (the same page, which names no time zone for it), and
 no request ends it. What a data route answers in that pause, and what a deploy meets then, are not measured.
 
-The first data request while the database is paused waits about 17 seconds, then answers **404**,
+On v0.2.0, the first data request while the database is paused waits about 17 seconds, then answers **404**,
 `application/problem+json`, "No Tenant has the key tenant-a.". The 404 comes from the tenant lookup, before any route
 handler runs: the tenant resolver it runs through takes the failed read, the error a paused database returns while it
 resumes (error 40613 in `SPEC.md` rule R4), for no tenant. That request starts the resume, which took one minute the
@@ -364,10 +366,21 @@ curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 | 12:46:06 | Paused | 404 in 17.10 s | Resuming |
 | 12:47:21 | Online | 200 in 3.37 s | |
 
-`SPEC.md` rule R4 sets the answer while the database wakes: retry within the request for at most 20 seconds, then 503
-with `Retry-After: 30`. That handling is not built yet, and it must cover the tenant lookup too, since that is where
-the wake-up error is met first and turned into today's 404. Until then, a 404 "No Tenant has the key ..." from a data
-route after an idle spell means the database is waking, and the same request answers within about a minute.
+`SPEC.md` rule R4 sets the answer while the database wakes, and the API after v0.2.0 gives it. A data route's own
+database operations are retried on the wake-up error within one budget of 20 seconds for the whole request, each try
+cut to the time left of it; when the budget is spent, the route answers **503** with `Retry-After: 30` and a
+problem-details body in R4's words: the database is waking up, which takes about a minute, and if its free monthly
+allowance is spent it stays paused until the start of the next calendar month. The tenants are loaded before the
+tenant resolver runs, since the resolver takes a failed read for no tenant, which was v0.2.0's 404. That load is the
+process's, not a request's: one at a time, shared by the requests that arrive while it runs, under the retry budget
+of its own rather than any request's. A request waits for it only until its own deadline, then answers the same 503;
+if the load failed on its own budget before that deadline, the request starts the next one. A load that fails, or that
+finds no tenant (the app can start on a first deployment before the seed job has run), is not kept; once one finds the
+tenants they are answered from memory for the process's life. SqlClient's own retry of a failed connect is off
+(`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart, which alone outlasts the
+budget. The seed job retries the same error for about 2 minutes, enough to wait the resume out. The numbers and their
+reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. Neither the 503 nor the retries have been
+measured on the live service yet.
 
 ### Entra-only sign-in on the free database
 
