@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text.Json;
 using FluentValidation.Results;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Testing;
@@ -210,7 +212,7 @@ public sealed class ApiHostTests
 
     /// <summary>
     /// <c>/health</c> answers 200 with the database on a host that cannot exist, and the host resolves no database
-    /// context to answer it (SPEC.md section 2, "The public deployment": <c>/health</c> is not a data route).
+    /// context to answer it (SPEC.md rule R4: <c>/health</c> reads no database or other service).
     /// </summary>
     [Fact]
     public async Task HealthNeverTouchesTheDatabase()
@@ -231,6 +233,37 @@ public sealed class ApiHostTests
             scope.ServiceProvider.GetRequiredService<SettlementDbContext>();
         }
         Assert.Equal(1, host.ContextsResolved);
+    }
+
+    /// <summary>
+    /// <c>/health</c> names the commit the image was built from, read from configuration (the image's
+    /// <c>Build__Commit</c>), so a deployment can wait for the new image to answer; a host given none names none.
+    /// </summary>
+    [Fact]
+    public async Task HealthNamesTheBuildCommit()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        const string commit = "0123456789abcdef0123456789abcdef01234567";
+        await using var host = new ApiHost();
+        await using var built = host.WithWebHostBuilder(builder => builder.UseSetting(HealthHandler.CommitKey, commit));
+
+        using (var client = built.CreateClient())
+        using (var response = await client.GetAsync("/health", cancel))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = await ReadJsonAsync(response);
+            Assert.Equal("healthy", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(commit, body.RootElement.GetProperty("commit").GetString());
+        }
+
+        using (var client = host.CreateClient())
+        using (var response = await client.GetAsync("/health", cancel))
+        {
+            using var body = await ReadJsonAsync(response);
+            Assert.False(
+                body.RootElement.TryGetProperty("commit", out var none) && none.ValueKind != JsonValueKind.Null,
+                "a host given no commit names one: " + body.RootElement);
+        }
     }
 
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response) =>

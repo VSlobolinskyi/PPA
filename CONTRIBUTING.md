@@ -1,17 +1,26 @@
 # How changes land
 
 Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
-agent reviews judge each change. Commits carry a `Co-Authored-By` trailer naming the agent.
+agent reviews judge each change. Commits end with the agent's `Co-Authored-By` trailer, a line of the form
+`Co-Authored-By: <the agent> <noreply@anthropic.com>`; today's, for example, reads
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Branches
 
 | Branch        | Role                  | Receives                                                        | Deploys          |
 | ------------- | --------------------- | --------------------------------------------------------------- | ---------------- |
 | `main`        | production            | release pull requests from `integration`; hotfix pull requests  | to production    |
-| `integration` | the release candidate | promotion pull requests from `development`; back-merges from `main` | nothing; runs the release check |
+| `integration` | the release candidate | promotion pull requests from `development`; back-merges from `main` | nothing; runs the release check ("What a merge needs", item 4) |
 | `development` | day-to-day work       | work pull requests; back-merges from `main`                     | nothing          |
 
 Nothing is committed directly to these three; every change reaches them by pull request.
+
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan`,
+`bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the promotion check,
+which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The
+branch need not be up to date with its base first. None of the three can be deleted or force-pushed. No approving
+review is required: one account opens and merges every pull request, and GitHub lets no author approve their own; the
+independent review is the agents' (see "What a merge needs").
 
 Work branches start from `development` and are named `<type>/<short-slug>`, for example
 `feat/largest-remainder-allocation`; the types are those of the pull request title below. A hotfix starts from `main`
@@ -26,7 +35,8 @@ as `hotfix/<short-slug>`.
 - **Body:** the sections of the template, `.github/pull_request_template.md`: what and why, the `SPEC.md` rules it
   implements or changes (by id), how it was tested, and the risk and the way back.
 - **Size:** one concern per pull request.
-- **Labels:** one `type:` and one or more `area:` labels, matching the title; `breaking` where it applies.
+- **Labels:** one `type:<type>` and one or more `area:<scope>` labels, from the types and scopes above, matching the
+  title; `breaking` where it applies.
 
 ### How each kind merges
 
@@ -42,8 +52,9 @@ Promotions and back-merges are never squashed or rebased, so each branch's histo
 promotion's body lists the pull requests it carries; it does not use the pull request template. Merges are made with
 `gh pr merge`, giving the subject (the title) and a body that ends with the agent's `Co-Authored-By` trailer, so the
 commits GitHub writes carry it too. A work or hotfix merge also passes `--delete-branch`, which deletes its branch; a
-promotion or a back-merge never does. The repository's automatic deletion of head branches is off, because with no
-branch rules it would delete `development` when a promotion from it merges. A back-merge with conflicts goes through
+promotion or a back-merge never does. The repository's automatic deletion of head branches is off: on a promotion it
+would try to delete `development` or `integration`, which the branch rules refuse, and with it off a branch is
+deleted only by the `--delete-branch` a work or hotfix merge passes. A back-merge with conflicts goes through
 a branch `chore/back-merge-vX.Y.Z` made from `main`, with the target merged into it and resolved there, so nothing is
 committed to `main` itself; it merges as a merge commit, like any back-merge, never squashed.
 
@@ -51,7 +62,14 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 
 1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
    check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
-   idempotent script applied twice to an empty SQL Server; and the leak scan over the pushed or proposed commits.
+   idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
+   checks against its pinned SHA-512 whether or not a migration exists, and the migrations bundle the deployment runs,
+   built for linux-x64 from the lock files and not run; the leak scan over the pushed or proposed
+   commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
+   `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure; and
+   the workflow lint, every file in `.github/workflows/` checked by actionlint, its archive checked against its pinned
+   SHA-256; and the container image, built from the `Dockerfile` and started once, never pushed: `/health` answers
+   200 naming the commit, and the process does not run as root.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -59,8 +77,10 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    (a CI check: `git rev-list --no-merges origin/main ^HEAD` is empty). A hotfix is a squashed commit, so a missed
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
-4. On a promotion to `main`: the release check on `integration` passes: every suite on the exact commit, and the
-   migrations applied to a scratch database.
+4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan`, `bicep`,
+   `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch database when
+   one exists (`promotion` runs on pull requests only).
 
 ## Versions
 
@@ -70,15 +90,19 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 - **Choosing the version:** since the previous release, any `feat` or breaking change raises the minor version while
   the major is 0 (from 1.0.0, a breaking change raises the major); otherwise `fix`, `perf` or `refactor` raise the
   patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release.
-- **Release candidates:** the version is fixed when the first promotion of that release opens, as `rc.1`; each later
-  promotion of the same version raises N by one; a new version starts again at `rc.1`. A later promotion that carries
-  a change raising the version further starts that new version at `rc.1`. Any promotion after the first updates the
-  changelog entry first, through a `chore(release)` work pull request.
+- **Release candidates:** the version is fixed before the first promotion of a release, by its `chore(release):
+  prepare vX.Y.Z` pull request (see "Changelog"); that promotion is `rc.1`, each later promotion of the same version
+  raises N by one, and a new version starts again at `rc.1`. A later promotion that carries a change raising the
+  version further starts that new version at `rc.1`, fixed by a new `chore(release): prepare vX.Y.Z` work pull
+  request whose entry replaces the candidate's. Any promotion after the first updates the changelog entry
+  first, by a `chore(release)` work pull request: a later promotion of the same version opens once that pull request
+  has merged since the previous candidate, its entry then holding the work since the last release.
 - **Changelog:** before the first promotion of a version, a work pull request `chore(release): prepare vX.Y.Z` adds
   its entry to `CHANGELOG.md` on `development`: the work pull request titles since the previous release, grouped by
   type, promotions and back-merges left out. A hotfix adds its own entry in its pull request.
-- **Tags:** annotated (`git tag -a`), created and pushed first; the GitHub release is then made on that tag
-  (`gh release create <tag> --verify-tag`), its notes the changelog entry.
+- **Tags:** annotated (`git tag -a`), created and pushed first. A release's tag `vX.Y.Z` then gets its GitHub release
+  on that tag (`gh release create <tag> --verify-tag`), its notes the changelog entry; a candidate's tag
+  `vX.Y.Z-rc.N` gets none.
 
 ## Testing
 
@@ -121,8 +145,8 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The two exceptions today, the SDK's roll-forward to later patches and the
-`dotnet-ef` tool's pin by version without a hash, are named below.
+on it) is trusted by tier and pinned. The two exceptions today are named below: the SDK's roll-forward to later
+patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash).
 
 ### Trust tiers
 
@@ -147,19 +171,28 @@ developer works in it, because each can run commands as soon as the repository i
 
 ### Pinned by hash
 
-NuGet packages, npm packages and GitHub Actions are pinned by hash; the one NuGet package that is not, the `dotnet-ef`
-tool, is named last. How this repository does it today:
+NuGet packages, npm packages and GitHub Actions are pinned by hash; the `dotnet-ef` tool is checked by hash on CI
+only, named last. How this repository does it today:
 
 - **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
   restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
   not hold. `nuget.config` takes packages from nuget.org only.
-- **GitHub Actions:** each action in `.github/workflows/ci.yml` is pinned to a full commit SHA, its version in a
-  comment.
+- **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
+  commit SHA, its version in a comment.
 - **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
   integrity hash.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
-  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI.
-- **The exception, `dotnet-ef`:** the local tool is a NuGet package pinned by exact version in
-  `.config/dotnet-tools.json`; a tool manifest records no hash, so this one is pinned by version only.
+  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI; actionlint v1.7.12,
+  which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in `ci.yml`; the .NET SDK
+  10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the digest of its multi-arch
+  index, its tag beside it.
+- **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
+  its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
+- **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
+  records no hash, so a local `dotnet tool restore` checks the version only. CI checks the hash: the migrations job
+  pins the version and the package's SHA-512 as nuget.org publishes it, fails when the manifest names another
+  version, restores the tool into its own empty package folder, and compares the downloaded package with that
+  SHA-512 before the tool, extracted from that download, runs. The deployment checks it the same way before it
+  builds the migrations bundle.

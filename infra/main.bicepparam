@@ -1,0 +1,14 @@
+// Every id comes from the environment, so the repository holds none. A variable that is not set fails the deployment
+// before it starts.
+using 'main.bicep'
+
+// Every resource is created in Japan West. The region is set here rather than taken from the resource group, since
+// the group may be in another region: a resource group's region is where Azure keeps the group's own metadata, not
+// where its resources must be.
+param location = 'japanwest'
+
+// The hosting profile, free unless PPA_PROFILE says paid.
+param profile = readEnvironmentVariable('PPA_PROFILE', 'free')
+param image = readEnvironmentVariable('PPA_IMAGE')
+param sqlAdminGroupId = readEnvironmentVariable('SQL_ADMIN_GROUP_ID')
+param sqlAdminGroupName = readEnvironmentVariable('SQL_ADMIN_GROUP_NAME')

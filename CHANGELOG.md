@@ -2,6 +2,21 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.2.0 (2026-12-16)
+
+### Features
+
+- feat(infra): the free Azure hosting in Bicep, built and linted on CI
+- feat(ci): deploy main to production with deploy.yml and the API image
+
+### Documentation
+
+- docs(docs): SPEC.md's change order and rule R4, the public surface
+
+### CI
+
+- ci(ci): check dotnet-ef by its SHA-512; the leak scan in plain words
+
 ## v0.1.0 (2026-12-14)
 
 ### Features

@@ -1,0 +1,18 @@
+# The image's build context holds only what the Dockerfile copies: everything is left out, then the build's own files
+# and src/ are let back in. So .git/, the tests, the tools, local settings and any env file never reach the build.
+**
+
+!global.json
+!nuget.config
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+
+# Build output and local settings inside src/ stay out too.
+**/bin/
+**/obj/
+**/.env
+**/.env.*
+**/*.env
+**/appsettings.*.local.json
+**/secrets.json
