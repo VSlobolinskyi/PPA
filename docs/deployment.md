@@ -27,6 +27,7 @@ elsewhere gets its own.
 | SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next data request ends in about a minute ("The cold start") | $0 |
 | Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
+| Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. On the free profile only: the paid profile's database has no free allowance | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -202,11 +203,12 @@ On GitHub:
    | `AZURE_TENANT_ID` | the Microsoft Entra tenant's id | `az account show --query tenantId -o tsv` |
    | `AZURE_SUBSCRIPTION_ID` | the subscription's id | `az account show --query id -o tsv` |
    | `SQL_ADMIN_GROUP_ID` | the admin group's object id | `az ad group show --group <admin group> --query id -o tsv` |
+   | `ALERT_EMAIL` | the owner's address for the alerts, required: the deploy stops without it | the owner's own address, typed at `gh secret set ALERT_EMAIL --env production` |
 
    And its variable `SQL_ADMIN_GROUP_NAME`, the admin group's display name, set with
    `gh variable set SQL_ADMIN_GROUP_NAME --env production --body <admin group>`. The four ids are secrets so that no
-   log of the public repository prints them. The environment here also holds a secret `ALERT_EMAIL`, which
-   `deploy.yml` does not read yet; a copy needs it only once an alert uses it.
+   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no file or log holds the address
+   (`infra/main.bicepparam` reads it from the environment into a secure parameter).
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
    no sign-in answered), so this needed no step. Where a copy's package comes out private, App Service cannot pull it
@@ -367,8 +369,8 @@ curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 `SPEC.md` rule R4 sets the answer while the database wakes, and the API after v0.2.0 gives it. Each database operation
 of a data route, the tenants' load included, is retried on the wake-up error within one budget of 20 seconds for the
 whole request, each try cut to the time left of it; when the budget is spent, the route answers **503** with
-`Retry-After: 30` and a problem-details body saying the database is waking (about a minute) or, if the month's
-allowance is spent, paused until the next calendar month. The tenants are loaded before the tenant resolver runs,
+`Retry-After: 30` and a problem-details body saying the database is unavailable and may be waking (about a minute)
+or out of the month's allowance (paused until the next calendar month). The tenants are loaded before the tenant resolver runs,
 since the resolver takes a failed read for no tenant, which was v0.2.0's 404. A load that fails, or that finds no
 tenant (the app can start on a first deployment before the seed job has run), is not kept; once one finds the tenants
 they are answered from memory for the process's life. The load is shared by the requests that arrive while it runs,
