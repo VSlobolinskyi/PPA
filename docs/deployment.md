@@ -13,9 +13,10 @@ measurements taken on the first deploy. The template is `infra/` (`AGENTS.md`, "
 
 Every resource is in one resource group, `rg-ppa`, and in the region Japan West, which `infra/main.bicepparam` sets
 whatever the group's own region. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
-one deployed, costs nothing a month while the use stays inside the free allowances below.
+one deployed, costs nothing a month while the use stays inside the free allowances below, beyond Key Vault's charge per
+operation, a fraction of a cent a month at this use.
 
-The web app's and the SQL server's names must be unique across Azure, so the template adds a `<suffix>`:
+The web app's, the SQL server's and the vault's names must be unique across Azure, so the template adds a `<suffix>`:
 `uniqueString()` of the resource group's id, 13 characters that differ for each subscription and group. A copy deployed
 elsewhere gets its own.
 
@@ -28,6 +29,7 @@ elsewhere gets its own.
 | Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
 | Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
+| Key Vault `kv-ppa-<suffix>`, Standard | Holds one demonstration value, the secret `demo-value`: a new GUID generated at each deploy, so each deploy adds a version and no file holds it. The service needs no secret; the value shows a vault read by the app's own identity. RBAC mode with no access policy: the web app's managed identity holds Key Vault Secrets User on this vault alone, and App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference. The API logs at start-up only whether it resolved. A deleted vault, and its name, are kept 7 days; purge protection is off | $0.03 per 10,000 operations. Estimated: one secret write per deploy, plus App Service's reads at each app start, every 24 hours and at the deploy's refresh, about a thousand at most, under $0.01; not measured on a bill yet |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -35,7 +37,8 @@ GitHub-hosted runners of a public repository; both cost nothing.
 The prices, read 2026-12-16 from the Azure Retail Prices API (`https://prices.azure.com/api/retail/prices`, region
 `japanwest`, USD): App Service "Free Plan - Linux", meter "F1 App", 0.0 an hour; SQL Database General Purpose -
 Serverless, meter "2 vCore - Free", 0.0 an hour (past the allowance a vCore-hour would cost 0.64698, which `AutoPause`
-prevents); Log Analytics "Analytics Logs Data Ingestion", 0.0 a GB for the first 5 GB, then 3.57. The allowances are
+prevents); Log Analytics "Analytics Logs Data Ingestion", 0.0 a GB for the first 5 GB, then 3.57; Key Vault Standard,
+meter "Operations", 0.03 per 10,000, with no free amount. The allowances are
 Microsoft's: [the free SQL database](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer), [App
 Service's limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)
 and [Azure Monitor's pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/).
@@ -167,8 +170,8 @@ On Azure:
    (`AADSTS700213`), as the first deploy's first attempt was.
 4. The resource group `rg-ppa`, and two roles there for the deploy identity: Contributor, and Role Based Access Control
    Administrator under a condition that lets it assign one role only, Key Vault Secrets User
-   (`4633458b-17de-408a-b874-0445c86b69e6`), and only to a service principal, for a later vault; nothing assigns it
-   yet. `<principal id>` is the identity's, from
+   (`4633458b-17de-408a-b874-0445c86b69e6`), and only to a service principal: the template's vault module
+   (`infra/modules/keyvault.bicep`) assigns it to the web app's identity. `<principal id>` is the identity's, from
    `az identity show --name <deploy identity> --resource-group <identity group> --query principalId -o tsv`:
 
    ```sh
@@ -236,7 +239,10 @@ password. In order:
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
    seed job, which writes the reference data once, on an empty database.
-8. Points the app at the new image by digest, and removes the runner's firewall rule, whatever happened before.
+8. Asks App Service to resolve the app's Key Vault reference again, until its status reads `Resolved` (a warning, not
+   a failure, after five minutes): the vault's read role is created after the app, so on the vault's first deploy the
+   reference can fail at the app's start, and App Service would otherwise try again only within 24 hours. Then points
+   the app at the new image by digest, and removes the runner's firewall rule, whatever happened before.
 9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
    `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The host it checks is the
    web app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the

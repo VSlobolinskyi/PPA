@@ -29,6 +29,12 @@ param databaseName string
 @secure()
 param appInsightsConnectionString string
 
+@description('The name of the Key Vault that holds the demonstration value.')
+param keyVaultName string
+
+@description('The name of the vault\'s secret that holds the demonstration value.')
+param demoSecretName string
+
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: planName
   location: location
@@ -81,6 +87,13 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
           // reads this name from the process's environment, which an app setting is.
           name: 'APPLICATIONINSIGHTS_STATSBEAT_DISABLED'
           value: 'true'
+        }
+        {
+          // A Key Vault reference: App Service reads the secret with the app's system-assigned identity and gives the
+          // app its value as Demo:VaultValue, or this text itself while it cannot. It names no version, so the latest
+          // is read, at the app's start and every 24 hours. The value is a demonstration; the service needs no secret.
+          name: 'Demo__VaultValue'
+          value: '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=${demoSecretName})'
         }
         {
           // The port the container listens on.

@@ -1,6 +1,7 @@
 // The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, the
-// telemetry workspace, and the alert at half the database's free monthly allowance. Every id comes from
-// main.bicepparam, which reads it from the environment at deploy time.
+// telemetry workspace, the alert at half the database's free monthly allowance, and a Key Vault holding one
+// demonstration value the web app reads. Every id comes from main.bicepparam, which reads it from the environment at
+// deploy time.
 targetScope = 'resourceGroup'
 
 @description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
@@ -38,7 +39,11 @@ param alertEmail string
 // observability module, which the web app waits for and a preview shows as not yet known.
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
+var siteName = 'app-${name}-${suffix}'
 var databaseName = 'sqldb-${name}'
+// A vault's name is global too: 'kv-ppa-' and the suffix make 20 characters of the 24 allowed.
+var vaultName = 'kv-${name}-${suffix}'
+var demoSecretName = 'demo-value'
 
 module observability 'modules/observability.bicep' = {
   name: 'observability'
@@ -65,13 +70,29 @@ module app 'modules/app.bicep' = {
   name: 'app'
   params: {
     planName: 'plan-${name}'
-    siteName: 'app-${name}-${suffix}'
+    siteName: siteName
     location: location
     profile: profile
     image: image
     sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
     databaseName: databaseName
     appInsightsConnectionString: observability.outputs.appInsightsConnectionString
+    keyVaultName: vaultName
+    demoSecretName: demoSecretName
+  }
+}
+
+// The vault waits for the web app, whose identity it lets read the value. The app's reference to it is built from
+// names alone, so the app does not wait for the vault: at the first deployment the app starts before its role exists,
+// and the deploy workflow asks App Service to resolve the reference again afterwards.
+module keyVault 'modules/keyvault.bicep' = {
+  name: 'keyvault'
+  params: {
+    vaultName: vaultName
+    location: location
+    secretName: demoSecretName
+    appName: siteName
+    appPrincipalId: app.outputs.principalId
   }
 }
 

@@ -432,6 +432,32 @@ jobs:
           export ConnectionStrings__Settlement="Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
           dotnet "$RUNNER_TEMP/seed/PpaSettlement.Seed.dll"
 
+      # The app setting Demo__VaultValue is a Key Vault reference, which App Service resolves at the app's start and
+      # then every 24 hours. The infrastructure step changes the app before the vault gives the app's identity its
+      # read role, so on the vault's first deployment the reference can fail at that start and stay unresolved for up
+      # to a day. Once the database steps have given the role time to take effect, this asks App Service to resolve it
+      # again (Microsoft's documented refresh), until its status reads Resolved, and the image switch below restarts
+      # the app with it. Only the status is read, never the value. The value is a demonstration the service does not
+      # need, so a reference still unresolved after five minutes warns and does not stop the deployment.
+      - name: Resolve the app's Key Vault reference
+        env:
+          APP_ID: ${{ steps.infra.outputs.app-id }}
+        run: |
+          references="https://management.azure.com$APP_ID/config/configreferences/appsettings"
+          status=""
+          for attempt in $(seq 1 20); do
+            az rest --method post --url "$references/refresh?api-version=2022-03-01" -o none
+            status="$(az rest --method get --url "$references/Demo__VaultValue?api-version=2022-03-01" \
+              --query properties.status -o tsv)"
+            if [ "$status" = "Resolved" ]; then
+              echo "The Key Vault reference Demo__VaultValue resolved (attempt $attempt)."
+              exit 0
+            fi
+            echo "Not yet: $status"
+            sleep 15
+          done
+          echo "::warning::The Key Vault reference Demo__VaultValue did not resolve within five minutes (status $status); App Service tries again at the app's next start, and within 24 hours."
+
       - name: Point the app at the new image
         env:
           APP_NAME: ${{ steps.infra.outputs.app-name }}
