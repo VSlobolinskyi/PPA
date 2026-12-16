@@ -31,10 +31,10 @@ public sealed class TelemetryTests(SqlServerFixture sql)
             builder.UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", sql.Seeded.ConnectionString);
             telemetry.Enable(builder);
         });
-        using var client = host.CreateClient();
+        // The recorder's client puts the request in a trace of its own, so the spans checked are this request's.
+        using var client = telemetry.CreateClient(host);
 
-        // Through the recorder, in a trace of its own, so the spans checked are this request's.
-        using (var response = await telemetry.GetAsync(client, "/t/tenant-a/customers", cancel))
+        using (var response = await client.GetAsync("/t/tenant-a/customers", cancel))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }

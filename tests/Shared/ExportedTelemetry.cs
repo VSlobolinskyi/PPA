@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
@@ -17,9 +18,12 @@ namespace PpaSettlement.Testing;
 /// the exporter's pipelines, after the host's own filters, so a test reads what would be sent.
 /// </summary>
 /// <remarks>
-/// The ASP.NET Core instrumentation listens to every host in the process, not only the one it is registered in: while
-/// another test's host serves requests, its server spans reach this recorder too. So a test sends its requests through
-/// <see cref="GetAsync"/>, each with its own trace id, and <see cref="Spans"/> holds only the spans of those traces.
+/// The instrumentations the distribution adds, ASP.NET Core's, HttpClient's and SqlClient's, each listen to the whole
+/// process, not only to the host they are registered in: while another test's host serves requests, sends or queries,
+/// its spans reach this recorder too. So a test sends its requests through the client <see cref="CreateClient"/>
+/// builds, which gives each request a trace of its own, and <see cref="Spans"/> holds only the spans of those traces.
+/// <see cref="AllText"/> keeps every host's spans and logs on purpose: a value that must never be sent is looked for
+/// everywhere it could have gone.
 /// </remarks>
 public sealed class ExportedTelemetry
 {
@@ -30,10 +34,11 @@ public sealed class ExportedTelemetry
 
     private readonly ConcurrentQueue<ExportedSpan> _spans = new();
     private readonly ConcurrentQueue<string> _logs = new();
-    private readonly ConcurrentDictionary<string, bool> _traces = new();
+    private readonly HashSet<ActivityTraceId> _traces = [];
+    private readonly Lock _tracesLock = new();
 
-    /// <summary>The spans of the requests sent through <see cref="GetAsync"/>: their names and their tags.</summary>
-    public IReadOnlyList<ExportedSpan> Spans => _spans.Where(s => _traces.ContainsKey(s.TraceId)).ToArray();
+    /// <summary>The spans of the requests sent through <see cref="CreateClient"/>'s client: their names and tags.</summary>
+    public IReadOnlyList<ExportedSpan> Spans => _spans.Where(s => IsOwn(s.TraceId)).ToArray();
 
     /// <summary>Every log record recorded so far, as one line of text: category, message, attributes, exception.</summary>
     public IReadOnlyList<string> Logs => _logs.ToArray();
@@ -67,17 +72,13 @@ public sealed class ExportedTelemetry
     }
 
     /// <summary>
-    /// Sends <c>GET <paramref name="path"/></c> with a W3C <c>traceparent</c> header naming a new trace, which the
-    /// host's server span continues, so <see cref="Spans"/> holds that request's spans and no other host's.
+    /// A client of <paramref name="host"/> that gives every request it sends, whatever its method, a W3C
+    /// <c>traceparent</c> header naming a new trace, which the host's server span continues; <see cref="Spans"/> holds
+    /// those traces' spans and no other host's.
     /// </summary>
-    public async Task<HttpResponseMessage> GetAsync(HttpClient client, string path, CancellationToken cancel)
-    {
-        var traceId = ActivityTraceId.CreateRandom().ToHexString();
-        _traces[traceId] = true;
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        request.Headers.Add("traceparent", $"00-{traceId}-{ActivitySpanId.CreateRandom().ToHexString()}-01");
-        return await client.SendAsync(request, cancel);
-    }
+    public HttpClient CreateClient<TEntryPoint>(WebApplicationFactory<TEntryPoint> host)
+        where TEntryPoint : class =>
+        host.CreateDefaultClient(new TraceStamp(this));
 
     /// <summary>Waits, up to five seconds, for a span <paramref name="match"/> accepts: a server span ends after its response.</summary>
     public async Task<ExportedSpan> WaitForSpanAsync(Func<ExportedSpan, bool> match, CancellationToken cancel)
@@ -92,9 +93,42 @@ public sealed class ExportedTelemetry
             }
             if (DateTime.UtcNow > deadline)
             {
-                Assert.Fail("no such span was recorded; spans: " + string.Join(" | ", Spans.Select(s => s.Text)));
+                // Every span recorded, each with its trace and whether that trace is this test's, so one recorded
+                // under another trace shows.
+                Assert.Fail("no such span was recorded in this test's traces; every span recorded: " + string.Join(" | ",
+                    _spans.Select(s => $"[{s.TraceId}{(IsOwn(s.TraceId) ? ", this test's" : "")}] {s.Text}")));
             }
             await Task.Delay(50, cancel);
+        }
+    }
+
+    private bool IsOwn(ActivityTraceId traceId)
+    {
+        lock (_tracesLock)
+        {
+            return _traces.Contains(traceId);
+        }
+    }
+
+    private ActivityTraceId NewTrace()
+    {
+        var traceId = ActivityTraceId.CreateRandom();
+        lock (_tracesLock)
+        {
+            _traces.Add(traceId);
+        }
+        return traceId;
+    }
+
+    /// <summary>Stamps each request with a new trace, which the recorder claims as this test's.</summary>
+    private sealed class TraceStamp(ExportedTelemetry recorder) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var traceId = recorder.NewTrace();
+            request.Headers.Remove("traceparent");
+            request.Headers.Add("traceparent", $"00-{traceId.ToHexString()}-{ActivitySpanId.CreateRandom().ToHexString()}-01");
+            return base.SendAsync(request, cancellationToken);
         }
     }
 
@@ -106,7 +140,7 @@ public sealed class ExportedTelemetry
                 .Concat(data.Events.SelectMany(e => e.Tags))
                 .Select(t => new KeyValuePair<string, string?>(t.Key, Convert.ToString(t.Value, System.Globalization.CultureInfo.InvariantCulture)))
                 .ToList();
-            spans.Enqueue(new ExportedSpan(data.TraceId.ToHexString(), data.Source.Name, data.DisplayName, data.Kind, tags));
+            spans.Enqueue(new ExportedSpan(data.TraceId, data.Source.Name, data.DisplayName, data.Kind, tags));
         }
     }
 
@@ -124,7 +158,7 @@ public sealed class ExportedTelemetry
 
 /// <summary>A span as the exporter would read it: its trace, its source, its name, its kind and its tags.</summary>
 public sealed record ExportedSpan(
-    string TraceId, string Source, string Name, ActivityKind Kind, IReadOnlyList<KeyValuePair<string, string?>> Tags)
+    ActivityTraceId TraceId, string Source, string Name, ActivityKind Kind, IReadOnlyList<KeyValuePair<string, string?>> Tags)
 {
     /// <summary>The tag's value, or null when the span has none.</summary>
     public string? Tag(string key) => Tags.FirstOrDefault(t => t.Key == key).Value;
