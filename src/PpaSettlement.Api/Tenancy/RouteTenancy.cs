@@ -3,6 +3,7 @@ using Finbuckle.MultiTenant.Extensions;
 using Microsoft.AspNetCore.Routing.Patterns;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Api.Tenancy;
 
@@ -118,6 +119,11 @@ public sealed class TenantScopeMiddleware(RequestDelegate next)
         }
 
         var services = httpContext.RequestServices;
+        // A data route's database work, the tenants' load included, ends within one budget for the whole request
+        // (rule R4): each operation's retries stop when it is spent.
+        var budget = services.GetRequiredService<RetryPolicy>().Budget;
+        using var deadline = DatabaseDeadline.Begin(services.GetRequiredService<TimeProvider>().GetUtcNow() + budget);
+
         // The tenants are loaded here, before the resolver asks the store, so a load that fails (the database waking)
         // reaches the exception handler as itself. Finbuckle.MultiTenant's resolver swallows a store's exception and
         // resolves no tenant, which this middleware would answer as a key no tenant has.

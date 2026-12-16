@@ -342,7 +342,7 @@ This idle pause ends at the next data request. The other pause, when the month's
 "the allowance resets at the start of the next calendar month" (the same page, which names no time zone for it), and
 no request ends it. What a data route answers in that pause, and what a deploy meets then, are not measured.
 
-The first data request while the database is paused waits about 17 seconds, then answers **404**,
+On v0.2.0, the first data request while the database is paused waits about 17 seconds, then answers **404**,
 `application/problem+json`, "No Tenant has the key tenant-a.". The 404 comes from the tenant lookup, before any route
 handler runs: the tenant resolver it runs through takes the failed read, the error a paused database returns while it
 resumes (error 40613 in `SPEC.md` rule R4), for no tenant. That request starts the resume, which took one minute the
@@ -364,10 +364,17 @@ curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 | 12:46:06 | Paused | 404 in 17.10 s | Resuming |
 | 12:47:21 | Online | 200 in 3.37 s | |
 
-`SPEC.md` rule R4 sets the answer while the database wakes: retry within the request for at most 20 seconds, then 503
-with `Retry-After: 30`. That handling is not built yet, and it must cover the tenant lookup too, since that is where
-the wake-up error is met first and turned into today's 404. Until then, a 404 "No Tenant has the key ..." from a data
-route after an idle spell means the database is waking, and the same request answers within about a minute.
+`SPEC.md` rule R4 sets the answer while the database wakes, and the API after v0.2.0 gives it. Each database operation
+of a data route, the tenants' load included, is retried on the wake-up error within one budget of 20 seconds for the
+whole request, each try cut to the time left of it; when the budget is spent, the route answers **503** with
+`Retry-After: 30` and a problem-details body saying the database is waking (about a minute) or, if the month's
+allowance is spent, paused until the next calendar month. The tenants are loaded before the tenant resolver runs,
+since the resolver takes a failed read for no tenant, which was v0.2.0's 404; a load that fails is not kept, and once
+one succeeds the tenants are answered from memory for the process's life. SqlClient's own retry of a failed connect
+is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart, which alone outlasts
+the budget. The seed job retries the same error for about 2 minutes, enough to wait the resume out. The numbers and
+their reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. Neither the 503 nor the retries have
+been measured on the live service yet.
 
 ### Entra-only sign-in on the free database
 

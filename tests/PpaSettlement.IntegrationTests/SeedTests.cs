@@ -66,7 +66,9 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// <summary>
     /// Two seed runs started at once on one empty database write the reference data once: the test holds the seed's
     /// lock while both runs start, so both are under way together, then lets go. One run writes, the other waits for
-    /// its commit, finds the tenants and writes nothing, and the database holds one set of reference data.
+    /// its commit, finds the tenants and writes nothing, and the database holds one set of reference data. Both runs
+    /// are configured as the seed job configures them, so the lock and the transaction run inside the retrying
+    /// execution strategy.
     /// </summary>
     [Fact]
     public async Task TwoSeedRunsAtOnceWriteOnce()
@@ -88,8 +90,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         bool bothWaited;
         await using (var holder = await SeedLockHolder.TakeAsync(database, cancel))
         {
-            await using var first = database.NewContext();
-            await using var second = database.NewContext();
+            await using var first = database.NewSeedContext();
+            await using var second = database.NewSeedContext();
             var runs = new[]
             {
                 Task.Run(() => ReferenceDataSeed.RunAsync(first, runsLockTimeout, cancel), cancel),
@@ -107,23 +109,28 @@ public sealed class SeedTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// A run whose lock is not granted within its timeout fails with a <see cref="TimeoutException"/> saying so, and
-    /// writes nothing.
+    /// A run whose lock is not granted within its timeout fails with a <see cref="SeedLockTimeoutException"/> saying
+    /// so, and writes nothing; configured as the seed job is, the retrying strategy does not run it again for that.
     /// </summary>
-    [Fact]
-    public async Task SeedLockNotGrantedWritesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SeedLockNotGrantedWritesNothing(bool asTheSeedJob)
     {
         var cancel = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.MigratedAsync(sql, "seed_locked", cancel);
         var before = await database.TableStatesAsync(cancel);
 
         await using (var holder = await SeedLockHolder.TakeAsync(database, cancel))
-        await using (var context = database.NewContext())
+        await using (var context = asTheSeedJob ? database.NewSeedContext() : database.NewContext())
         {
-            var error = await Assert.ThrowsAsync<TimeoutException>(
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var error = await Assert.ThrowsAsync<SeedLockTimeoutException>(
                 () => ReferenceDataSeed.RunAsync(context, TimeSpan.FromSeconds(1), cancel));
             Assert.Contains("lock", error.Message, StringComparison.Ordinal);
             Assert.Contains("not granted", error.Message, StringComparison.Ordinal);
+            // One wait for the lock, not one per retry.
+            Assert.True(started.Elapsed < TimeSpan.FromSeconds(15), $"the run took {started.Elapsed}");
         }
 
         Assert.Equal(before, await database.TableStatesAsync(cancel));
