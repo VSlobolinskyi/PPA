@@ -15,7 +15,7 @@ owner set up once, what a deploy runs, and three measurements taken on the first
 Every resource is in one resource group, `rg-ppa`, and in the region Japan West, which `infra/main.bicepparam` sets
 whatever the group's own region. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
 one deployed, costs nothing a month while the use stays inside the free allowances below, beyond Key Vault's charge per
-operation, a fraction of a cent a month at this use.
+operation, an estimated fraction of a cent a month at this use.
 
 The web app's, the SQL server's and the vault's names must be unique across Azure, so the template adds a `<suffix>`:
 `uniqueString()` of the resource group's id, 13 characters that differ for each subscription and group. A copy deployed
@@ -128,14 +128,24 @@ The Key Vault `kv-ppa-<suffix>` holds one secret, `demo-value`, which the servic
 vault in RBAC mode read by the app's own managed identity (`infra/modules/keyvault.bicep`).
 
 **How it is written.** The template's secure parameter defaults to `newGuid()`, so each deploy writes a new GUID as a
-new version of the secret, and no file, parameter file or deployment record holds it; the deploy's preview shows the
-value masked. The deploy writes it through Azure Resource Manager, as the deploy identity under Contributor:
+new version of the secret, and no file, parameter file or deployment record holds it. The local read-only preview of
+2026-12-16 showed the value masked (`*******`); a GUID a preview did show would be the preview's own `newGuid()`, not
+the stored value. The deploy writes it through Azure Resource Manager, as the deploy identity under Contributor:
 `Microsoft.KeyVault/vaults/secrets/write` is a control-plane action, which Contributor's `*` holds (its exclusions
-touch no Key Vault action), while reading a secret's value, `Microsoft.KeyVault/vaults/secrets/getSecret/action`, is a
-data action that Contributor does not hold
+touch no Key Vault action)
 ([Azure permissions for Security](https://learn.microsoft.com/en-us/azure/role-based-access-control/permissions/security),
 [Privileged roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/privileged), both
 read 2026-12-16).
+
+**What RBAC mode stops, and what it does not.** In RBAC mode, reading a secret's value
+(`Microsoft.KeyVault/vaults/secrets/getSecret/action`, a data action) takes a role assignment on the vault, and the
+vault's access policies grant nothing; Contributor holds no data action. It does not keep the deploy identity from the
+value: that identity may assign Key Vault Secrets User to any service principal, itself included, and as Contributor
+it holds `Microsoft.KeyVault/vaults/write`, the vault's own settings. Microsoft's guide says that switching a vault out
+of RBAC mode needs unrestricted `Microsoft.Authorization/roleAssignments/write`, which the deploy identity's
+conditioned right is not
+([Azure RBAC for Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide), read 2026-12-16).
+The value is a demonstration, so this is the right the deploy needs and no more, not a guard on it.
 
 **How the app reads it.** The app setting `Demo__VaultValue` holds the reference
 `@Microsoft.KeyVault(VaultName=kv-ppa-<suffix>;SecretName=demo-value)`, which names no version. App Service reads the
@@ -154,7 +164,12 @@ text (`src/PpaSettlement.Api/Vault/`):
 |---|---|---|
 | `The vault's demonstration value resolved.` | Information | The setting holds a value that is not the reference's text: App Service resolved it |
 | `The vault's demonstration value did not resolve.` | Warning | The setting holds the reference's own text: App Service could not resolve it at this start |
-| `The vault's demonstration value is not set.` | Information | No such setting, as on a developer's machine or in the tests |
+| `The vault's demonstration value is not set.` | Information | No such setting, as on a developer's machine or in the tests; on the live app, the template's setting is missing, a broken deploy |
+
+The current line is the newest start's: the API reads the setting once, at its start, so after a fix (the role in
+place, the reference resolved) the line changes only at the app's next start. Microsoft's page says of a newer value
+that "the app is automatically updated and begins using the latest version within 24 hours", without saying whether
+that starts the app again; a stop and start, a configuration change or a deploy does.
 
 The lines reach the workspace's `AppTraces` table with the rest of the API's logs (`SeverityLevel` 1 is Information, 2
 Warning), a few minutes after the start. With the `log-analytics` extension, as for the saved query:
@@ -181,20 +196,32 @@ az rest --method get --url "$reference?api-version=2022-03-01" --query propertie
 
 **When the web app or its identity is made again.** The role assignment is named from the vault, the web app's name
 and the role, not from the identity, so the deploy's preview can show it before the app exists. An assignment cannot
-move to another principal, so a web app deleted and made again under the same name, which has a new identity, makes
-the deploy fail on it. Delete the old assignment first, as the owner; the next deploy makes it again for the new
-identity:
+move to another principal, so a new identity under the same app name fails the deploy's infrastructure step with
+`RoleAssignmentUpdateNotPermitted`. That happens when the web app is deleted and made again, and when its
+system-assigned identity is turned off and on again (`az webapp identity remove`, then `assign`) without deleting the
+app. As the owner, delete only the stale assignment, the one whose principal is not the app's identity now (its
+principal no longer exists, so its name reads empty, or "Unknown" in the portal), by its id; the next deploy makes it
+again for the new identity:
 
 ```sh
-vault=$(az keyvault list --resource-group rg-ppa --query "[0].name" -o tsv)
-az role assignment delete --scope "$(az keyvault show --name "$vault" --query id -o tsv)" \
-  --role "Key Vault Secrets User"
+vault_id=$(az keyvault list --resource-group rg-ppa --query "[0].id" -o tsv)
+app=$(az webapp list --resource-group rg-ppa --query "[?starts_with(name, 'app-ppa-')].name | [0]" -o tsv)
+current=$(az webapp identity show --resource-group rg-ppa --name "$app" --query principalId -o tsv)
+az role assignment list --scope "$vault_id" --role "Key Vault Secrets User" \
+  --query "[].{id: id, principalId: principalId, principalName: principalName}" -o table
+# The stale one is the row whose principalId is not "$current":
+az role assignment delete --ids <that row's id>
 ```
+
+The app's database user needs nothing: the deploy's database step (step 7 of "What a deploy runs") compares the user
+of the app's name with the identity it runs as, and replaces a user bound to an earlier identity.
 
 **When `rg-ppa` is deleted and made again within 7 days.** The suffix comes from the group's id, which is the same
 for a group of the same name in the same subscription, so the deploy meets the deleted vault, still holding its name,
-and fails. As the owner, purge it (the value is a demonstration, so nothing is lost), or recover it, which the next
-deploy then updates:
+and fails. The deploy identity's two roles on `rg-ppa` went with the group, so redo step 4 of "What the owner set up
+once" first. Then, as the owner, purge the vault (the value is a demonstration, so nothing is lost), or recover it,
+which the next deploy then updates; a recovered vault's old role assignment, if it comes back, names the deleted app's
+identity, and is deleted by the step above:
 
 ```sh
 az keyvault list-deleted --resource-type vault --query "[].name" -o tsv
@@ -324,11 +351,14 @@ password. In order:
 8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
    `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
    at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
-   hours. Any failure here, an Azure CLI call's included, ends in a warning after five minutes, never a failed
-   deploy, since the service does not need the value. Once it reads `Resolved`, an unchanged image (a re-run) means
-   the next step changes nothing, so the app is restarted here, one more cold start before the smoke test; a new
-   image's switch restarts the app itself. Then points the app at the new image by digest, and removes the runner's
-   firewall rule, whatever happened before.
+   hours. It asks once, then reads the status, asking again only every minute while another status persists; a
+   `Resolved` read before any request of this run succeeded does not count. A reference still unresolved after five
+   minutes ends in a warning, never a failed deploy, since the service does not need the value. Once it reads
+   `Resolved`, a new image's switch, the next step, restarts the app itself. Only on the app's first deployment, when
+   the infrastructure step made the app on the new image (each run builds a new digest), does the switch change
+   nothing: the app is then stopped and started here, so the earlier process is gone before the smoke test, one more
+   cold start; a stop or start that fails warns at once. Then points the app at the new image by digest. Last, it
+   removes the runner's firewall rule, which runs whatever happened in the steps before it.
 9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
    `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The host it checks is the
    web app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the
