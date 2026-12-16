@@ -64,5 +64,31 @@ class SwitchTests(unittest.TestCase):
         self.assertFalse(passed)
 
 
+class FailedPreviewTests(unittest.TestCase):
+    """A failed, partial or missing result refuses in both modes, though it lists no create and no delete."""
+
+    def check_both_modes_refuse(self, result):
+        for create in ("sqldb-ppa-2", None):
+            lines, passed = gate(result, create)
+            self.assertFalse(passed, f"{result!r} passed with create={create!r}")
+            self.assertTrue(lines[-1].startswith("::error::"))
+
+    def test_a_failed_status_refuses(self):
+        self.check_both_modes_refuse({"status": "Failed", "changes": [], "error": {"code": "InvalidTemplate"}})
+
+    def test_no_status_refuses(self):
+        self.check_both_modes_refuse({"changes": []})
+
+    def test_no_changes_refuses(self):
+        self.check_both_modes_refuse({"status": "Succeeded"})
+        self.check_both_modes_refuse({"status": "Succeeded", "changes": None})
+
+    def test_changes_not_a_list_refuses(self):
+        self.check_both_modes_refuse({"status": "Succeeded", "changes": {"changeType": "Create"}})
+
+    def test_an_empty_result_refuses(self):
+        self.check_both_modes_refuse({})
+
+
 if __name__ == "__main__":
     unittest.main()

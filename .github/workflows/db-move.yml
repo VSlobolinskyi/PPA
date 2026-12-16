@@ -71,8 +71,16 @@ jobs:
       contents: read
     timeout-minutes: 60
     steps:
+      # First, so the input's check reads the name rule the scripts read. Nothing reaches Azure before the checks.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The name rule is .github/scripts/database-name.sh's, the one the scripts read.
       - name: Check the inputs
         run: |
+          . .github/scripts/database-name.sh
           case "$ACTION" in
             move | switch | retire) ;;
             *)
@@ -80,8 +88,8 @@ jobs:
               exit 1
               ;;
           esac
-          if [[ ! "$TARGET" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]] || [ "${TARGET,,}" = "master" ]; then
-            echo "::error::The target is a database's name of letters, digits, '-' and '_', at most 128, and not master."
+          if ! valid_database_name "$TARGET"; then
+            echo "::error::The target is a database's name of letters, digits, '-' and '_', starting with a letter or a digit, at most 128, and not master."
             exit 1
           fi
           echo "Action $ACTION, target database $TARGET."
@@ -105,11 +113,6 @@ jobs:
             fi
           done
           exit "$missing"
-
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
 
       # A move builds what its database steps run before anything reaches Azure, as deploy.yml does.
       - if: inputs.action == 'move'
@@ -280,8 +283,9 @@ jobs:
 
       # The template, with the target added to the databases and the app's database unchanged. The preview must show
       # exactly one resource to create, the target database, and none to delete, and the target's sku must be the free
-      # tier with AutoPause; otherwise nothing is deployed. The deployment then creates it, and the database Azure made
-      # is read back.
+      # tier with AutoPause; otherwise nothing is deployed. The gate counts creates and deletes only: a pending
+      # modification of an existing resource on main is applied by this deployment too, so a move runs right after
+      # main's last deploy. The deployment then creates the database, and the database Azure made is read back.
       - name: Preview, then create the new database
         if: inputs.action == 'move'
         env:
@@ -466,8 +470,9 @@ jobs:
 
       # The switch runs only when every step before it succeeded: for a move, the copy among them, which exits 0 only
       # when every table is equal. The template, with the server's free-tier databases and the app's database set to
-      # the target, is previewed, and the switch goes on only when the preview creates nothing and deletes nothing: a
-      # pending change of the template on main is deploy.yml's. Then the app is stopped, the deployment changes the
+      # the target, is previewed, and the switch goes on only when the preview creates nothing and deletes nothing. The
+      # gate counts creates and deletes only: a pending modification of an existing resource on main is applied by this
+      # deployment, so a switch runs right after main's last deploy. Then the app is stopped, the deployment changes the
       # app's connection setting, moves the allowance alert to the target and writes a new version of the vault's
       # demonstration value (as every deployment of the template does), and the app is started, so the smoke test
       # meets only a process started after the switch. A failed deployment starts the app again before the step fails.
@@ -482,9 +487,8 @@ jobs:
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           TARGET: ${{ steps.check.outputs.target }}
         run: |
-          # The free-tier databases now, the move's new one among them: deploy.yml's read, into a file of its own.
-          GITHUB_OUTPUT="$RUNNER_TEMP/switch.read" bash .github/scripts/read-databases.sh
-          PPA_DATABASES="$(sed -n 's/^databases=//p' "$RUNNER_TEMP/switch.read")"
+          # The free-tier databases now, the move's new one among them: deploy.yml's read, the list alone.
+          PPA_DATABASES="$(bash .github/scripts/read-databases.sh --list)"
           export PPA_DATABASES
           export PPA_APP_DATABASE="$TARGET"
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"

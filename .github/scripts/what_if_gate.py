@@ -22,8 +22,15 @@ def type_and_name(resource_id: str) -> tuple[str, str]:
 
 
 def gate(preview: dict, create: str | None) -> tuple[list[str], bool]:
-    """The lines to print, and whether the preview passes. create is the database to create, or None for a switch."""
-    changes = preview.get("changes") or []
+    """
+    The lines to print, and whether the preview passes. create is the database to create, or None for a switch. A
+    preview that did not succeed, or holds no list of changes, refuses in both modes: a failed or partial what-if would
+    otherwise count no create and no delete.
+    """
+    status = preview.get("status") if isinstance(preview, dict) else None
+    changes = preview.get("changes") if isinstance(preview, dict) else None
+    if status != "Succeeded" or not isinstance(changes, list):
+        return [f"::error::The preview did not succeed (status {status}) or lists no changes: nothing is deployed."], False
     lines, counts = [], {}
     created, deleted, sku = [], [], None
     for change in changes:
@@ -46,7 +53,7 @@ def gate(preview: dict, create: str | None) -> tuple[list[str], bool]:
     if create is None:
         if created or deleted:
             lines.append(f"::error::A switch's preview must create and delete nothing: it creates {len(created)} "
-                         f"resource(s) and deletes {len(deleted)}. A pending change of the template is deploy.yml's.")
+                         f"resource(s) and deletes {len(deleted)}. Run it right after main's last deploy.")
             return lines, False
         return lines, True
     if len(created) != 1 or sku is None or deleted:

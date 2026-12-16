@@ -17,6 +17,10 @@ class DatabaseNameTests(unittest.TestCase):
     def test_initial_catalog_names_it_too(self):
         self.assertEqual(database_name("Data Source=x;Initial Catalog=sqldb-ppa"), "sqldb-ppa")
 
+    def test_both_keywords_name_none(self):
+        self.assertEqual(database_name("Server=x;Database=sqldb-ppa;Initial Catalog=sqldb-other"), "")
+        self.assertEqual(database_name("Server=x;Initial Catalog=sqldb-ppa;database=sqldb-ppa"), "")
+
     def test_a_string_without_a_database_names_none(self):
         self.assertEqual(database_name("Server=tcp:x,1433;Encrypt=True"), "")
         self.assertEqual(database_name(""), "")

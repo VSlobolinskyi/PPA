@@ -8,9 +8,14 @@ import sys
 
 
 def database_name(connection: str) -> str:
-    """The value of the connection string's Database or Initial Catalog keyword, or "" when it has neither."""
+    """
+    The value of the connection string's Database or Initial Catalog keyword, or "" when it has neither, or both: two
+    names for one setting leave which one SqlClient takes in doubt, so the callers' guard refuses.
+    """
     parts = [part.split("=", 1) for part in connection.split(";") if "=" in part]
     keywords = {key.strip().lower(): value.strip() for key, value in parts}
+    if "database" in keywords and "initial catalog" in keywords:
+        return ""
     return keywords.get("database") or keywords.get("initial catalog") or ""
 
 

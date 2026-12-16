@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 # What the deployment and the database move start from: the SQL server sql-ppa-* and the web app app-ppa-* in the
 # resource group (none or one of each; more fails), the server's free-tier databases, and the one the app's connection
-# setting names. deploy.yml and db-move.yml run it before each preview, so the template keeps every database and the app on
-# its own.
+# setting names. deploy.yml and db-move.yml run it before each preview, so the template keeps every free-tier database
+# and the app on its own.
 #
 # From the environment: RESOURCE_GROUP; DEFAULT_DATABASE, the database named when no server or app exists yet (the
 # first deployment). Written to GITHUB_OUTPUT: server, app-name (each empty when none exists), databases (the names,
 # comma-separated) and app-database.
+#
+# With --list, it prints the server's free-tier databases, comma-separated, and nothing else, and writes no output:
+# db-move.yml's switch reads them so.
 set -eo pipefail
 here="$(dirname "$0")"
+# shellcheck source=database-name.sh
+. "$here/database-name.sh"
+mode="${1:-}"
+if [ -n "$mode" ] && [ "$mode" != "--list" ]; then
+  echo "usage: read-databases.sh [--list]" >&2
+  exit 2
+fi
 
 # Read first, so a failure of the Azure CLI fails the step rather than reading as no server.
 list="$(az sql server list --resource-group "$RESOURCE_GROUP" --query "[?starts_with(name, 'sql-ppa-')].name" -o tsv)"
@@ -41,12 +51,16 @@ if [ -n "$server" ]; then
 fi
 databases=()
 for database in "${listed[@]}"; do
-  if [[ "$database" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]; then
+  if valid_database_name "$database"; then
     databases+=("$database")
   else
-    echo "::notice::The database '$database' is left out of the template's list: its name is not of the expected form. The deployment leaves it as it is."
+    echo "::notice::The database '$database' is left out of the template's list: its name is not of the expected form. The deployment leaves it as it is." >&2
   fi
 done
+if [ "$mode" = "--list" ]; then
+  (IFS=,; echo "${databases[*]}")
+  exit 0
+fi
 app_database="${DEFAULT_DATABASE:-}"
 if [ -n "$app" ]; then
   app_database="$(APP_NAME="$app" bash "$here/app-database.sh")"
