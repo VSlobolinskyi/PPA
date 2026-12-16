@@ -28,8 +28,9 @@ param sqlAdminGroupId string
 @description('The display name of that Microsoft Entra group.')
 param sqlAdminGroupName string
 
-// Every name is known before the deployment runs, so no module waits on another's output and a preview can show
-// every resource.
+// Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.
+// One value comes from another module's output: the Application Insights connection string, a secure output of the
+// observability module, which the web app waits for and a preview shows as not yet known.
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
 var databaseName = 'sqldb-${name}'
@@ -65,6 +66,7 @@ module app 'modules/app.bicep' = {
     image: image
     sqlServerFqdn: '${sqlServerName}${environment().suffixes.sqlServerHostname}'
     databaseName: databaseName
+    appInsightsConnectionString: observability.outputs.appInsightsConnectionString
   }
 }
 

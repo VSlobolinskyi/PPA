@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
+using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
 
@@ -36,8 +37,9 @@ public sealed class PublicRoutesTests(SqlServerFixture sql)
             Assert.Equal(SeedResult.Written, await ReferenceDataSeed.RunAsync(seed, cancel));
         }
         await using var factory = new WebApplicationFactory<Program>();
-        await using var host = factory.WithWebHostBuilder(builder =>
-            builder.UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", database.ConnectionString));
+        await using var host = factory.WithWebHostBuilder(builder => builder
+            .UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", database.ConnectionString)
+            .UseSetting(TelemetryRegistration.ConnectionStringKey, ""));
         using var client = host.CreateClient();
 
         var routes = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();

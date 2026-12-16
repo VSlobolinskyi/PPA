@@ -22,11 +22,11 @@ elsewhere gets its own.
 | Resource | What it is | A month |
 |---|---|---|
 | App Service plan `plan-ppa`, F1 (Free), Linux | Hosts the one container. Free: 60 CPU-minutes a day, 1 GB of memory, no always-on, the `azurewebsites.net` host name only | $0 |
-| Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no secret | in the plan |
+| Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no database password. Its settings also give the API the Application Insights connection string, and App Service's health check calls `/health` ("Telemetry and the health check") | in the plan |
 | SQL server `sql-ppa-<suffix>` | Microsoft Entra sign-in only: its administrator is an Entra group and no SQL login works. Its firewall admits Azure services | $0 |
 | SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next data request ends in about a minute ("The cold start") | $0 |
-| Log Analytics workspace `log-ppa` | Created for the telemetry and empty today: the app sends none yet (no exporter in it, no connection string in its settings); a later release wires it. 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
-| Application Insights `appi-ppa` | The telemetry's front end, empty today for the same reason; it bills through the workspace | $0 |
+| Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
+| Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -45,6 +45,77 @@ Basic's largest. It is chosen by the environment variable `PPA_PROFILE=paid`, wh
 `deploy.yml` never sets it, so every deploy is `free`. Setting the parameter back to `free` does not return to the free
 tier: that is a database move (a new free-tier database, the schema from the migrations, the data copied across, the
 app switched over and the old database retired), as `infra/main.bicep` says.
+
+## Telemetry and the health check
+
+**What the API sends, and when.** The API sends its traces, metrics and logs to Application Insights through
+OpenTelemetry (the Azure Monitor distribution, `Azure.Monitor.OpenTelemetry.AspNetCore`) when its configuration holds
+`APPLICATIONINSIGHTS_CONNECTION_STRING`. The template sets that app setting from the `appi-ppa` component, so the live
+app sends its telemetry; anywhere the setting is absent (the tests, a developer's machine, the CI image check) the API
+registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Telemetry/`).
+
+- **Traces:** one span per request, named by the route's template (`GET /t/{key}/customers`), and one per SQL
+  command, as dependencies. The distribution samples at most 5 traces a second, its default. Requests to `/health` make
+  no span.
+- **Metrics:** ASP.NET Core's request metrics (`/health` included) and HttpClient's, and the exporter's standard
+  metrics, `requests/duration` and `dependencies/duration`, derived from the requests and SQL commands traced, which
+  Application Insights shows as its request and dependency counts, failures and durations.
+- **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning.
+- **Customer SDK stats**, the distribution's default: every 15 minutes (the exporter's default interval, 900,000 ms,
+  which `APPLICATIONINSIGHTS_SDKSTATS_EXPORT_INTERVAL` changes), counts of the telemetry the exporter sent, dropped and
+  retried, to this same Application Insights component (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it
+  off).
+- **Off**, since each runs in the background for as long as the process runs, on the free plan's CPU, and nothing
+  here reads it: **live metrics**, which polls its service every few seconds; and the **performance counters**
+  (process CPU, memory, exception rate).
+
+**What is sent to Microsoft, and what is not.** The telemetry above goes to this subscription's own Application
+Insights component and Log Analytics workspace, and nowhere else. **Statsbeat**, the exporter's report on itself (its
+version, the runtime, the operating system, the hosting resource and its send counts), which by default goes to an
+Application Insights resource of Microsoft's, is off: the template sets the app setting
+`APPLICATIONINSIGHTS_STATSBEAT_DISABLED=true`, which the exporter reads from the process's environment. Live metrics,
+which would send to Microsoft's live metrics service, is off too.
+
+**What it never records.**
+
+- **Query string values:** a span carries the query with each value replaced by `Redacted`. The distribution turns that
+  redaction off unless its two settings are already present, so the API sets them to keep it on. ASP.NET Core's
+  Information logs, whose request lines carry the full query string, are not exported.
+- **SQL parameter values:** the SqlClient instrumentation in the distribution reads no command parameter, and with its
+  defaults not even the command's text. EF Core logs a parameter's value only with sensitive data logging, which is
+  off, so its command logs show the SQL with its placeholders.
+- **Request bodies:** no instrumentation reads one.
+
+The tests `TelemetryRecordsNoQueryValue` and `TelemetryRecordsNoSqlParameterValue` record what the exporter would send
+and look for the request's query value and the tenant id the customers query takes as a parameter.
+
+**The saved query.** The workspace holds one saved search, in the category "API requests": "Requests per route per
+hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours it
+gives the requests, how many failed and the 95th-percentile duration in milliseconds, from the `AppRequests` table
+that workspace-based Application Insights writes. The hour under way is left out, and the last hour is shown only from
+10 minutes after it ends, since requests reach the workspace a few minutes late; a request that arrives later still is
+missing from its hour's row until it lands. A route is named by its template, so both tenants' requests to a route
+count together. It is in the workspace's Logs, under Queries, or from the command line, signed in with read access to
+`rg-ppa`; the last command comes with the Azure CLI's `log-analytics` extension
+(`az extension add --name log-analytics`):
+
+```sh
+workspace=$(az monitor log-analytics workspace show --resource-group rg-ppa --workspace-name log-ppa \
+  --query customerId -o tsv)
+query=$(az monitor log-analytics workspace saved-search show --resource-group rg-ppa --workspace-name log-ppa \
+  --name requests-per-route-hourly --query query -o tsv)
+az monitor log-analytics query --workspace "$workspace" --analytics-query "$query" -o table
+```
+
+**App Service's health check.** The web app's health check path is `/health` (`siteConfig.healthCheckPath`), which
+App Service calls once a minute. `/health` is an ASP.NET Core health check with one liveness check of the host, and it
+reads no database (`SPEC.md` rule R4), so the pings never wake the paused database. Microsoft's page
+([Monitor App Service instances using Health check](https://learn.microsoft.com/en-us/azure/app-service/monitor-instances-health-check),
+read 2026-12-16) says the free plan offers the health check, "so you can have metrics on the site's health and set up
+alerts. However, because **Free** and **Shared** sites don't support scale out, unhealthy instances aren't replaced
+automatically". Here it gives the health metric. The pings add 1,440 requests a day to the app. Its idle use, about
+1.2 CPU-seconds an hour ("F1's daily CPU quota"), was measured before the pings and the telemetry existed, so their
+cost is read with the same `CpuTime` commands after the release that adds them.
 
 ## What the owner set up once
 

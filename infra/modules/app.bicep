@@ -25,6 +25,10 @@ param sqlServerFqdn string
 @description('The settlement database\'s name.')
 param databaseName string
 
+@description('The Application Insights connection string the API sends its telemetry with. Secure, so a deployment\'s record keeps no copy of it.')
+@secure()
+param appInsightsConnectionString string
+
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: planName
   location: location
@@ -51,6 +55,10 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
       linuxFxVersion: 'DOCKER|${image}'
       // The free plan has no always-on; it stays off on the paid plan too, since the profile changes the sku alone.
       alwaysOn: false
+      // App Service's health check calls /health once a minute. The API answers it from the host alone, so it never
+      // wakes the database. On the free plan it gives the health metric and alerts only: a single instance is never
+      // taken out of rotation, and a free plan cannot scale out to replace one.
+      healthCheckPath: '/health'
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       appSettings: [
@@ -59,6 +67,20 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
           // database, so the string holds no secret.
           name: 'ConnectionStrings__Settlement'
           value: 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;Encrypt=True'
+        }
+        {
+          // The API sends its traces, metrics and logs to Application Insights when this is set, and nothing without
+          // it.
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: appInsightsConnectionString
+        }
+        {
+          // Statsbeat is the exporter's report on itself (its version, the runtime, the operating system, the hosting
+          // resource, its send counts), sent to Microsoft's own Application Insights rather than this workspace. Off,
+          // on the same footing as live metrics: the telemetry goes to this workspace and nowhere else. The exporter
+          // reads this name from the process's environment, which an app setting is.
+          name: 'APPLICATIONINSIGHTS_STATSBEAT_DISABLED'
+          value: 'true'
         }
         {
           // The port the container listens on.
