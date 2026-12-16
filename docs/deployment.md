@@ -207,8 +207,8 @@ On GitHub:
 
    And its variable `SQL_ADMIN_GROUP_NAME`, the admin group's display name, set with
    `gh variable set SQL_ADMIN_GROUP_NAME --env production --body <admin group>`. The four ids are secrets so that no
-   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no committed file and no public log holds the
-   address in clear (`infra/main.bicepparam` reads it from the environment into a secure parameter).
+   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no committed file and no public log
+   holds the address in clear (`infra/main.bicepparam` reads it from the environment into a secure parameter).
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
    no sign-in answered), so this needed no step. Where a copy's package comes out private, App Service cannot pull it

@@ -9,8 +9,8 @@ using PpaSettlement.Testing;
 namespace PpaSettlement.IntegrationTests;
 
 /// <summary>
-/// The tenants are read once per process and answered from memory after that, so a key no tenant has reaches no
-/// database once the first tenant request has loaded them; a load that fails is not kept.
+/// The tenants are kept in memory once a load has found them, and loaded again until then, so a key no tenant has
+/// reaches no database once a tenant request has loaded them; a load that fails is not kept.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]

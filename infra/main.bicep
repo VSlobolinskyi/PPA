@@ -1,5 +1,6 @@
 // The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, the
-// telemetry workspace, and the alert at half the database's free monthly allowance. Every id comes from main.bicepparam, which reads it from the environment at deploy time.
+// telemetry workspace, and the alert at half the database's free monthly allowance. Every id comes from
+// main.bicepparam, which reads it from the environment at deploy time.
 targetScope = 'resourceGroup'
 
 @description('The name stem of every resource. The web app and the SQL server, whose names are global, add a suffix unique to the resource group.')
