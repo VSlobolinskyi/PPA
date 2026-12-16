@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Testing;
@@ -244,7 +245,7 @@ public sealed class ApiHostTests
         var cancel = TestContext.Current.CancellationToken;
         const string commit = "0123456789abcdef0123456789abcdef01234567";
         await using var host = new ApiHost();
-        await using var built = host.WithWebHostBuilder(builder => builder.UseSetting("Build:Commit", commit));
+        await using var built = host.WithWebHostBuilder(builder => builder.UseSetting(HealthHandler.CommitKey, commit));
 
         using (var client = built.CreateClient())
         using (var response = await client.GetAsync("/health", cancel))
