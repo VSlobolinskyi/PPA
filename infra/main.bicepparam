@@ -13,6 +13,12 @@ param image = readEnvironmentVariable('PPA_IMAGE')
 param sqlAdminGroupId = readEnvironmentVariable('SQL_ADMIN_GROUP_ID')
 param sqlAdminGroupName = readEnvironmentVariable('SQL_ADMIN_GROUP_NAME')
 
+// The free-tier databases on the SQL server, comma-separated, and the one the web app uses: the deploy and the
+// database move workflows read both from Azure before each deployment (the server's database list, and the app's
+// connection setting). A first deployment, with no server yet, names the database it creates in both.
+param databaseNames = split(readEnvironmentVariable('PPA_DATABASES'), ',')
+param appDatabaseName = readEnvironmentVariable('PPA_APP_DATABASE')
+
 // The owner's address for the alerts: an environment secret, read only by the deploy workflow's run. A local
 // preview sets a placeholder under the reserved .invalid domain.
 param alertEmail = readEnvironmentVariable('ALERT_EMAIL')

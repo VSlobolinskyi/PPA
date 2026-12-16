@@ -50,7 +50,8 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   resolves it again at the app's next start, or within 24 hours. The hosting costs nothing a month beyond Key Vault's
   charge per operation, an estimated fraction of a cent a month at this use. Bicep describes the hosting (`infra/`),
   and GitHub Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
-  resource's cost, the one-time setup, the deploy's steps and the first deploy's measurements.
+  resource's cost, the one-time setup, the deploy's steps, the move to a new free-tier database by
+  `.github/workflows/db-move.yml` ("Moving the database") and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
@@ -70,12 +71,14 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
 | `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
+| `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
-| `docs/` | `deployment.md`: the live service's resources and their cost, its telemetry and health check, the one-time setup, what a deploy runs, the first deploy's measurements |
+| `.github/workflows/db-move.yml` | The database move, run by hand on `main`: a new free-tier database, migrated, filled and compared by the copy job, the app switched to it and checked; switching back, and retiring the old database, as separate runs |
+| `docs/` | `deployment.md`: the live service's resources and their cost, its telemetry and health check, the one-time setup, what a deploy runs, moving the database to a new one ("Moving the database"), the first deploy's measurements |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start

@@ -379,6 +379,9 @@ jobs:
           SQL_ADMIN_GROUP_NAME: placeholder-sql-admins
           # An address under the reserved .invalid domain, which no mail reaches.
           ALERT_EMAIL: owner@example.invalid
+          # The databases on the server and the one the app uses, which the deploy reads from Azure.
+          PPA_DATABASES: sqldb-ppa
+          PPA_APP_DATABASE: sqldb-ppa
         run: bicep build-params infra/main.bicepparam --stdout > /dev/null
       # bicep lint exits 0 on a warning, so this step reads its SARIF report and fails on any finding, in main.bicep
       # or in a module it uses.
