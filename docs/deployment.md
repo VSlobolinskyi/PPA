@@ -2,20 +2,22 @@
 
 The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` by
 `.github/workflows/deploy.yml`. It first answered there on 2026-12-16, deployed from v0.2.0. Its routes are `SPEC.md`'s
-public surface (section 2); today `/health` and `/t/{key}/customers` (the tenants `tenant-a` and `tenant-b`) answer,
-and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the **data routes**: only
-they read the database.
+public surface (section 2); today `/health`, `/robots.txt` and `/t/{key}/customers` (the tenants `tenant-a` and
+`tenant-b`) answer, and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the
+**data routes**: only they read the database.
 
-This page gives the resources and what each costs, what the owner set up once, what a deploy runs, and three
-measurements taken on the first deploy. The template is `infra/` (`AGENTS.md`, "Layout").
+This page gives the resources and what each costs, the vault's demonstration value and how to check it, what the
+owner set up once, what a deploy runs, and three measurements taken on the first deploy. The template is `infra/`
+(`AGENTS.md`, "Layout").
 
 ## The resources and what each costs
 
 Every resource is in one resource group, `rg-ppa`, and in the region Japan West, which `infra/main.bicepparam` sets
 whatever the group's own region. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
-one deployed, costs nothing a month while the use stays inside the free allowances below.
+one deployed, costs nothing a month while the use stays inside the free allowances below, beyond Key Vault's charge per
+operation, an estimated fraction of a cent a month at this use.
 
-The web app's and the SQL server's names must be unique across Azure, so the template adds a `<suffix>`:
+The web app's, the SQL server's and the vault's names must be unique across Azure, so the template adds a `<suffix>`:
 `uniqueString()` of the resource group's id, 13 characters that differ for each subscription and group. A copy deployed
 elsewhere gets its own.
 
@@ -28,6 +30,7 @@ elsewhere gets its own.
 | Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
 | Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
+| Key Vault `kv-ppa-<suffix>`, Standard | Holds one demonstration value, the secret `demo-value`: a new GUID generated at each deploy, so each deploy adds a version and no file holds it. The service needs no secret; the value shows a vault read by the app's own identity. RBAC mode with no access policy: the web app's managed identity holds Key Vault Secrets User on this vault alone, and App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference. The API logs at start-up only whether it resolved ("The vault's demonstration value"). A deleted vault, and its name, are kept 7 days; purge protection is off | $0.03 per 10,000 operations. Estimated: one secret write per deploy, plus App Service's reads at each app start, every 24 hours and at the deploy's refresh (step 8 of "What a deploy runs"), about a thousand at most, under $0.01; not measured on a bill yet |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -35,7 +38,8 @@ GitHub-hosted runners of a public repository; both cost nothing.
 The prices, read 2026-12-16 from the Azure Retail Prices API (`https://prices.azure.com/api/retail/prices`, region
 `japanwest`, USD): App Service "Free Plan - Linux", meter "F1 App", 0.0 an hour; SQL Database General Purpose -
 Serverless, meter "2 vCore - Free", 0.0 an hour (past the allowance a vCore-hour would cost 0.64698, which `AutoPause`
-prevents); Log Analytics "Analytics Logs Data Ingestion", 0.0 a GB for the first 5 GB, then 3.57. The allowances are
+prevents); Log Analytics "Analytics Logs Data Ingestion", 0.0 a GB for the first 5 GB, then 3.57; Key Vault Standard,
+meter "Operations", 0.03 per 10,000, with no free amount. The allowances are
 Microsoft's: [the free SQL database](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer), [App
 Service's limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)
 and [Azure Monitor's pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/).
@@ -118,6 +122,113 @@ automatically". Here it gives the health metric. The pings add 1,440 requests a 
 1.2 CPU-seconds an hour ("F1's daily CPU quota"), was measured before the pings and the telemetry existed, so their
 cost is read with the same `CpuTime` commands after the release that adds them.
 
+## The vault's demonstration value
+
+The Key Vault `kv-ppa-<suffix>` holds one secret, `demo-value`, which the service does not need: it is there to show a
+vault in RBAC mode read by the app's own managed identity (`infra/modules/keyvault.bicep`).
+
+**How it is written.** The template's secure parameter defaults to `newGuid()`, so each deploy writes a new GUID as a
+new version of the secret, and no file, parameter file or deployment record holds it. The local read-only preview of
+2026-12-16 showed the value masked (`*******`); a GUID a preview did show would be the preview's own `newGuid()`, not
+the stored value. The deploy writes it through Azure Resource Manager, as the deploy identity under Contributor:
+`Microsoft.KeyVault/vaults/secrets/write` is a control-plane action, which Contributor's `*` holds (its exclusions
+touch no Key Vault action)
+([Azure permissions for Security](https://learn.microsoft.com/en-us/azure/role-based-access-control/permissions/security),
+[Privileged roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/privileged), both
+read 2026-12-16).
+
+**What RBAC mode stops, and what it does not.** In RBAC mode, reading a secret's value
+(`Microsoft.KeyVault/vaults/secrets/getSecret/action`, a data action) takes a role assignment on the vault, and the
+vault's access policies grant nothing; Contributor holds no data action. It does not keep the deploy identity from the
+value: that identity may assign Key Vault Secrets User to any service principal, itself included, and as Contributor
+it holds `Microsoft.KeyVault/vaults/write`, the vault's own settings. Microsoft's guide says that switching a vault out
+of RBAC mode needs unrestricted `Microsoft.Authorization/roleAssignments/write`, which the deploy identity's
+conditioned right is not
+([Azure RBAC for Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide), read 2026-12-16).
+The value is a demonstration, so this is the right the deploy needs and no more, not a guard on it.
+
+**How the app reads it.** The app setting `Demo__VaultValue` holds the reference
+`@Microsoft.KeyVault(VaultName=kv-ppa-<suffix>;SecretName=demo-value)`, which names no version. App Service reads the
+latest version with the app's system-assigned identity, which holds Key Vault Secrets User on the vault alone, and
+gives the app the value in that setting, which the API reads as `Demo:VaultValue` (the same setting: `__` stands for
+`:` in an environment variable). While it cannot resolve the reference, App Service gives the app the reference's own
+text instead. It resolves it at the app's start, at the deploy's refresh (step 8 of "What a deploy runs"), and every
+24 hours; without the refresh, App Service resolves it again at the app's next start, or within 24 hours
+([Use Key Vault references](https://learn.microsoft.com/en-us/azure/app-service/app-service-key-vault-references),
+read 2026-12-16).
+
+**The start-up line.** At each start the API logs exactly one of three lines, and never the value or the setting's
+text (`src/PpaSettlement.Api/Vault/`):
+
+| Line | Level | Means |
+|---|---|---|
+| `The vault's demonstration value resolved.` | Information | The setting holds a value that is not the reference's text: App Service resolved it |
+| `The vault's demonstration value did not resolve.` | Warning | The setting holds the reference's own text: App Service could not resolve it at this start |
+| `The vault's demonstration value is not set.` | Information | No such setting, as on a developer's machine or in the tests; on the live app, the template's setting is missing, a broken deploy |
+
+The current line is the newest start's: the API reads the setting once, at its start, so after a fix (the role in
+place, the reference resolved) the line changes only at the app's next start. Microsoft's page says of a newer value
+that "the app is automatically updated and begins using the latest version within 24 hours", without saying whether
+that starts the app again; a stop and start, a configuration change or a deploy does.
+
+The lines reach the workspace's `AppTraces` table with the rest of the API's logs (`SeverityLevel` 1 is Information, 2
+Warning), a few minutes after the start. With the `log-analytics` extension, as for the saved query:
+
+```sh
+workspace=$(az monitor log-analytics workspace show --resource-group rg-ppa --workspace-name log-ppa \
+  --query customerId -o tsv)
+az monitor log-analytics query --workspace "$workspace" -o table --analytics-query \
+  'AppTraces | where Message has "demonstration value" | project TimeGenerated, SeverityLevel, Message
+   | order by TimeGenerated desc | take 10'
+```
+
+**The reference's status**, which App Service keeps for the setting, is read without the value (the response has no
+value field: [Get App Setting Key Vault Reference](https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/get-app-setting-key-vault-reference),
+read 2026-12-16). `Resolved` means App Service read the secret with the app's identity; any other status
+(`AccessToKeyVaultDenied`, `SecretNotFound`, `VaultNotFound` and others) names why it could not. This is the deploy's
+own read, signed in with read access to `rg-ppa`:
+
+```sh
+app_id=$(az webapp list --resource-group rg-ppa --query "[?starts_with(name, 'app-ppa-')].id | [0]" -o tsv)
+reference="https://management.azure.com$app_id/config/configreferences/appsettings/Demo__VaultValue"
+az rest --method get --url "$reference?api-version=2022-03-01" --query properties.status -o tsv
+```
+
+**When the web app or its identity is made again.** The role assignment is named from the vault, the web app's name
+and the role, not from the identity, so the deploy's preview can show it before the app exists. An assignment cannot
+move to another principal, so a new identity under the same app name fails the deploy's infrastructure step with
+`RoleAssignmentUpdateNotPermitted`. That happens when the web app is deleted and made again, and when its
+system-assigned identity is turned off and on again (`az webapp identity remove`, then `assign`) without deleting the
+app. As the owner, delete only the stale assignment, the one whose principal is not the app's identity now (its
+principal no longer exists, so its name reads empty, or "Unknown" in the portal), by its id; the next deploy makes it
+again for the new identity:
+
+```sh
+vault_id=$(az keyvault list --resource-group rg-ppa --query "[0].id" -o tsv)
+app=$(az webapp list --resource-group rg-ppa --query "[?starts_with(name, 'app-ppa-')].name | [0]" -o tsv)
+current=$(az webapp identity show --resource-group rg-ppa --name "$app" --query principalId -o tsv)
+az role assignment list --scope "$vault_id" --role "Key Vault Secrets User" \
+  --query "[].{id: id, principalId: principalId, principalName: principalName}" -o table
+# The stale one is the row whose principalId is not "$current":
+az role assignment delete --ids <that row's id>
+```
+
+The app's database user needs nothing: the deploy's database step (step 7 of "What a deploy runs") compares the user
+of the app's name with the identity it runs as, and replaces a user bound to an earlier identity.
+
+**When `rg-ppa` is deleted and made again within 7 days.** The suffix comes from the group's id, which is the same
+for a group of the same name in the same subscription, so the deploy meets the deleted vault, still holding its name,
+and fails. The deploy identity's two roles on `rg-ppa` went with the group, so redo step 4 of "What the owner set up
+once" first. Then, as the owner, purge the vault (the value is a demonstration, so nothing is lost), or recover it,
+which the next deploy then updates; a recovered vault's old role assignment, if it comes back, names the deleted app's
+identity, and is deleted by the step above:
+
+```sh
+az keyvault list-deleted --resource-type vault --query "[].name" -o tsv
+az keyvault purge --name kv-ppa-<suffix>
+# or: az keyvault recover --name kv-ppa-<suffix>
+```
+
 ## What the owner set up once
 
 These steps come before the first deploy and are not in the repository's code, since the deployment's own identity
@@ -144,7 +255,8 @@ On Azure:
    `az provider register --namespace <namespace>`): `Microsoft.Web`, `Microsoft.Sql`, `Microsoft.KeyVault`,
    `Microsoft.OperationalInsights`, `Microsoft.Insights` and `Microsoft.ManagedIdentity`.
 2. A budget on the subscription: 1 USD a month of actual cost, with e-mail alerts at 80% and 100% to the owner's
-   address (one recipient); the setup costs nothing, so any charge is a surprise. It was made through the Budgets API
+   address (one recipient). Key Vault's charge per operation, an estimated fraction of a cent a month, is expected;
+   any charge beyond it is a surprise. It was made through the Budgets API
    (`az rest --method put` on the subscription's `Microsoft.Consumption/budgets/<name>`); the portal makes the same
    from Subscriptions, the subscription, Budgets, Add. A budget only alerts: it stops nothing.
 3. The deploy identity: a user-assigned managed identity in a resource group of its own, so removing `rg-ppa` keeps it,
@@ -167,8 +279,8 @@ On Azure:
    (`AADSTS700213`), as the first deploy's first attempt was.
 4. The resource group `rg-ppa`, and two roles there for the deploy identity: Contributor, and Role Based Access Control
    Administrator under a condition that lets it assign one role only, Key Vault Secrets User
-   (`4633458b-17de-408a-b874-0445c86b69e6`), and only to a service principal, for a later vault; nothing assigns it
-   yet. `<principal id>` is the identity's, from
+   (`4633458b-17de-408a-b874-0445c86b69e6`), and only to a service principal: the template's vault module
+   (`infra/modules/keyvault.bicep`) assigns it to the web app's identity. `<principal id>` is the identity's, from
    `az identity show --name <deploy identity> --resource-group <identity group> --query principalId -o tsv`:
 
    ```sh
@@ -207,8 +319,8 @@ On GitHub:
 
    And its variable `SQL_ADMIN_GROUP_NAME`, the admin group's display name, set with
    `gh variable set SQL_ADMIN_GROUP_NAME --env production --body <admin group>`. The four ids are secrets so that no
-   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no committed file and no public log holds the
-   address in clear (`infra/main.bicepparam` reads it from the environment into a secure parameter).
+   log of the public repository prints them; `ALERT_EMAIL` is a secret so that no committed file and no public log
+   holds the address in clear (`infra/main.bicepparam` reads it from the environment into a secure parameter).
 8. The container package `ppa`, public, so App Service pulls the image with no stored credential. The first push of
    the image, from a workflow of this public repository, left the package public already (a pull of its manifest with
    no sign-in answered), so this needed no step. Where a copy's package comes out private, App Service cannot pull it
@@ -236,7 +348,17 @@ password. In order:
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
    seed job, which writes the reference data once, on an empty database.
-8. Points the app at the new image by digest, and removes the runner's firewall rule, whatever happened before.
+8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
+   `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
+   at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
+   hours. It asks once, then reads the status, asking again only every minute while another status persists; a
+   `Resolved` read before any request of this run succeeded does not count. A reference still unresolved after five
+   minutes ends in a warning, never a failed deploy, since the service does not need the value. Once it reads
+   `Resolved`, a new image's switch, the next step, restarts the app itself. Only on the app's first deployment, when
+   the infrastructure step made the app on the new image (each run builds a new digest), does the switch change
+   nothing: the app is then stopped and started here, so the earlier process is gone before the smoke test, one more
+   cold start; a stop or start that fails warns at once. Then points the app at the new image by digest. Last, it
+   removes the runner's firewall rule, which runs whatever happened in the steps before it.
 9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
    `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The host it checks is the
    web app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the

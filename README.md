@@ -40,10 +40,17 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, under
   their free allowance. The API sends its traces, metrics and logs there through OpenTelemetry when the platform gives
   it the connection string, never a query string or SQL parameter value, and the workspace holds one saved query,
-  requests per route per hour. App Service's health check calls `/health`, which reads no database. It costs nothing a
-  month. Bicep describes it (`infra/`), and GitHub Actions deploys every push to `main` through
-  OIDC, with no stored password. `docs/deployment.md` gives each resource's cost, the one-time setup, the deploy's
-  steps and the first deploy's measurements.
+  requests per route per hour. App Service's health check calls `/health`, which reads no database. A Key Vault in RBAC
+  mode holds one demonstration value, not a secret the service needs: a new GUID generated at each deploy, so each
+  deploy adds a new version of it and no file holds it. The app's managed identity holds only Key Vault Secrets User
+  on that vault. App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference,
+  which the API reads as `Demo:VaultValue` (the same setting: `__` stands for `:` in an environment variable), and
+  the API logs at start-up only whether it resolved, never the value. The deploy's refresh (step 8 of "What a deploy
+  runs" in `docs/deployment.md`) has App Service resolve it once the app's role is in place; without it, App Service
+  resolves it again at the app's next start, or within 24 hours. The hosting costs nothing a month beyond Key Vault's
+  charge per operation, an estimated fraction of a cent a month at this use. Bicep describes the hosting (`infra/`),
+  and GitHub Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
+  resource's cost, the one-time setup, the deploy's steps and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
@@ -65,7 +72,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
-| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query |
+| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `docs/` | `deployment.md`: the live service's resources and their cost, its telemetry and health check, the one-time setup, what a deploy runs, the first deploy's measurements |

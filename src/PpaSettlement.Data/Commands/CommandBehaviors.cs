@@ -39,8 +39,9 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// tenant's records (rule T1); a tenant id that no tenant has is <see cref="CommandErrorCode.NotFound"/>; and the
 /// handler runs in one database transaction, committed when it succeeds, rolled back when it returns a typed error or
 /// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
-/// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A context already scoped to another
-/// tenant is refused, and the context's tenant is put back as it was once the command ends, however it ends.
+/// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
+/// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
+/// command ends, however it ends.
 /// </summary>
 public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDbContext context)
     : IPipelineBehavior<TRequest, TResponse>
