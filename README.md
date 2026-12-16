@@ -49,6 +49,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
+| `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
