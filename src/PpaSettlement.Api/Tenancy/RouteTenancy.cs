@@ -28,7 +28,10 @@ public static class RouteTenancy
     /// </summary>
     public static IServiceCollection AddRouteTenancy(this IServiceCollection services)
     {
-        services.AddSingleton<TenantDirectory>();
+        services.AddSingleton(provider => new TenantDirectory(
+            TenantDirectory.FromDatabase(provider.GetRequiredService<IServiceScopeFactory>()),
+            provider.GetRequiredService<RetryPolicy>(),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddMultiTenant<RouteTenant>()
             .WithDelegateStrategy<HttpContext, RouteTenant>(httpContext =>
                 Task.FromResult(httpContext.GetRouteValue(KeyParameter) as string))
@@ -70,18 +73,19 @@ public sealed record RouteTenant : ITenantInfo
 }
 
 /// <summary>
-/// The tenants, answered from <see cref="TenantDirectory"/>, which reads the <c>Tenant</c> rows once for the process
-/// (<c>Tenant</c> has no tenant filter). A key matches only exactly (ordinally). Read-only: the seed job is the
-/// tenants' one writer (rule R2), so every write is refused.
+/// The tenants, answered from <see cref="TenantDirectory"/>'s latest load (<c>Tenant</c> has no tenant filter), which
+/// <see cref="TenantScopeMiddleware"/> has waited for before the resolver asks: a request reads the tenants once, an
+/// empty table included. Only when no load has succeeded yet does the store wait for one itself. A key matches only
+/// exactly (ordinally). Read-only: the seed job is the tenants' one writer (rule R2), so every write is refused.
 /// </summary>
 public sealed class TenantStore(TenantDirectory directory) : IMultiTenantStore<RouteTenant>
 {
     public async Task<RouteTenant?> GetByIdentifierAsync(string identifier) =>
-        (await directory.GetAsync(CancellationToken.None)).GetValueOrDefault(identifier);
+        (await TenantsAsync()).GetValueOrDefault(identifier);
 
     public async Task<RouteTenant?> GetAsync(string id) =>
         Guid.TryParse(id, out var tenantId)
-            ? (await directory.GetAsync(CancellationToken.None)).Values.SingleOrDefault(t => t.TenantId == tenantId)
+            ? (await TenantsAsync()).Values.SingleOrDefault(t => t.TenantId == tenantId)
             : null;
 
     public async Task<IEnumerable<RouteTenant>> GetAllAsync() => await OrderedAsync();
@@ -89,8 +93,11 @@ public sealed class TenantStore(TenantDirectory directory) : IMultiTenantStore<R
     public async Task<IEnumerable<RouteTenant>> GetAllAsync(int take, int skip) =>
         (await OrderedAsync()).Skip(skip).Take(take).ToList();
 
+    private async ValueTask<IReadOnlyDictionary<string, RouteTenant>> TenantsAsync() =>
+        directory.Latest ?? await directory.GetAsync(CancellationToken.None);
+
     private async Task<List<RouteTenant>> OrderedAsync() =>
-        (await directory.GetAsync(CancellationToken.None)).Values
+        (await TenantsAsync()).Values
             .OrderBy(t => t.Identifier, StringComparer.Ordinal)
             .ToList();
 
@@ -119,8 +126,9 @@ public sealed class TenantScopeMiddleware(RequestDelegate next)
         }
 
         var services = httpContext.RequestServices;
-        // A data route's database work, the tenants' load included, ends within one budget for the whole request
-        // (rule R4): each operation's retries stop when it is spent.
+        // A data route's database work ends within one budget for the whole request (rule R4): each operation's
+        // retries stop when it is spent, and the request waits for the tenants' load, which runs under a budget of its
+        // own, only until then.
         var budget = services.GetRequiredService<RetryPolicy>().Budget;
         using var deadline = DatabaseDeadline.Begin(services.GetRequiredService<TimeProvider>().GetUtcNow() + budget);
 
