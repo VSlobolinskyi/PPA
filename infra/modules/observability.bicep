@@ -27,20 +27,21 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   }
 }
 
-// One saved query, under the workspace's saved searches: each route's requests per hour over the last day, with how
-// many failed and the 95th-percentile duration. AppRequests is the table workspace-based Application Insights writes
-// requests to; a route is named by its template (GET /t/{key}/customers), so each tenant's requests count together.
-// The health check's requests are not traced, so they do not appear.
+// One saved query, under the workspace's saved searches: each route's requests per hour over the last 24 whole hours,
+// with how many failed and the 95th-percentile duration; the hour under way is left out, so no row counts part of an
+// hour. AppRequests is the table workspace-based Application Insights writes requests to; a route is named by its
+// template (GET /t/{key}/customers), so each tenant's requests count together. The health check's requests are not
+// traced, so they do not appear.
 resource requestsPerRoute 'Microsoft.OperationalInsights/workspaces/savedSearches@2023-09-01' = {
   parent: workspace
   name: 'requests-per-route-hourly'
   properties: {
     category: 'API requests'
-    displayName: 'Requests per route per hour, last 24 hours: count, failures, p95 duration'
+    displayName: 'Requests per route per hour, the last 24 whole hours: count, failures, p95 duration'
     version: 2
     query: '''
 AppRequests
-| where TimeGenerated > ago(1d)
+| where TimeGenerated >= bin(now(), 1h) - 24h and TimeGenerated < bin(now(), 1h)
 | summarize Requests = count(), Failures = countif(Success == false), P95DurationMs = round(percentile(DurationMs, 95), 1)
     by Route = Name, Hour = bin(TimeGenerated, 1h)
 | order by Hour desc, Route asc
@@ -57,3 +58,8 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
     WorkspaceResourceId: workspace.id
   }
 }
+
+// Secure, so the deployment's record of its outputs keeps no copy; the web app reads it as an app setting.
+@description('The connection string the API sends its telemetry to Application Insights with.')
+@secure()
+output appInsightsConnectionString string = appInsights.properties.ConnectionString

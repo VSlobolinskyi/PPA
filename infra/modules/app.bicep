@@ -75,6 +75,14 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
           value: appInsightsConnectionString
         }
         {
+          // Statsbeat is the exporter's report on itself (its version, the runtime, the operating system, the hosting
+          // resource, its send counts), sent to Microsoft's own Application Insights rather than this workspace. Off,
+          // on the same footing as live metrics: the telemetry goes to this workspace and nowhere else. The exporter
+          // reads this name from the process's environment, which an app setting is.
+          name: 'APPLICATIONINSIGHTS_STATSBEAT_DISABLED'
+          value: 'true'
+        }
+        {
           // The port the container listens on.
           name: 'WEBSITES_PORT'
           value: '8080'
