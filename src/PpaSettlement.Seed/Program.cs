@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Seed;
 
@@ -34,8 +35,9 @@ public static class Program
 
         try
         {
-            await using var context = new SettlementDbContext(
-                new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(connection).Options);
+            // Retried while the database wakes, for about two minutes (RetryPolicy.Seed).
+            await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+                .UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System).Options);
             var result = await ReferenceDataSeed.RunAsync(context, cancel.Token);
             Console.WriteLine(result == SeedResult.Written
                 ? "seed: reference data written"

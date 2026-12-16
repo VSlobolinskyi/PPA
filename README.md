@@ -6,9 +6,17 @@ public sources, with synthetic data; not a production billing system.
 
 Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records
 with the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job
-writing the reference data, the read routes `/health` and `/t/{key}/customers`, and the four commands' shape: each
-command is in place and refuses with `NotYetBuilt` (a typed error saying its rules are not written yet). The energy,
-money and invoice rules follow.
+writing the reference data, the read routes `/health`, `/robots.txt` and `/t/{key}/customers`, and the four
+commands' shape: each command is in place and refuses with `NotYetBuilt` (a typed error saying its rules are not
+written yet). The energy, money and invoice rules follow.
+
+Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
+`/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
+configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
+most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
+later answers 200; v0.2.0 answered that first request 404 "No Tenant has the key ..." instead. A different pause comes
+if the month's free allowance runs out: the database then stays paused until the next calendar month, no request ends
+it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 
@@ -26,7 +34,24 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 ## How it is built
 
-- **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, xUnit v3 with FsCheck, Testcontainers.
+- **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, OpenTelemetry to Application Insights,
+  xUnit v3 with FsCheck, Testcontainers.
+- **Hosting:** Azure, in Japan West: the API's container on App Service's free F1 plan, the Azure SQL Database free
+  tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, under
+  their free allowance. The API sends its traces, metrics and logs there through OpenTelemetry when the platform gives
+  it the connection string, never a query string or SQL parameter value, and the workspace holds one saved query,
+  requests per route per hour. App Service's health check calls `/health`, which reads no database. A Key Vault in RBAC
+  mode holds one demonstration value, not a secret the service needs: a new GUID generated at each deploy, so each
+  deploy adds a new version of it and no file holds it. The app's managed identity holds only Key Vault Secrets User
+  on that vault. App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference,
+  which the API reads as `Demo:VaultValue` (the same setting: `__` stands for `:` in an environment variable), and
+  the API logs at start-up only whether it resolved, never the value. The deploy's refresh (step 8 of "What a deploy
+  runs" in `docs/deployment.md`) has App Service resolve it once the app's role is in place; without it, App Service
+  resolves it again at the app's next start, or within 24 hours. The hosting costs nothing a month beyond Key Vault's
+  charge per operation, an estimated fraction of a cent a month at this use. Bicep describes the hosting (`infra/`),
+  and GitHub Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
+  resource's cost, the one-time setup, the deploy's steps, the move to a new free-tier database by
+  `.github/workflows/db-move.yml` ("Moving the database") and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
   decisions. The owner set the rules, approved `SPEC.md`, and judged the work through independent agent reviews: every
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
@@ -44,13 +69,16 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 |---|---|
 | `src/PpaSettlement.Core` | Domain types: the JST half-hour and billing-month time model, enumerations |
 | `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
-| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health` |
+| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
+| `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
-| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
+| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
+| `.github/workflows/db-move.yml` | The database move, run by hand on `main`: a new free-tier database, migrated, filled and compared by the copy job, the app switched to it and checked; switching back, and retiring the old database, as separate runs |
+| `docs/` | `deployment.md`: the live service's resources and their cost, its telemetry and health check, the one-time setup, what a deploy runs, moving the database to a new one ("Moving the database"), the first deploy's measurements |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start
@@ -92,4 +120,4 @@ check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
 | Milestone | Date |
 |---|---|
 | `SPEC.md` approved | 2026-12-11 |
-| Live URL first works | not yet |
+| Live URL first works | 2026-12-16 |

@@ -166,3 +166,16 @@ public sealed class RecordEndpoint : MediatorEndpoint<RecordRequest, RecordRespo
         AllowAnonymous();
     }
 }
+
+/// <summary><c>GET /test-only/fail</c>: throws an exception no handler expects, which the host answers with 500.</summary>
+public sealed class FailEndpoint : EndpointWithoutRequest
+{
+    public override void Configure()
+    {
+        Get("/test-only/fail");
+        AllowAnonymous();
+    }
+
+    public override Task HandleAsync(CancellationToken ct) =>
+        throw new InvalidOperationException("A failure no handler expects.");
+}

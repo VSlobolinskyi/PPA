@@ -1,6 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.IntegrationTests;
 
@@ -36,6 +37,15 @@ public sealed class TestDatabase : IAsyncDisposable
         {
             CurrentTenantId = tenant,
         };
+
+    /// <summary>
+    /// A new context on this database configured as the seed job configures its own: SQL Server under the seed's retry
+    /// policy, so its transaction runs inside the retrying execution strategy. Its connection string holds the
+    /// password: never print it.
+    /// </summary>
+    public SettlementDbContext NewSeedContext() =>
+        new(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(_connectionString, RetryPolicy.Seed, TimeProvider.System).Options);
 
     /// <summary>
     /// A new database with every migration applied. When the migration fails, the database is dropped before the

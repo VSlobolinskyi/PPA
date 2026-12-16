@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data.Commands;
 
@@ -37,8 +38,10 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// A command's frame (SPEC.md section 2): the context is set to the command's tenant, so every lookup reads only that
 /// tenant's records (rule T1); a tenant id that no tenant has is <see cref="CommandErrorCode.NotFound"/>; and the
 /// handler runs in one database transaction, committed when it succeeds, rolled back when it returns a typed error or
-/// throws (the exception goes on to the caller). A failed command writes nothing. A context already scoped to another
-/// tenant is refused, and the context's tenant is put back as it was once the command ends, however it ends.
+/// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
+/// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
+/// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
+/// command ends, however it ends.
 /// </summary>
 public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDbContext context)
     : IPipelineBehavior<TRequest, TResponse>
@@ -60,31 +63,41 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
         var committed = false;
         try
         {
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, cancellationToken))
-            {
-                return TResponse.Failure(CommandError.NotFound(nameof(Tenant), request.TenantId));
-            }
+            // One retriable unit, from the tenant check to the commit. If a commit reaches the server but its answer
+            // is lost, the retry writes the command's records a second time; the commands are run by the seed job and
+            // the tests, never by a public route, and the seed's own check under its lock writes nothing once its
+            // tenants exist.
+            return await RetriableUnit.RunAsync(
+                context,
+                async ct =>
+                {
+                    await using var transaction = await context.Database.BeginTransactionAsync(ct);
+                    if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, ct))
+                    {
+                        return TResponse.Failure(CommandError.NotFound(nameof(Tenant), request.TenantId));
+                    }
 
-            TResponse response;
-            try
-            {
-                response = await next(cancellationToken);
-            }
-            catch
-            {
-                await RollBackKeepingTheCauseAsync(transaction);
-                throw;
-            }
+                    TResponse response;
+                    try
+                    {
+                        response = await next(ct);
+                    }
+                    catch
+                    {
+                        await RollBackKeepingTheCauseAsync(transaction);
+                        throw;
+                    }
 
-            if (response.Error is not null)
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                return response;
-            }
-            await transaction.CommitAsync(cancellationToken);
-            committed = true;
-            return response;
+                    if (response.Error is not null)
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None);
+                        return response;
+                    }
+                    await transaction.CommitAsync(ct);
+                    committed = true;
+                    return response;
+                },
+                cancellationToken);
         }
         finally
         {

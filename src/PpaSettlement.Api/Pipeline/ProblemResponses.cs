@@ -8,7 +8,8 @@ namespace PpaSettlement.Api.Pipeline;
 /// <summary>
 /// Every failure the host answers is RFC 9457 problem details, <c>application/problem+json</c>: invalid input 400 with
 /// each field's errors, a missing record 404, a missing route 404, a wrong method 405, a malformed request its own
-/// status, and anything else 500 with no detail of the cause.
+/// status, a database that did not answer within the retry budget 503 with <c>Retry-After</c>
+/// (<see cref="DatabaseUnavailable"/>), and anything else 500 with no detail of the cause.
 /// </summary>
 public static class ProblemResponses
 {
@@ -64,6 +65,20 @@ public sealed class ProblemExceptionHandler(ILogger<ProblemExceptionHandler> log
                 break;
             case NotFoundException missing:
                 result = TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: missing.Message);
+                break;
+            case var unavailable when DatabaseUnavailable.Is(unavailable):
+                // The cause's type and its innermost SQL error number only: the message names the server and the
+                // database. The number tells a wake-up (40613) from an error met at the budget's cut.
+                logger.LogWarning(
+                    "The database did not answer within the retry budget on {Method} {Path} ({Cause}, SQL error {SqlErrorNumber})",
+                    httpContext.Request.Method, httpContext.Request.Path,
+                    (unavailable.InnerException ?? unavailable).GetType().Name,
+                    DatabaseUnavailable.InnermostSqlErrorNumber(unavailable));
+                httpContext.Response.Headers.RetryAfter = DatabaseUnavailable.RetryAfterSeconds;
+                result = TypedResults.Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: DatabaseUnavailable.Title,
+                    detail: DatabaseUnavailable.Detail);
                 break;
             case BadHttpRequestException malformed:
                 // The server's own refusal of a malformed request (a body too large, say), with the status it chose.

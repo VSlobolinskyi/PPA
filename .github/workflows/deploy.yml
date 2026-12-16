@@ -1,9 +1,12 @@
 # The deployment: every push to `main` (a release or a hotfix, CONTRIBUTING.md, "Branches") takes that commit to the
 # one production environment. One job, in the `production` environment, so it signs in to Azure by OIDC as
-# `repo:<owner>/<repo>:environment:production`, the subject of the deploy identity's federated credential. It builds
-# the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations, makes the app's database
-# user, runs the seed job, moves the app to the new image and checks the live URL. Nothing here holds a password: the
-# database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own GITHUB_TOKEN.
+# `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, the subject of the deploy identity's federated
+# credential. That is GitHub's immutable subject form, which this repository issues (its OIDC subject setting
+# `use_immutable_subject`); a credential naming the classic `repo:<owner>/<repo>:environment:production` is refused at
+# the sign-in. It builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations,
+# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Nothing
+# here holds a password: the database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own
+# GITHUB_TOKEN.
 name: deploy
 
 on:
@@ -55,7 +58,8 @@ jobs:
       # The four Azure ids are the production environment's secrets, not its variables: this repository's logs are
       # public, a variable's value is printed in clear in each step header that names it, and the preview and the
       # Azure CLI's answers carry the ids in resource ids. GitHub masks a secret everywhere in the log from the job's
-      # start. Only the SQL admin group's name stays a variable. Each value the deployment needs must be set.
+      # start. Only the SQL admin group's name stays a variable. The alerts' address, ALERT_EMAIL, is a secret too, so
+      # the preview's listing of the action group shows it masked. Each value the deployment needs must be set.
       - name: Check the environment's values are set
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -63,9 +67,10 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
           missing=0
-          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME; do
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SQL_ADMIN_GROUP_ID SQL_ADMIN_GROUP_NAME ALERT_EMAIL; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set in the production environment."
               missing=1
@@ -175,9 +180,10 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # The infrastructure step must not move the app to the new image before the migrations run, so it keeps the
-      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it with
-      # the new image: that one run starts the new image before the migrations, while nothing calls a data route
-      # until the smoke test.
+      # image the app runs now. On the first deployment no app exists yet, and the infrastructure step creates it set
+      # to the new image before the migrations. On the first deployment the container did not start then, but only at
+      # the image switch or the smoke test's first request, after the migrations; nothing calls a data route until the
+      # smoke test.
       - name: Read the image the app runs now
         id: current
         env:
@@ -206,14 +212,30 @@ jobs:
           echo "The infrastructure step keeps $image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
+      # The template declares the free-tier databases that exist and keeps the app on the one its connection setting
+      # names, so a deploy after a database move (db-move.yml) stays on the moved-to database and never switches back.
+      # A database of another tier is left out of the list and left as it is. On the first deployment no server or app
+      # exists yet, and the one database the deployment creates is sqldb-ppa. Only the database's name is read from the
+      # setting; the setting itself is never printed (.github/scripts/read-databases.sh).
+      - name: Read the databases that exist and the one the app uses
+        id: databases
+        env:
+          DEFAULT_DATABASE: sqldb-ppa
+        run: bash .github/scripts/read-databases.sh
+
       # The pinned Bicep CLI compiles the template and its parameters to JSON, so the Azure CLI's own Bicep is not
       # used. The preview is printed first; the deployment then creates or updates what it showed.
       - name: Preview, then create the infrastructure
         id: infra
         env:
           PPA_IMAGE: ${{ steps.current.outputs.image }}
+          # Read by infra/main.bicepparam: the databases to keep, and the app's.
+          PPA_DATABASES: ${{ steps.databases.outputs.databases }}
+          PPA_APP_DATABASE: ${{ steps.databases.outputs.app-database }}
           SQL_ADMIN_GROUP_ID: ${{ secrets.SQL_ADMIN_GROUP_ID }}
           SQL_ADMIN_GROUP_NAME: ${{ vars.SQL_ADMIN_GROUP_NAME }}
+          # Read by infra/main.bicepparam (readEnvironmentVariable) into the template's secure parameter.
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
           bicep build-params infra/main.bicepparam --outfile "$RUNNER_TEMP/main.parameters.json"
@@ -335,83 +357,7 @@ jobs:
           DATABASE: ${{ steps.infra.outputs.database }}
           APP_ID: ${{ steps.infra.outputs.app-id }}
           APP_NAME: ${{ steps.infra.outputs.app-name }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Data.SqlClient
-          $clientId = az rest --method get --url "https://management.azure.com$($env:APP_ID)/providers/Microsoft.ManagedIdentity/identities/default?api-version=2024-11-30" --query properties.clientId -o tsv
-          if ($LASTEXITCODE -ne 0) { throw "The web app's managed identity could not be read." }
-          $clientId = [guid]::Parse($clientId.Trim())
-          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
-          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'No database token from the Azure CLI.' }
-          Write-Output "::add-mask::$token"
-          $sql = @'
-          SET XACT_ABORT ON;
-          BEGIN TRANSACTION;
-          DECLARE @sid varbinary(16) = CONVERT(varbinary(16), @clientId);
-          DECLARE @existing varbinary(85) = (SELECT sid FROM sys.database_principals WHERE name = @name);
-          DECLARE @command nvarchar(max);
-          IF @existing IS NOT NULL AND @existing <> @sid
-          BEGIN
-              SET @command = N'DROP USER ' + QUOTENAME(@name) + N';';
-              EXEC (@command);
-              PRINT N'Replaced the user of an earlier app with another identity.';
-              SET @existing = NULL;
-          END;
-          IF @existing IS NULL
-          BEGIN
-              SET @command = N'CREATE USER ' + QUOTENAME(@name) + N' WITH SID = ' + CONVERT(nvarchar(max), @sid, 1) + N', TYPE = E;';
-              EXEC (@command);
-              PRINT N'Created the app''s database user.';
-          END;
-          DECLARE @others nvarchar(max) = (
-              SELECT STRING_AGG(r.name, N', ')
-              FROM sys.database_role_members AS m
-              JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
-              JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
-              WHERE u.name = @name AND r.name NOT IN (N'db_datareader', N'db_datawriter'));
-          IF @others IS NOT NULL
-          BEGIN
-              DECLARE @message nvarchar(2048) = N'The app''s database user holds roles beyond read and write: ' + @others;
-              THROW 50000, @message, 1;
-          END;
-          DECLARE @role sysname;
-          DECLARE roles CURSOR LOCAL FAST_FORWARD FOR
-              SELECT role FROM (VALUES (N'db_datareader'), (N'db_datawriter')) AS wanted(role)
-              WHERE NOT EXISTS (
-                  SELECT 1
-                  FROM sys.database_role_members AS m
-                  JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
-                  JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
-                  WHERE u.name = @name AND r.name = wanted.role);
-          OPEN roles;
-          FETCH NEXT FROM roles INTO @role;
-          WHILE @@FETCH_STATUS = 0
-          BEGIN
-              SET @command = N'ALTER ROLE ' + QUOTENAME(@role) + N' ADD MEMBER ' + QUOTENAME(@name) + N';';
-              EXEC (@command);
-              PRINT N'Added the user to ' + @role + N'.';
-              FETCH NEXT FROM roles INTO @role;
-          END;
-          CLOSE roles;
-          DEALLOCATE roles;
-          COMMIT;
-          '@
-          $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:DATABASE);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
-          $connection.AccessToken = $token
-          $connection.add_InfoMessage({ param($source, $info) Write-Output $info.Message })
-          try {
-            $connection.Open()
-            $command = $connection.CreateCommand()
-            $command.CommandText = $sql
-            [void]$command.Parameters.Add('@name', [System.Data.SqlDbType]::NVarChar, 128)
-            $command.Parameters['@name'].Value = $env:APP_NAME
-            [void]$command.Parameters.Add('@clientId', [System.Data.SqlDbType]::UniqueIdentifier)
-            $command.Parameters['@clientId'].Value = $clientId
-            [void]$command.ExecuteNonQuery()
-            Write-Output "The database user $($env:APP_NAME) has db_datareader and db_datawriter only."
-          } finally {
-            $connection.Dispose()
-          }
+        run: ./.github/scripts/database-user.ps1
 
       # The seed job writes the reference data once, on an empty database, under its database lock; on a database
       # that holds a tenant it writes nothing.
@@ -423,6 +369,77 @@ jobs:
         run: |
           export ConnectionStrings__Settlement="Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
           dotnet "$RUNNER_TEMP/seed/PpaSettlement.Seed.dll"
+
+      # The app setting Demo__VaultValue is a Key Vault reference, which App Service resolves at the app's start and
+      # then every 24 hours. The infrastructure step changes the app before the vault gives the app's identity its
+      # read role, so on the vault's first deployment the reference can fail at that start and stay unresolved until
+      # the app's next start, or for up to 24 hours. Once the database steps have given the role time to take effect,
+      # this asks App Service once to resolve it again (Microsoft's documented refresh), then reads its status until it
+      # reads Resolved, asking again only every fourth read (a minute) while another status persists. A Resolved read
+      # before any refresh of this run has succeeded may be App Service's earlier status, so it does not count. Only
+      # the status is read, never the value. The process the smoke test meets must have started after that: when the
+      # image changes, the image switch below is a configuration change, which restarts the app and refetches its
+      # references. Only on the app's first deployment, when the infrastructure step made the app on the new image
+      # (each run builds a new digest), does the switch change nothing: this then stops and starts the app, so the
+      # earlier process, which answers /health with the same commit, is gone before the smoke test, at the cost of one
+      # more cold start. The value is a demonstration the service does not need, so every failure here, an Azure CLI
+      # call that fails included, ends in a warning and never stops the deployment.
+      - name: Resolve the app's Key Vault reference
+        env:
+          APP_ID: ${{ steps.infra.outputs.app-id }}
+          APP_NAME: ${{ steps.infra.outputs.app-name }}
+          KEPT_IMAGE: ${{ steps.current.outputs.image }}
+          NEW_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          references="https://management.azure.com$APP_ID/config/configreferences/appsettings"
+          refresh() {
+            az rest --method post --url "$references/refresh?api-version=2022-03-01" -o none
+          }
+          refreshed=no
+          if refresh; then
+            refreshed=yes
+          else
+            echo "::warning::The request to resolve the Key Vault reference again failed; it is asked again while the status is not Resolved."
+          fi
+          status=""
+          resolved=no
+          for attempt in $(seq 1 20); do
+            status="$(az rest --method get --url "$references/Demo__VaultValue?api-version=2022-03-01" \
+              --query properties.status -o tsv)" || status="error"
+            if [ "$status" = "Resolved" ] && [ "$refreshed" = "yes" ]; then
+              echo "The Key Vault reference Demo__VaultValue resolved (read $attempt)."
+              resolved=yes
+              break
+            fi
+            echo "Not yet: $status"
+            sleep 15
+            if [ $((attempt % 4)) -eq 0 ] && [ "$attempt" -lt 20 ]; then
+              if refresh; then refreshed=yes; fi
+            fi
+          done
+          if [ "$resolved" = "no" ]; then
+            if [ "$refreshed" = "no" ]; then
+              echo "::warning::No request to resolve the Key Vault reference Demo__VaultValue succeeded (last status $status, which may be from before this deployment); App Service resolves it again at the app's next start, or within 24 hours."
+            else
+              echo "::warning::The Key Vault reference Demo__VaultValue did not resolve within five minutes (status $status); App Service resolves it again at the app's next start, or within 24 hours."
+            fi
+            exit 0
+          fi
+          if [ "$KEPT_IMAGE" = "$NEW_IMAGE" ]; then
+            if ! az webapp stop --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
+              echo "::warning::The app could not be stopped; it keeps the reference's text until its next start."
+              exit 0
+            fi
+            # Once stopped, the app is started whatever happens, tried three times.
+            for try in 1 2 3; do
+              if az webapp start --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
+                echo "The app was made on the new image, so it was stopped and started to start with the resolved value."
+                exit 0
+              fi
+              sleep 10
+            done
+            echo "::warning::The app was stopped and could not be started again; the smoke test fails until it is started."
+          fi
 
       - name: Point the app at the new image
         env:
@@ -449,36 +466,5 @@ jobs:
       - name: Smoke test the live URL
         env:
           HOST: ${{ steps.infra.outputs.host }}
-        run: |
-          base="https://$HOST"
-          health="$RUNNER_TEMP/health.json"
-          for attempt in $(seq 1 60); do
-            status="$(curl -s -o "$health" -w '%{http_code}' --max-time 30 "$base/health" || true)"
-            commit="$(jq -r '.commit // empty' "$health" 2> /dev/null || true)"
-            if [ "$status" = "200" ] && [ "$commit" = "$GITHUB_SHA" ]; then
-              echo "/health answered 200 from the new image, commit $commit (attempt $attempt)."
-              break
-            fi
-            if [ "$attempt" -eq 60 ]; then
-              echo "::error::/health did not answer 200 with commit $GITHUB_SHA within ten minutes (last status $status, commit ${commit:-none})."
-              exit 1
-            fi
-            sleep 10
-          done
-
-          headers="$RUNNER_TEMP/missing.headers"
-          status="$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time 60 "$base/no-such-path-$GITHUB_SHA")"
-          type="$(grep -i '^content-type:' "$headers" | tail -n 1 | cut -d: -f2- | tr -d ' \r')"
-          if [ "$status" != "404" ] || [[ "$type" != application/problem+json* ]]; then
-            echo "::error::A missing path answered $status with $type, not 404 with application/problem+json."
-            exit 1
-          fi
-          echo "A missing path answered 404 with $type."
-
-          body="$RUNNER_TEMP/customers.json"
-          status="$(curl -s -o "$body" -w '%{http_code}' --max-time 120 "$base/t/tenant-a/customers")"
-          if [ "$status" != "200" ] || ! jq -e 'type == "array"' "$body" > /dev/null; then
-            echo "::error::/t/tenant-a/customers answered $status, not 200 with a JSON array."
-            exit 1
-          fi
-          echo "/t/tenant-a/customers answered 200 with $(jq length "$body") customer(s)."
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: bash .github/scripts/smoke-test.sh
