@@ -14,7 +14,9 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, model conformance |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker; also two unit tests that start no container: `TestcontainersSetupTests` and the shared `EveryTestHasOneKind` |
 | `tests/Shared` | Files compiled into both test projects: the list of test kinds and the test that every test has one, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder |
-| `.github/` | The CI workflow (`workflows/ci.yml`), its per-kind test summary script (`scripts/`), the pull request template (`pull_request_template.md`) |
+| `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics and Application Insights; `app`: the Linux plan and the web app running the image; `sql`: the Entra-only SQL server and the free-tier database), and `main.bicepparam`, which reads every id from the environment |
+| `Dockerfile`, `.dockerignore` | The API's container image, in two stages: the .NET SDK image restores in locked mode and publishes `src/PpaSettlement.Api`; the ASP.NET Core runtime image holds only the published output and runs it as its non-root user on port 8080, `/health` naming the commit given as the `BUILD_COMMIT` build argument. Both base images are pinned by digest. The build context is the build's own files and `src/` alone (`.dockerignore`). `docker build -t ppa .` builds it |
+| `.github/` | The CI workflow (`workflows/ci.yml`), run on every pull request and push to the three long-lived branches; the deployment (`workflows/deploy.yml`), run on every push to `main` and by hand, which pushes the image to GHCR, previews and applies `infra/`, applies the migrations, makes the app's database user, runs the seed job, moves the app to the new image and smoke-tests the live URL; the per-kind test summary script (`scripts/`); the pull request template (`pull_request_template.md`) |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
 | `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
 | `tools/git-leak-scan/` | The leak scan the hooks and CI run |
@@ -67,9 +69,9 @@ git restore -- src/PpaSettlement.Data/Migrations/SettlementDbContextModelSnapsho
 `dotnet ef migrations remove` is not the way back here: it cannot reach a database through the design-time factory,
 so it needs `--force`, and it rewrites the snapshot in a different form.
 
-The model must match `SPEC.md` section 2, which the `model-conformance` test checks. How `SPEC.md` itself changes is
-its own rule, in its opening: "Where the two disagree, the code is wrong, or this document is changed first in its own
-pull request."
+The model must match `SPEC.md` section 2, which the `model-conformance` test checks. A change to a record table lands
+in one pull request with the model and its migration; the full rule, and how any other `SPEC.md` change lands, is in
+its opening paragraph.
 
 ### The database and the seed job
 
@@ -147,7 +149,8 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
 
 ### The leak scan
 
-Commits and pushes run the leak scan through the tracked hooks. A clone arms them once. The scan needs gitleaks on
+Commits and pushes run the leak scan through the tracked hooks. A clone arms them once. The scan needs Python 3.11 or
+later as `python` or `python3` on `PATH`, without which the hooks refuse the commit or the push. It needs gitleaks on
 `PATH` at the version `tools/git-leak-scan/config.json` pins; `--check` reports whether it is there and at that
 version, and exits non-zero when it is not:
 

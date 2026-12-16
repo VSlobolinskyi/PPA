@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
 
@@ -27,18 +29,40 @@ public static class ReferenceDataSeed
     public static readonly DateOnly BillingMonth = new(2026, 11, 1);
 
     /// <summary>
+    /// The name of the database's application lock (<c>sp_getapplock</c>) that a run holds from before its
+    /// empty-database check to the end of its transaction, so two runs at once cannot both find the database empty.
+    /// </summary>
+    public const string LockResource = "PpaSettlement.ReferenceDataSeed";
+
+    /// <summary>How long a run waits for another run's lock before it fails, writing nothing.</summary>
+    public static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Writes the reference data, once, in one transaction, on a migrated database that holds no tenant; on one that
     /// already holds a tenant it writes nothing and says so. The seed job's console and the integration tests' fixture
-    /// both run it; nothing else writes reference data (rule R2).
+    /// both run it; nothing else writes reference data (rule R2). A run waits at most
+    /// <see cref="DefaultLockTimeout"/> for another run to finish.
     /// </summary>
-    public static async Task<SeedResult> RunAsync(SettlementDbContext context, CancellationToken cancellationToken)
+    public static Task<SeedResult> RunAsync(SettlementDbContext context, CancellationToken cancellationToken) =>
+        RunAsync(context, DefaultLockTimeout, cancellationToken);
+
+    /// <summary>
+    /// <see cref="RunAsync(SettlementDbContext, CancellationToken)"/>, waiting at most <paramref name="lockTimeout"/>
+    /// for the lock. Before its empty-database check the run takes the exclusive application lock
+    /// <see cref="LockResource"/>, owned by its transaction: a second run started at the same time waits for the first
+    /// to commit, then finds its tenants and writes nothing. A lock not granted in time throws
+    /// <see cref="TimeoutException"/>, and nothing is written.
+    /// </summary>
+    public static async Task<SeedResult> RunAsync(
+        SettlementDbContext context, TimeSpan lockTimeout, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(lockTimeout, TimeSpan.Zero);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await TakeLockAsync(context, lockTimeout, cancellationToken);
         if (await context.Tenants.AnyAsync(cancellationToken))
         {
             return SeedResult.TenantExists;
         }
-
         var data = Build();
 
         // A contract names its designated site and a site names its contract, a cycle no single save can order. The
@@ -69,6 +93,52 @@ public static class ReferenceDataSeed
 
         await transaction.CommitAsync(cancellationToken);
         return SeedResult.Written;
+    }
+
+    /// <summary>
+    /// Takes <see cref="LockResource"/> in exclusive mode for the current transaction, waiting at most
+    /// <paramref name="lockTimeout"/>. The command's own timeout is raised above the lock's for this one call, so the
+    /// wait ends with the lock's answer rather than the command's timeout.
+    /// </summary>
+    private static async Task TakeLockAsync(
+        SettlementDbContext context, TimeSpan lockTimeout, CancellationToken cancellationToken)
+    {
+        var milliseconds = (int)Math.Min(lockTimeout.TotalMilliseconds, int.MaxValue / 2);
+        var result = new SqlParameter("@result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        var commandTimeout = context.Database.GetCommandTimeout();
+        context.Database.SetCommandTimeout(TimeSpan.FromMilliseconds(milliseconds) + TimeSpan.FromSeconds(30));
+        try
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                "EXEC @result = sp_getapplock @Resource = @resource, @LockMode = N'Exclusive', " +
+                "@LockOwner = N'Transaction', @LockTimeout = @timeout;",
+                [
+                    result,
+                    new SqlParameter("@resource", SqlDbType.NVarChar, 255) { Value = LockResource },
+                    new SqlParameter("@timeout", SqlDbType.Int) { Value = milliseconds },
+                ],
+                cancellationToken);
+        }
+        finally
+        {
+            context.Database.SetCommandTimeout(commandTimeout);
+        }
+
+        // 0 granted at once, 1 granted after a wait; -1 timed out, -2 cancelled, -3 chosen as a deadlock victim, -999
+        // a parameter or call error (sp_getapplock's documented return codes).
+        var code = (int)result.Value;
+        if (code == -1)
+        {
+            throw new TimeoutException(
+                $"The seed's database lock {LockResource} was not granted within {lockTimeout.TotalSeconds:0.###} s: " +
+                "another run holds it. Nothing was written.");
+        }
+        if (code < 0)
+        {
+            throw new InvalidOperationException(
+                $"The seed's database lock {LockResource} was not granted (sp_getapplock returned {code}). " +
+                "Nothing was written.");
+        }
     }
 
     /// <summary>

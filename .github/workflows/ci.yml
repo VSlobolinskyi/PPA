@@ -21,6 +21,9 @@ env:
   # SQL Server 2022 CU28 GDR1, pinned by digest: the image the integration tests' fixture names.
   SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
 
+# The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`, `migrations`,
+# `leak-scan`, `bicep`, `actionlint` and `image` on all three branches, `promotion` on `integration` and `main` only.
+# Renaming a job needs the rules changed too.
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -98,11 +101,18 @@ jobs:
 
   migrations:
     runs-on: ubuntu-24.04
+    env:
+      # The dotnet-ef version .config/dotnet-tools.json pins, and the SHA-512 of its package as nuget.org publishes it:
+      # packageHash in https://api.nuget.org/v3/catalog0/data/2026.11.10.14.20.47/dotnet-ef.10.0.15.json, the catalog
+      # entry nuget.org's registration for that version names. A tool manifest records no hash; this step checks it.
+      DOTNET_EF_VERSION: 10.0.15
+      DOTNET_EF_SHA512: kRm0r7pooG6jYKsYO95re3OTg/41V0Wi5aPkmAZ+THQLd+e0ncvJd2w5l58Yf0znojIpRGI1DJt5MOHb9dv6uw==
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A migration is a class carrying [Migration(...)]. With none there is nothing to apply, and the job ends here.
+      # A migration is a class carrying [Migration(...)]. With none there is nothing to apply: the dotnet-ef check
+      # below still runs, the steps that write and apply the script do not.
       - name: Find the migrations
         id: find
         run: |
@@ -121,18 +131,73 @@ jobs:
             exit "$found"
           fi
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: steps.find.outputs.found == 'true'
         with:
           global-json-file: global.json
+      # Runs whether or not a migration exists, so a change to the manifest is checked either way. The manifest's
+      # version must be the pinned one. The restore then downloads the package into this job's own package folder,
+      # empty until now, and extracts the tool from that download; the downloaded package is hashed and compared with
+      # the pinned SHA-512 before the tool runs, so the files that run come from the package checked. This check
+      # depends on an empty package folder: never add a NuGet cache to this job. A fresh CLI home keeps a tool resolver
+      # cache from skipping the download. The later steps use the same folder and home (NUGET_PACKAGES and
+      # DOTNET_CLI_HOME, through GITHUB_ENV: a job's own env cannot name the runner's temporary folder). The manifest
+      # holds dotnet-ef alone: the restore would install any other tool unchecked.
+      - name: Restore dotnet-ef, checked against its SHA-512
+        run: |
+          tools="$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["tools"])))' .config/dotnet-tools.json)"
+          if [ "$tools" != "dotnet-ef" ]; then
+            echo "::error::.config/dotnet-tools.json lists a tool besides dotnet-ef, which the restore would install unchecked: add its version and SHA-512 here first."
+            exit 1
+          fi
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tools"]["dotnet-ef"]["version"])' .config/dotnet-tools.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.config/dotnet-tools.json names a dotnet-ef version that is not of the form x.y.z."
+            exit 1
+          fi
+          if [ "$version" != "$DOTNET_EF_VERSION" ]; then
+            echo "::error::.config/dotnet-tools.json names dotnet-ef $version, but ci.yml pins $DOTNET_EF_VERSION: change the version and its SHA-512 in ci.yml together."
+            exit 1
+          fi
+          export NUGET_PACKAGES="$RUNNER_TEMP/nuget-packages"
+          if [ -n "$(ls -A "$NUGET_PACKAGES" 2> /dev/null)" ]; then
+            echo "::error::The package folder $NUGET_PACKAGES is not empty: the check needs the restore to download the package."
+            exit 1
+          fi
+          export DOTNET_CLI_HOME="$RUNNER_TEMP/dotnet-cli-home"
+          mkdir -p "$DOTNET_CLI_HOME"
+          echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_HOME=$DOTNET_CLI_HOME" >> "$GITHUB_ENV"
+          dotnet tool restore
+          package="$NUGET_PACKAGES/dotnet-ef/$version/dotnet-ef.$version.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::The restore left no dotnet-ef $version package in $NUGET_PACKAGES (a tool this machine had restored already is not downloaded again)."
+            exit 1
+          fi
+          actual="$(openssl dgst -sha512 -binary "$package" | base64 -w 0)"
+          if [ "$actual" != "$DOTNET_EF_SHA512" ]; then
+            echo "::error::dotnet-ef $version: the restored package's SHA-512 is $actual, not the pinned $DOTNET_EF_SHA512."
+            exit 1
+          fi
+          echo "dotnet-ef $version: the restored package matches the pinned SHA-512."
       - name: Write the idempotent script of every migration
         if: steps.find.outputs.found == 'true'
         run: |
-          dotnet tool restore
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet build src/PpaSettlement.Data --no-restore
           dotnet tool run dotnet-ef migrations script --idempotent --no-build \
             --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
             --output "$RUNNER_TEMP/migrations.sql"
+      # The migrations bundle the deployment builds and runs, built here the same way so a change that breaks it fails
+      # the pull request rather than the deployment: the checked dotnet-ef above, for linux-x64, with
+      # ContinuousIntegrationBuild putting the bundle's own restore of the Data and Core projects in locked mode. It is
+      # built only, never run.
+      - name: Build the migrations bundle as the deployment does
+        env:
+          ContinuousIntegrationBuild: "true"
+        run: |
+          dotnet restore PpaSettlement.slnx --locked-mode
+          dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
+            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --output "$RUNNER_TEMP/efbundle"
       # An empty SQL Server with a password made for this run: masked before anything can print it, handed to Docker
       # and sqlcmd by name from the environment, never on a command line, and no port published. sqlcmd's -x leaves a
       # `$(` in the script's SQL as text, not a sqlcmd variable.
@@ -214,6 +279,131 @@ jobs:
           fi
           echo "The deny-list check is off on CI: the deny list is kept only on developers' machines."
           python3 tools/git-leak-scan/scan.py --range "$range"
+
+  actionlint:
+    runs-on: ubuntu-24.04
+    env:
+      # actionlint v1.7.12 (https://github.com/rhysd/actionlint/releases/tag/v1.7.12) and the SHA-256 of its Linux
+      # archive, from the release's actionlint_1.7.12_checksums.txt.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint at the pin, checked against its checksum
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          dir="$RUNNER_TEMP/actionlint"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $dir/$archive" | sha256sum --check --strict
+          tar -xzf "$dir/$archive" -C "$dir" actionlint
+          echo "$dir" >> "$GITHUB_PATH"
+      # GitHub reads a workflow only when it runs, and rejects one it cannot parse without running any job, so every
+      # workflow is linted here first, the deploy workflow among them. actionlint also runs shellcheck and pyflakes on
+      # the scripts when it finds them on the PATH; the runner's copies are not pinned, so both are turned off and only
+      # the pinned binary judges the files.
+      - name: Lint every workflow
+        run: actionlint -shellcheck= -pyflakes= .github/workflows/*.yml
+
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image the deployment pushes, built from the same Dockerfile and never pushed from here. It is then started
+      # once, with no database configured: /health must answer 200 naming this commit, and the process must not run
+      # as root.
+      - name: Build the container image
+        run: docker build --build-arg "BUILD_COMMIT=$GITHUB_SHA" -t ppa:ci .
+      - name: Start the image and check /health and its user
+        run: |
+          docker run -d --name ppa-ci -p 127.0.0.1:8080:8080 ppa:ci > /dev/null
+          for attempt in $(seq 1 30); do
+            if curl -sf -o "$RUNNER_TEMP/health.json" http://127.0.0.1:8080/health; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "::error::/health did not answer 200 within 30 seconds."
+              docker logs ppa-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          commit="$(jq -r '.commit' "$RUNNER_TEMP/health.json")"
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::/health names commit $commit, not $GITHUB_SHA."
+            exit 1
+          fi
+          user="$(docker run --rm --entrypoint id ppa:ci -u)"
+          if [ "$user" = "0" ]; then
+            echo "::error::The image runs as root."
+            exit 1
+          fi
+          echo "/health answered 200 naming $commit; the image runs as user $user."
+      - name: Remove the container
+        if: always()
+        run: docker rm -f ppa-ci > /dev/null 2>&1 || true
+
+  bicep:
+    runs-on: ubuntu-24.04
+    env:
+      # The Bicep CLI v0.49.2 (https://github.com/Azure/bicep/releases/tag/v0.49.2) and the SHA-256 of its Linux
+      # binary, bicep-linux-x64, from GitHub's asset digest on that release, which ships no checksums file.
+      BICEP_VERSION: 0.49.2
+      BICEP_SHA256: 0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Bicep CLI at the pin, checked against its checksum
+        run: |
+          dir="$RUNNER_TEMP/bicep"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/bicep" \
+            "https://github.com/Azure/bicep/releases/download/v${BICEP_VERSION}/bicep-linux-x64"
+          echo "$BICEP_SHA256  $dir/bicep" | sha256sum --check --strict
+          chmod +x "$dir/bicep"
+          echo "$dir" >> "$GITHUB_PATH"
+      # main.bicepparam reads every value from the environment. Placeholders of the right shape let it compile here,
+      # together with main.bicep, the template it names: an error in either fails this job, and so does a parameter
+      # renamed or added in main.bicep without the same change in main.bicepparam.
+      # PPA_PROFILE stays unset: the default profile is the one compiled.
+      - name: Build infra/main.bicepparam with placeholder values
+        env:
+          PPA_IMAGE: ghcr.io/example/ppa-settlement@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          SQL_ADMIN_GROUP_ID: 00000000-0000-0000-0000-000000000000
+          SQL_ADMIN_GROUP_NAME: placeholder-sql-admins
+        run: bicep build-params infra/main.bicepparam --stdout > /dev/null
+      # bicep lint exits 0 on a warning, so this step reads its SARIF report and fails on any finding, in main.bicep
+      # or in a module it uses.
+      - name: Lint infra/main.bicep, every warning a failure
+        run: |
+          bicep lint --diagnostics-format sarif infra/main.bicep > "$RUNNER_TEMP/bicep-lint.sarif"
+          python3 -c '
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as report:
+              results = [r for run in json.load(report)["runs"] for r in run.get("results", [])]
+          # A result without a location still fails the step: its error names no file or line.
+          for r in results:
+              locations = r.get("locations") or [{}]
+              where = (locations[0] or {}).get("physicalLocation") or {}
+              uri = (where.get("artifactLocation") or {}).get("uri")
+              line = (where.get("region") or {}).get("startLine")
+              place = ""
+              if uri:
+                  place = " file=" + uri.split(sys.argv[2], 1)[-1]
+                  if line:
+                      place += f",line={line}"
+              rule = r.get("ruleId", "unknown-rule")
+              text = (r.get("message") or {}).get("text", "")
+              print(f"::error{place}::{rule}: {text}")
+          print(f"{len(results)} linter finding(s).")
+          sys.exit(1 if results else 0)
+          ' "$RUNNER_TEMP/bicep-lint.sarif" "$GITHUB_WORKSPACE/"
 
   promotion:
     # Promotions only: development into integration, and integration into main. A hotfix into main is not one.

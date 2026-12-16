@@ -32,7 +32,11 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   work and hotfix pull request is reviewed by an agent that did not write it before it merges (`CONTRIBUTING.md`,
   "What a merge needs"). Commits carry a `Co-Authored-By` trailer naming the agent.
 - **Rules first:** `SPEC.md` holds every rule with its invariant, the bug it prevents, its test and its source. In its
-  own words: "Where the two disagree, the code is wrong, or this document is changed first in its own pull request."
+  own words: "Where the code and this document disagree, the code is wrong or this document changes: a change to
+  section 2's record tables lands in one pull request with the EF Core model, since rule R3's test fails a pull
+  request whose record tables and model differ, and with its migration, since the deployment applies the migration
+  and no test checks it yet; any other rule change lands first, in its own pull request, ahead of the code that
+  implements it."
 
 ## Layout
 
@@ -44,6 +48,9 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `tests/PpaSettlement.Tests` | Tests without a database |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
+| `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry |
+| `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
+| `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start
