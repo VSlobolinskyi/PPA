@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Data;
 using PpaSettlement.Testing;
 
@@ -304,13 +305,19 @@ public sealed class ApiHostTests
     [Fact]
     public async Task HealthAnswersWithNoConnectionString()
     {
-        await using var host = new WebApplicationFactory<Program>();
+        await using var factory = new WebApplicationFactory<Program>();
+        // Both set to empty, so neither a database nor a telemetry connection string in the shell's environment
+        // reaches this host.
+        await using var host = factory.WithWebHostBuilder(builder => builder
+            .UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", "")
+            .UseSetting(TelemetryRegistration.ConnectionStringKey, ""));
         using var client = host.CreateClient();
 
         using var response = await client.GetAsync("/health", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Null(host.Services.GetRequiredService<IConfiguration>().GetConnectionString(Program.ConnectionStringName));
+        Assert.True(string.IsNullOrEmpty(
+            host.Services.GetRequiredService<IConfiguration>().GetConnectionString(Program.ConnectionStringName)));
         using var body = await ReadJsonAsync(response);
         Assert.Equal("healthy", body.RootElement.GetProperty("status").GetString());
     }

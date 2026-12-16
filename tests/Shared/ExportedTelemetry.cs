@@ -37,14 +37,21 @@ public sealed class ExportedTelemetry
 
     /// <summary>
     /// Sets the connection string on <paramref name="builder"/>, turns off the exporter's offline storage (a failed
-    /// send would otherwise be written to disk), and records what the exporter would send.
+    /// send would otherwise be written to disk), keeps every trace (the distribution's default sampler keeps a share
+    /// that varies with the rate, so a span a test waits for could be dropped), and records what the exporter would
+    /// send.
     /// </summary>
     public void Enable(IWebHostBuilder builder)
     {
         builder.UseSetting(TelemetryRegistration.ConnectionStringKey, UnreachableConnectionString);
         builder.ConfigureTestServices(services =>
         {
-            services.Configure<AzureMonitorOptions>(options => options.DisableOfflineStorage = true);
+            services.Configure<AzureMonitorOptions>(options =>
+            {
+                options.DisableOfflineStorage = true;
+                options.SamplingRatio = 1.0F;
+                options.TracesPerSecond = null;
+            });
             services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(new SpanCapture(_spans)));
             services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(new LogCapture(_logs)));
         });

@@ -51,14 +51,20 @@ public static class TelemetryRegistration
         });
 
         builder.Services.AddOpenTelemetry().UseAzureMonitor(options =>
+        {
             // Live metrics polls its service every few seconds for as long as the process runs, which spends the free
             // plan's daily CPU allowance; nothing here reads it, and the stored telemetry does not need it.
-            options.EnableLiveMetrics = false);
+            options.EnableLiveMetrics = false;
+            // The performance counters (process CPU, memory, exception rate) are sampled in the background for as
+            // long as the process runs, on the same CPU allowance; nothing here reads them either. The standard
+            // metrics, derived from the requests and dependencies already traced, stay on.
+            options.EnablePerformanceCounters = false;
+        });
 
         // App Service's health check calls /health every minute: those requests are left out of the traces, so they
-        // neither fill the workspace nor crowd the requests a reader looks for.
+        // neither fill the workspace nor crowd the requests a reader looks for. Only that path, matched whole.
         builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
-            options.Filter = context => !context.Request.Path.StartsWithSegments(HostHealth.Path));
+            options.Filter = context => !context.Request.Path.Equals(HostHealth.Path, StringComparison.OrdinalIgnoreCase));
 
         // ASP.NET Core's information logs name each request with its full query string.
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning);

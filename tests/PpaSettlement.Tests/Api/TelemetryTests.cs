@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
@@ -36,6 +38,10 @@ public sealed class TelemetryTests
         Assert.NotNull(host.Services.GetService<MeterProvider>());
         Assert.NotNull(host.Services.GetService<LoggerProvider>());
         Assert.Contains(registered, IsAzureMonitor);
+        // The background collectors are off: nothing here reads them, and they spend the free plan's CPU.
+        var options = host.Services.GetRequiredService<IOptionsMonitor<AzureMonitorOptions>>().CurrentValue;
+        Assert.False(options.EnableLiveMetrics);
+        Assert.False(options.EnablePerformanceCounters);
     }
 
     /// <summary>With no connection string, nothing of OpenTelemetry or the exporter is registered: nothing is sent.</summary>
@@ -44,7 +50,11 @@ public sealed class TelemetryTests
     {
         IReadOnlyList<ServiceDescriptor> registered = [];
         await using var host = new ApiHost().WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => registered = services.ToList()));
+        {
+            // Set to empty, so a connection string in the shell's environment cannot turn the exporter on here.
+            builder.UseSetting(TelemetryRegistration.ConnectionStringKey, "");
+            builder.ConfigureTestServices(services => registered = services.ToList());
+        });
 
         Assert.Null(host.Services.GetService<TracerProvider>());
         Assert.Null(host.Services.GetService<MeterProvider>());
@@ -74,10 +84,16 @@ public sealed class TelemetryTests
         {
             Assert.Equal(HttpStatusCode.OK, probe.StatusCode);
         }
+        // Only /health itself is left out: a path below it is traced as any other.
+        using (var below = await client.GetAsync("/health/other", cancel))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, below.StatusCode);
+        }
 
         var span = await telemetry.WaitForSpanAsync(
             s => s.Kind == ActivityKind.Server && s.Tag("url.path") == "/test-only/probe", cancel);
         Assert.Equal("name=Redacted", span.Tag("url.query")?.TrimStart('?'));
+        await telemetry.WaitForSpanAsync(s => s.Kind == ActivityKind.Server && s.Tag("url.path") == "/health/other", cancel);
         Assert.DoesNotContain(telemetry.Spans, s => s.Tag("url.path") == "/health");
         var leaks = telemetry.AllText.Where(text => text.Contains(value, StringComparison.Ordinal)).ToList();
         Assert.True(leaks.Count == 0, "the query value would be exported: " + string.Join(" | ", leaks));
