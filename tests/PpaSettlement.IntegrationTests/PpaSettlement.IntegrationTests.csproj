@@ -24,6 +24,8 @@
     <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
     <!-- The API, hosted in memory on a container database, for the tests of its routes. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
+    <!-- The database move's copy job, run on two container databases. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Move\PpaSettlement.Move.csproj" />
   </ItemGroup>
 
   <ItemGroup>

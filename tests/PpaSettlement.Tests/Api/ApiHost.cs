@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PpaSettlement.Api.Telemetry;
+using PpaSettlement.Api.Vault;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.Tests.Api;
@@ -41,6 +43,10 @@ public sealed class ApiHost : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", UnreachableDatabase);
+        // No telemetry, whatever the shell's environment holds; a test that wants it sets it again, later.
+        builder.UseSetting(TelemetryRegistration.ConnectionStringKey, "");
+        // No vault value, whatever the shell's environment holds; a test that wants one sets it again, later.
+        builder.UseSetting(VaultValueCheck.Key, "");
         builder.ConfigureLogging(logging => logging.AddProvider(Log));
         builder.ConfigureTestServices(services =>
         {
