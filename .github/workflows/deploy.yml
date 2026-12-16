@@ -434,29 +434,43 @@ jobs:
 
       # The app setting Demo__VaultValue is a Key Vault reference, which App Service resolves at the app's start and
       # then every 24 hours. The infrastructure step changes the app before the vault gives the app's identity its
-      # read role, so on the vault's first deployment the reference can fail at that start and stay unresolved for up
-      # to a day. Once the database steps have given the role time to take effect, this asks App Service to resolve it
-      # again (Microsoft's documented refresh), until its status reads Resolved, and the image switch below restarts
-      # the app with it. Only the status is read, never the value. The value is a demonstration the service does not
-      # need, so a reference still unresolved after five minutes warns and does not stop the deployment.
+      # read role, so on the vault's first deployment the reference can fail at that start and stay unresolved until
+      # the app's next start, or for up to 24 hours. Once the database steps have given the role time to take effect,
+      # this asks App Service to resolve it again (Microsoft's documented refresh) until its status reads Resolved.
+      # Only the status is read, never the value. The process the smoke test meets must have started after that: when
+      # the image changes, the image switch below is a configuration change, which restarts the app and refetches its
+      # references; when it does not (a re-run, or a first deployment that created the app on the new image), the
+      # switch changes nothing, so this restarts the app itself, at the cost of one more cold start before the smoke
+      # test. The value is a demonstration the service does not need, so every failure here, an Azure CLI call that
+      # fails included, ends in a warning and never stops the deployment.
       - name: Resolve the app's Key Vault reference
         env:
           APP_ID: ${{ steps.infra.outputs.app-id }}
+          APP_NAME: ${{ steps.infra.outputs.app-name }}
+          KEPT_IMAGE: ${{ steps.current.outputs.image }}
+          NEW_IMAGE: ${{ steps.image.outputs.image }}
         run: |
           references="https://management.azure.com$APP_ID/config/configreferences/appsettings"
           status=""
           for attempt in $(seq 1 20); do
-            az rest --method post --url "$references/refresh?api-version=2022-03-01" -o none
+            az rest --method post --url "$references/refresh?api-version=2022-03-01" -o none || true
             status="$(az rest --method get --url "$references/Demo__VaultValue?api-version=2022-03-01" \
-              --query properties.status -o tsv)"
+              --query properties.status -o tsv)" || status="error"
             if [ "$status" = "Resolved" ]; then
               echo "The Key Vault reference Demo__VaultValue resolved (attempt $attempt)."
+              if [ "$KEPT_IMAGE" = "$NEW_IMAGE" ]; then
+                if az webapp restart --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
+                  echo "The image is unchanged, so the app was restarted to start with the resolved value."
+                else
+                  echo "::warning::The app could not be restarted; it keeps the reference's text until its next start."
+                fi
+              fi
               exit 0
             fi
             echo "Not yet: $status"
             sleep 15
           done
-          echo "::warning::The Key Vault reference Demo__VaultValue did not resolve within five minutes (status $status); App Service tries again at the app's next start, and within 24 hours."
+          echo "::warning::The Key Vault reference Demo__VaultValue did not resolve within five minutes (status $status); App Service resolves it again at the app's next start, or within 24 hours."
 
       - name: Point the app at the new image
         env:
