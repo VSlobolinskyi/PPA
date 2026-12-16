@@ -61,9 +61,10 @@ registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Tel
   metrics, `requests/duration` and `dependencies/duration`, derived from the requests and SQL commands traced, which
   Application Insights shows as its request and dependency counts, failures and durations.
 - **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning.
-- **Customer SDK stats**, the distribution's default: every 15 minutes, counts of the telemetry the exporter sent,
-  dropped and retried, to this same Application Insights component
-  (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it off).
+- **Customer SDK stats**, the distribution's default: every 15 minutes (the exporter's default interval, 900,000 ms,
+  which `APPLICATIONINSIGHTS_SDKSTATS_EXPORT_INTERVAL` changes), counts of the telemetry the exporter sent, dropped and
+  retried, to this same Application Insights component (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it
+  off).
 - **Off**, since each runs in the background for as long as the process runs, on the free plan's CPU, and nothing
   here reads it: **live metrics**, which polls its service every few seconds; and the **performance counters**
   (process CPU, memory, exception rate).
@@ -89,14 +90,18 @@ The tests `TelemetryRecordsNoQueryValue` and `TelemetryRecordsNoSqlParameterValu
 and look for the request's query value and the tenant id the customers query takes as a parameter.
 
 **The saved query.** The workspace holds one saved search, in the category "API requests": "Requests per route per
-hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours (the
-hour under way is left out, so no row counts part of an hour) it gives the requests, how many failed and the 95th-percentile duration in milliseconds, from the `AppRequests` table that workspace-based
-Application Insights writes. A route is named by its template, so both tenants' requests to a route count together.
-It is in the workspace's Logs, under Queries, or from the command line, signed in with read access to `rg-ppa`; the
-last command comes with the Azure CLI's `log-analytics` extension (`az extension add --name log-analytics`):
+hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours it
+gives the requests, how many failed and the 95th-percentile duration in milliseconds, from the `AppRequests` table
+that workspace-based Application Insights writes. The hour under way is left out, and the last hour is shown only from
+10 minutes after it ends, since requests reach the workspace a few minutes late; a request that arrives later still is
+missing from its hour's row until it lands. A route is named by its template, so both tenants' requests to a route
+count together. It is in the workspace's Logs, under Queries, or from the command line, signed in with read access to
+`rg-ppa`; the last command comes with the Azure CLI's `log-analytics` extension
+(`az extension add --name log-analytics`):
 
 ```sh
-workspace=$(az monitor log-analytics workspace show --resource-group rg-ppa --workspace-name log-ppa --query customerId -o tsv)
+workspace=$(az monitor log-analytics workspace show --resource-group rg-ppa --workspace-name log-ppa \
+  --query customerId -o tsv)
 query=$(az monitor log-analytics workspace saved-search show --resource-group rg-ppa --workspace-name log-ppa \
   --name requests-per-route-hourly --query query -o tsv)
 az monitor log-analytics query --workspace "$workspace" --analytics-query "$query" -o table
