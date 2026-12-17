@@ -59,6 +59,78 @@ public static class InvoicePricing
         return decimal.Floor(energyWh * unitPriceYenPerKwh / 1000m);
     }
 
+    /// <summary>
+    /// Prices an invoice: each line's amount by rule M1 (<see cref="LineAmount"/>), in the order given; for each rate
+    /// present, one tax line whose taxable amount is the sum of the line amounts at that rate and whose tax is
+    /// floor(taxable × rate / 100), never computed per line or per site (rule M2); and the total, the taxable amounts
+    /// plus the tax (rule M3). No line gives no tax line and a total of 0. Every line is checked before any is priced.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The list, or a line in it, is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A line's energy, unit price or tax rate is below 0, or its kind is not a <see cref="LineKind"/> member; the
+    /// message names the site and the kind.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A line has no site code, or one site and kind is given twice (an invoice has one line per site and kind); the
+    /// message names the site and the kind.
+    /// </exception>
+    public static PricedInvoice Price(IReadOnlyList<LineInput> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+
+        var given = new HashSet<(string SiteCode, LineKind Kind)>();
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index]
+                ?? throw new ArgumentNullException(nameof(lines), $"Line number {index} is null.");
+            if (line.SiteCode is null)
+            {
+                throw new ArgumentException($"Line number {index} has no site code.", nameof(lines));
+            }
+            if (!Enum.IsDefined(line.Kind))
+            {
+                throw new ArgumentOutOfRangeException(nameof(lines), line.Kind,
+                    $"Site {line.SiteCode}'s line number {index} has an unknown kind {(int)line.Kind}.");
+            }
+            var name = $"Site {line.SiteCode}'s {line.Kind} line";
+            if (line.EnergyWh < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(lines), line.EnergyWh,
+                    $"{name} has an energy below 0: {line.EnergyWh} Wh.");
+            }
+            if (line.UnitPriceYenPerKwh < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(lines), line.UnitPriceYenPerKwh,
+                    $"{name} has a unit price below 0.");
+            }
+            if (line.TaxRatePercent < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(lines), line.TaxRatePercent,
+                    $"{name} has a tax rate below 0.");
+            }
+            if (!given.Add((line.SiteCode, line.Kind)))
+            {
+                throw new ArgumentException($"{name} is given twice.", nameof(lines));
+            }
+        }
+
+        var priced = lines
+            .Select(l => new PricedLine(l.SiteCode, l.Kind, l.EnergyWh, l.UnitPriceYenPerKwh, l.TaxRatePercent,
+                LineAmount(l.EnergyWh, l.UnitPriceYenPerKwh)))
+            .ToArray();
+        var taxLines = priced
+            .GroupBy(l => l.TaxRatePercent)
+            .OrderBy(rate => rate.Key)
+            .Select(rate =>
+            {
+                var taxable = rate.Sum(l => l.AmountYen);
+                return new PricedTaxLine(rate.Key, taxable, decimal.Floor(taxable * rate.Key / 100m));
+            })
+            .ToArray();
+        var totalYen = taxLines.Sum(t => t.TaxableAmountYen) + taxLines.Sum(t => t.TaxYen);
+        return PricedInvoice.From(priced, taxLines, totalYen);
+    }
+
     private static long NotBelowZero(long energyWh, string siteCode, LineKind kind, string parameter) => energyWh < 0
         ? throw new ArgumentOutOfRangeException(parameter, energyWh,
             $"Site {siteCode}'s {kind} energy is below 0: {energyWh} Wh.")

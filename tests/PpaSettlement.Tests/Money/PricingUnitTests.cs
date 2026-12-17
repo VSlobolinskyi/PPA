@@ -44,7 +44,8 @@ public sealed class PricingUnitTests
 
     /// <summary>
     /// A negative energy, a negative unit price and a negative rate are each refused with an argument error naming the
-    /// parameter, and, for a site's energy, the site and the kind; so is a site total with no site code.
+    /// parameter, and, for a site's energy or a line, the site and the kind; so are a site total or a line with no site
+    /// code, a line of no known kind, and a null list or item.
     /// </summary>
     [Fact]
     public void NegativeLineInputRefused()
@@ -81,5 +82,72 @@ public sealed class PricingUnitTests
             () => InvoicePricing.LinesFor([null!], PpaPrice, TopUpPrice, Rate)).ParamName);
         Assert.Equal("siteTotals", Assert.Throws<ArgumentNullException>(
             () => InvoicePricing.LinesFor(null!, PpaPrice, TopUpPrice, Rate)).ParamName);
+
+        LineInput good = new("S01", LineKind.Ppa, 1000, PpaPrice, Rate);
+        var energy = PriceRefused<ArgumentOutOfRangeException>(good with { EnergyWh = -1 });
+        Assert.Contains("Site S01's Ppa line has an energy below 0", energy.Message);
+        var price = PriceRefused<ArgumentOutOfRangeException>(good with { UnitPriceYenPerKwh = -0.0001m });
+        Assert.Contains("Site S01's Ppa line has a unit price below 0", price.Message);
+        var rate = PriceRefused<ArgumentOutOfRangeException>(good with { Kind = LineKind.TopUp, TaxRatePercent = -1 });
+        Assert.Contains("Site S01's TopUp line has a tax rate below 0", rate.Message);
+        var kind = PriceRefused<ArgumentOutOfRangeException>(good with { Kind = (LineKind)2 });
+        Assert.Contains("Site S01's line number 1 has an unknown kind 2", kind.Message);
+        var code = PriceRefused<ArgumentException>(good with { SiteCode = null! });
+        Assert.Contains("Line number 1 has no site code", code.Message);
+        PriceRefused<ArgumentNullException>(null!);
+        Assert.Equal("lines", Assert.Throws<ArgumentNullException>(() => InvoicePricing.Price(null!)).ParamName);
+    }
+
+    /// <summary>
+    /// An invoice has one line per site and kind (SPEC.md section 2, <c>InvoiceLine</c>): two lines for S01's PPA
+    /// share are refused, naming the site and the kind.
+    /// </summary>
+    [Fact]
+    public void LineGivenTwiceRefused()
+    {
+        LineInput[] lines =
+        [
+            new("S01", LineKind.Ppa, 1000, PpaPrice, Rate),
+            new("S01", LineKind.TopUp, 500, TopUpPrice, Rate),
+            new("S01", LineKind.Ppa, 2000, PpaPrice, Rate),
+        ];
+
+        var twice = Assert.Throws<ArgumentException>(() => InvoicePricing.Price(lines));
+        Assert.Equal("lines", twice.ParamName);
+        Assert.Contains("S01", twice.Message);
+        Assert.Contains("Ppa", twice.Message);
+        Assert.Contains("given twice", twice.Message);
+    }
+
+    /// <summary>
+    /// A priced invoice's lists cannot be written, even through a cast to <see cref="IList{T}"/>: adding to them and
+    /// setting an item both throw, so its tax lines and total always agree with its lines.
+    /// </summary>
+    [Fact]
+    public void PricedInvoiceCannotBeChanged()
+    {
+        var invoice = InvoicePricing.Price(
+            [new("S01", LineKind.Ppa, 1000, PpaPrice, Rate), new("S01", LineKind.TopUp, 500, TopUpPrice, Rate)]);
+
+        var lines = Assert.IsAssignableFrom<IList<PricedLine>>(invoice.Lines);
+        Assert.Throws<NotSupportedException>(() => lines.Add(lines[0]));
+        Assert.Throws<NotSupportedException>(() => lines[1] = lines[0]);
+
+        var taxLines = Assert.IsAssignableFrom<IList<PricedTaxLine>>(invoice.TaxLines);
+        Assert.Throws<NotSupportedException>(() => taxLines.Add(taxLines[0]));
+        Assert.Throws<NotSupportedException>(() => taxLines[0] = taxLines[0]);
+    }
+
+    /// <summary>
+    /// Prices a valid S02 line and then <paramref name="line"/>, asserts the refusal is a <typeparamref name="T"/>
+    /// naming the parameter <c>lines</c>, and returns it.
+    /// </summary>
+    private static T PriceRefused<T>(LineInput line)
+        where T : ArgumentException
+    {
+        var refused = Assert.Throws<T>(
+            () => InvoicePricing.Price([new("S02", LineKind.Ppa, 1000, PpaPrice, Rate), line]));
+        Assert.Equal("lines", refused.ParamName);
+        return refused;
     }
 }
