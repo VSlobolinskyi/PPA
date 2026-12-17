@@ -438,16 +438,15 @@ allowance. An empty output means no reading in the last day, which says nothing 
   ```
 
   On Windows, Git Bash's `python3` is often the Microsoft Store's alias (`command -v python3` names a path under
-  `WindowsApps`), which prints "Python was not found" and no name. Either run the command in WSL, whose Azure CLI is its
-  own and needs its own `az login`, or, with a real Python on `PATH` as `python` (`python --version` prints a version),
-  run these lines first in the same bash: they make a two-line `python3` that runs `python` and put its folder first on
-  `PATH` (a shell alias would not reach the script), and the last must print a path ending in `/bin/python3`, not one
-  under `WindowsApps`:
+  `WindowsApps`), which prints "Python was not found" and no name. With a real Python on `PATH` as `python`
+  (`python --version` prints a version), run these lines in the same Git Bash window before the command, or run the
+  command in WSL, whose Azure CLI needs its own `az login`.
 
   ```
+  # A shell alias would not reach the script; the export lasts for this window only.
   mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3
   export PATH="$HOME/bin:$PATH"
-  command -v python3
+  command -v python3   # must end in /bin/python3, not under WindowsApps
   ```
 
 - **The name rules.** A database's name, the target's and any the workflows read from Azure, is letters, digits, `-`
