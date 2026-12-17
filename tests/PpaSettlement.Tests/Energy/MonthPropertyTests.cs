@@ -1,6 +1,9 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
+using PpaSettlement.Core;
+using PpaSettlement.Core.Money;
+using PpaSettlement.Tests.Money;
 
 namespace PpaSettlement.Tests.Energy;
 
@@ -12,19 +15,30 @@ namespace PpaSettlement.Tests.Energy;
 public sealed class MonthPropertyTests
 {
     /// <summary>
-    /// E6, its recorded half: S is kept per half-hour, one interval for each half-hour given, each holding G minus what
-    /// its sites received, and the month's surplus is the sum of its intervals' surplus
-    /// (<c>SettlementRun.SurplusWh</c> = Σ <c>SettlementInterval.SurplusWh</c>). Its other half, "no invoice line
-    /// carries surplus energy", is asserted once invoice lines exist.
+    /// E6, both halves. Recorded: S is kept per half-hour, one interval for each half-hour given, each holding G minus
+    /// what its sites received, and the month's surplus is the sum of its intervals' surplus
+    /// (<c>SettlementRun.SurplusWh</c> = Σ <c>SettlementInterval.SurplusWh</c>). Not invoiced: the month's site totals,
+    /// priced at the generated prices and rate, give lines whose PPA and top-up energy sum to each site's consumption,
+    /// and whose PPA energy sums over the invoice to the month's generation minus its surplus, so no invoice line
+    /// carries surplus energy.
     /// </summary>
     [Property]
-    public Property SurplusRecordedNotInvoiced() => Prop.ForAll(EnergyGenerators.Months, month =>
+    public Property SurplusRecordedNotInvoiced() => Prop.ForAll(MoneyGenerators.PricedMonths, c =>
     {
-        var settlement = month.Settle();
+        var settlement = c.Month.Settle();
         var received = settlement.Allocations.ToLookup(a => a.IntervalStartUtc);
-        return settlement.Intervals.Count == month.HalfHours.Length
+        var recorded = settlement.Intervals.Count == c.Month.HalfHours.Length
             && settlement.Intervals.All(i => i.SurplusWh == i.GenerationWh - received[i.IntervalStartUtc].Sum(a => a.PpaWh))
             && settlement.SurplusWh == settlement.Intervals.Sum(i => i.SurplusWh);
+
+        var invoice = InvoicePricing.Price(
+            InvoicePricing.LinesFor(settlement.SiteTotals, c.PpaPrice, c.TopUpPrice, c.Rate));
+        var notInvoiced = settlement.SiteTotals.All(site =>
+                invoice.Lines.Where(l => l.SiteCode == site.SiteCode).Sum(l => l.EnergyWh) == site.ConsumptionWh)
+            && invoice.Lines.Where(l => l.Kind == LineKind.Ppa).Sum(l => l.EnergyWh)
+                == settlement.GenerationWh - settlement.SurplusWh;
+
+        return recorded && notInvoiced;
     });
 
     /// <summary>
