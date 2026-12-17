@@ -28,8 +28,8 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
     /// <summary>
     /// Each tenant's run on its own route answers 200 with the run's row (its id, customer, month, time made,
     /// generation and surplus), and each site's consumption, PPA and top-up equal to the sums this test reads itself
-    /// from the run's <c>Allocation</c> rows, sites ordered by code. The surplus is the generation less the PPA of every
-    /// site (rule E6).
+    /// from the run's <c>Allocation</c> rows, sites ordered by code, though the tenant's month has a second run. The
+    /// surplus is the generation less the PPA of every site (rule E6).
     /// </summary>
     [Fact]
     public async Task RunRouteAnswersMonthTotals()
@@ -54,6 +54,8 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
                     .ToList();
                 expected = new RunItem(row.Id, row.CustomerId, "2026-11", row.CreatedAtUtc, row.GenerationWh, row.SurplusWh, expectedSites);
                 Assert.Equal((tenant.Customer, MonthOfReadings.November.FirstDay), (row.CustomerId, row.BillingMonth));
+                // The tenant's month has a second run, so totals summed across runs would not match.
+                Assert.Equal(2, await read.SettlementRuns.CountAsync(cancel));
             }
             Assert.Equal(["S01", "S02", "S03"], expectedSites.Select(s => s.Code));
 
@@ -158,15 +160,16 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
 
 /// <summary>
 /// A seeded database of its own where each tenant's November is written through the reading command and settled
-/// through the settlement command, once for the tests of <see cref="RunsRouteTests"/>: tenant A on section 9.1's
-/// values, tenant B on section 9.2's. Dropped after the class's last test.
+/// twice through the settlement command, once for the tests of <see cref="RunsRouteTests"/>: tenant A on section 9.1's
+/// values, tenant B on section 9.2's. The tests ask for each tenant's first run; the second is there so a total summed
+/// across runs is wrong. Dropped after the class's last test.
 /// </summary>
 public sealed class SettledRuns(SqlServerFixture sql) : IAsyncLifetime
 {
     /// <summary>The database. Its connection string holds the password: never print it.</summary>
     public TestDatabase Database { get; private set; } = null!;
 
-    /// <summary>Each tenant with its settled run's id.</summary>
+    /// <summary>Each tenant with its first settled run's id.</summary>
     public IReadOnlyList<(Seeded.TenantIds Tenant, Guid Run)> Each { get; private set; } = [];
 
     public async ValueTask InitializeAsync()
@@ -184,6 +187,11 @@ public sealed class SettledRuns(SqlServerFixture sql) : IAsyncLifetime
                 await MonthOfReadings.WriteMonthAsync(host, tenant, sites, plantWh, siteWh, cancel);
                 var run = await host.SendAsync(new SettlementCommand(tenant.Id, tenant.Customer, MonthOfReadings.November.FirstDay), cancel);
                 Assert.True(run.Succeeded, run.ToString());
+                // The month settled again, on the same readings, into a second run the tests never ask for: a total
+                // summed across the tenant's runs, not the one asked for, comes out doubled.
+                var again = await host.SendAsync(new SettlementCommand(tenant.Id, tenant.Customer, MonthOfReadings.November.FirstDay), cancel);
+                Assert.True(again.Succeeded, again.ToString());
+                Assert.NotEqual(run.Value, again.Value);
                 settled.Add((tenant, run.Value));
             }
             Each = settled;
