@@ -67,7 +67,7 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
             // is lost, the strategy runs the command again. The commands' convention for that: a command whose retry
             // could repeat a write carries a WriteKey, fixed when the command is built, and writes its first record
             // with that key as its id; an attempt that finds that record writes nothing and answers as the first
-            // attempt did. The reading command follows it.
+            // attempt did. The reading command and the settlement command follow it.
             return await RetriableUnit.RunAsync(
                 context,
                 async ct =>
