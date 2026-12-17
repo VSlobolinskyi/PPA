@@ -3,6 +3,7 @@ using FsCheck;
 using FsCheck.Fluent;
 using PpaSettlement.Core;
 using PpaSettlement.Core.Money;
+using PpaSettlement.Tests.Energy;
 using FSharpGen = FsCheck.FSharp.Gen;
 
 namespace PpaSettlement.Tests.Money;
@@ -76,6 +77,18 @@ internal static class MoneyGenerators
                 .SelectMany(line => line))
             from ordered in Gen.Shuffle(lines)
             select new InvoiceCase(ordered))
+        .ToArbitrary();
+
+    /// <summary>
+    /// A generated month (<see cref="EnergyGenerators.Months"/>), and the PPA price, top-up price and tax rate it is
+    /// invoiced at.
+    /// </summary>
+    public static readonly Arbitrary<(MonthCase Month, decimal PpaPrice, decimal TopUpPrice, int Rate)> PricedMonths = (
+            from month in EnergyGenerators.Months.Generator
+            from ppaPrice in UnitPrice
+            from topUpPrice in UnitPrice
+            from rate in TaxRate
+            select (month, ppaPrice, topUpPrice, rate))
         .ToArbitrary();
 }
 
