@@ -2,6 +2,12 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.3.1 (2026-12-17)
+
+### Fixes
+
+- fix(api): a connect held while the database wakes answers 503, not 500
+
 ## v0.3.0 (2026-12-16)
 
 ### Features

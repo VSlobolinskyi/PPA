@@ -15,8 +15,11 @@ namespace PpaSettlement.IntegrationTests;
 /// <summary>
 /// The database's wake-up error (40613, injected, since a SQL Server container never returns it) on the container
 /// database: a data route retries through it and answers, or answers 503 once the retries run out; a command retried
-/// through it commits once. The retries use a short policy here, so the tests run quickly; the API's own policy and
-/// its 20-second budget are the unit test <c>PausedDatabaseAnswers503</c>'s.
+/// through it commits once. SqlClient's timeout (-2) on a command, and a fault of the code, are not retried and answer
+/// 500; a connect held past the budget is the unit tests' <c>ConnectHeldOnTheTenantsLoadAnswers503</c> and
+/// <c>ConnectHeldOnTheRouteQueryAnswers503</c>, on a real SqlClient connect. The retries use a short policy here, so
+/// the tests run quickly; the API's own policy and its 20-second budget are the unit test
+/// <c>PausedDatabaseAnswers503</c>'s.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -96,6 +99,36 @@ public sealed class WakeUpTests(SqlServerFixture sql)
         {
             Assert.Equal(HttpStatusCode.OK, awake.StatusCode);
         }
+    }
+
+    /// <summary>
+    /// What stays 500: a fault of the code (208, "Invalid object name") on a data route's query, and SqlClient's
+    /// timeout (-2) on a command whose connection is open, which EF Core does not retry because the command may have
+    /// completed. Each is tried once and answers 500 with no <c>Retry-After</c>; the tenants are loaded first, so each
+    /// comes on the route's own query.
+    /// </summary>
+    [Theory]
+    [InlineData(SqlErrors.InvalidObjectNumber)]
+    [InlineData(SqlErrors.TimeoutNumber)]
+    public async Task ErrorOnAnOpenConnectionAnswers500(int number)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, $"wakeup_open_{Math.Abs(number)}", cancel);
+        var fault = new DatabaseFault();
+        await using var factory = new WebApplicationFactory<Program>();
+        await using var host = Host(factory, database, fault);
+        using var client = host.CreateClient();
+        using (var loaded = await client.GetAsync("/t/tenant-a/customers", cancel))
+        {
+            Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
+        }
+
+        fault.Arm(number == SqlErrors.TimeoutNumber ? SqlErrors.Timeout : SqlErrors.InvalidObject, point: FaultPoint.Command);
+        using var response = await client.GetAsync("/t/tenant-b/customers", cancel);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Null(response.Headers.RetryAfter);
+        Assert.Equal(1, fault.Injected);
     }
 
     /// <summary>

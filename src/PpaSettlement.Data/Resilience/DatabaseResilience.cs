@@ -80,6 +80,15 @@ public static class DatabaseDeadline
 /// abandons an <c>OpenAsync</c> when its token fires) nor a command outlasts the budget. An attempt cut that way fails
 /// as a <see cref="TimeoutException"/>, which is retried while time is left; when none is, the operation fails with
 /// <see cref="RetryLimitExceededException"/>, the last failure inside it.
+/// <para>
+/// The cut, not SqlClient's own connect timeout, ends a connect the database does not answer: the connection string
+/// <see cref="DatabaseResilienceExtensions"/> builds sets that timeout beyond the budget. SqlClient's timeout (error
+/// -2) is not among EF Core's transient errors, since a timed-out command "can be thrown even if the operation
+/// completed successfully" (<c>SqlServerTransientExceptionDetector</c>), so a connect it ended first would fail the
+/// operation as itself. Three programs run under this strategy: the API (<see cref="RetryPolicy.Api"/>), and the seed
+/// job and the database move's copy job (<see cref="RetryPolicy.Seed"/>); a connect held while the database wakes
+/// waits for each of them until its own budget's cut.
+/// </para>
 /// </summary>
 public sealed class WakeUpRetryingExecutionStrategy(
     ExecutionStrategyDependencies dependencies, RetryPolicy policy, TimeProvider time)
@@ -163,26 +172,45 @@ public sealed class WakeUpRetryingExecutionStrategy(
     }
 }
 
-/// <summary>The one way the API and the seed job connect to SQL Server.</summary>
+/// <summary>The one way the API, the seed job and the database move's copy job connect to SQL Server.</summary>
 public static class DatabaseResilienceExtensions
 {
     /// <summary>
     /// SQL Server on <paramref name="connectionString"/>, retried by <see cref="WakeUpRetryingExecutionStrategy"/>
-    /// under <paramref name="policy"/>. SqlClient's own retry of a failed connect is turned off
-    /// (<c>ConnectRetryCount=0</c>): for an Azure SQL serverless endpoint it defaults to 5 tries 10 seconds apart,
-    /// which alone would outlast the API's budget; the strategy is the one layer that retries. A missing connection
-    /// string is passed on as it is, so a host that never opens the database needs none.
+    /// under <paramref name="policy"/>, with two of the connection string's settings set by the policy: a value an
+    /// operator writes for either in the setting is replaced, so the policy wins.
+    /// <list type="bullet">
+    /// <item>SqlClient's own retry of a failed connect is turned off (<c>ConnectRetryCount=0</c>): for an Azure SQL
+    /// serverless endpoint it defaults to 5 tries 10 seconds apart, which alone would outlast the API's budget; the
+    /// strategy is the one layer that retries.</item>
+    /// <item>SqlClient's connect timeout (<c>Connect Timeout</c>, whole seconds, 15 by default) is set to
+    /// <see cref="ConnectTimeoutSeconds"/>, beyond the budget, so the budget's cut ends a connect the database does
+    /// not answer, and the operation ends as the database not answering. A shorter timeout ended such a connect first
+    /// with SqlClient's error -2, which EF Core's strategy does not retry, and the API answered it 500.</item>
+    /// </list>
+    /// A missing connection string is passed on as it is, so a host that never opens the database needs none.
     /// </summary>
     public static DbContextOptionsBuilder UseSettlementSqlServer(
         this DbContextOptionsBuilder options, string? connectionString, RetryPolicy policy, TimeProvider time)
     {
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
-            connectionString = new SqlConnectionStringBuilder(connectionString) { ConnectRetryCount = 0 }.ConnectionString;
+            connectionString = new SqlConnectionStringBuilder(connectionString)
+            {
+                ConnectRetryCount = 0,
+                ConnectTimeout = ConnectTimeoutSeconds(policy),
+            }.ConnectionString;
         }
         return options.UseSqlServer(connectionString, sql =>
             sql.ExecutionStrategy(dependencies => new WakeUpRetryingExecutionStrategy(dependencies, policy, time)));
     }
+
+    /// <summary>
+    /// The connect timeout, in SqlClient's whole seconds, for <paramref name="policy"/>: its budget rounded up, and one
+    /// second more, so the budget's cut, which fires at the deadline, comes before SqlClient's own timer even on an
+    /// attempt that starts at once.
+    /// </summary>
+    public static int ConnectTimeoutSeconds(RetryPolicy policy) => (int)Math.Ceiling(policy.Budget.TotalSeconds) + 1;
 
     /// <inheritdoc cref="UseSettlementSqlServer(DbContextOptionsBuilder, string?, RetryPolicy, TimeProvider)"/>
     public static DbContextOptionsBuilder<TContext> UseSettlementSqlServer<TContext>(
