@@ -140,21 +140,23 @@ public sealed class WakeUpTests
     /// <summary>
     /// The connection string every context is built on has SqlClient's connect timeout beyond each policy's budget, the
     /// API's and the seed job's (which the database move's copy job uses too), whatever the operator's string sets:
-    /// none (SqlClient's 15 seconds), a shorter one, or a longer one. The policy's value wins, as its
-    /// <c>ConnectRetryCount=0</c> does.
+    /// none, as the deployed setting names none, so SqlClient's default of 15 seconds is what the policy replaces; a
+    /// shorter one; or a longer one. The policy's value wins, as its <c>ConnectRetryCount=0</c> does.
     /// </summary>
     [Theory]
-    [InlineData(nameof(RetryPolicy.Api), "")]
-    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=1")]
-    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=600")]
-    [InlineData(nameof(RetryPolicy.Seed), "")]
-    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=1")]
-    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=600")]
-    public void ConnectTimeoutOutlastsTheBudget(string policyName, string operatorSetting)
+    [InlineData(nameof(RetryPolicy.Api), "", 15)]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=1", 1)]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=600", 600)]
+    [InlineData(nameof(RetryPolicy.Seed), "", 15)]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=1", 1)]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=600", 600)]
+    public void ConnectTimeoutOutlastsTheBudget(string policyName, string operatorSetting, int operatorTimeout)
     {
         var policy = policyName == nameof(RetryPolicy.Api) ? RetryPolicy.Api : RetryPolicy.Seed;
+        var setting = "Server=database.invalid;Database=PpaSettlement" + operatorSetting;
+        Assert.Equal(operatorTimeout, new SqlConnectionStringBuilder(setting).ConnectTimeout);
         using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
-            .UseSettlementSqlServer(ApiHost.UnreachableDatabase + operatorSetting, policy, TimeProvider.System)
+            .UseSettlementSqlServer(setting, policy, TimeProvider.System)
             .Options);
 
         var built = new SqlConnectionStringBuilder(context.Database.GetConnectionString());
