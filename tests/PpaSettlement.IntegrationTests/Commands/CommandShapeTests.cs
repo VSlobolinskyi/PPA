@@ -306,9 +306,10 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
 
         var reading = await host.SendAsync(new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]), cancel);
         Assert.True(reading.Succeeded, reading.ToString());
-        // Tenant A's month has no fixed ratios here, so the run is refused; its transaction has run all the same.
+        // Tenant A's month holds only the one reading above, so the run is refused for its missing readings; its
+        // transaction has run all the same.
         var settlement = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, Month), cancel);
-        Assert.NotNull(settlement.Error);
+        Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, settlement.Error?.Code);
 
         Assert.Equal([ReadCommitted, Serializable], probe.Levels);
     }

@@ -88,9 +88,10 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                     // a reading command that commits while the run reads is seen whole or not at all". Under READ
                     // COMMITTED a correction committed between the run's generation and consumption queries is seen
                     // half; SERIALIZABLE's range locks hold every row the run read, and the gaps between them, until it
-                    // commits, so such a correction waits for the run, or one of the two is a deadlock's victim (above,
-                    // run again or answered ConcurrentWrite). Not SNAPSHOT: it needs ALLOW_SNAPSHOT_ISOLATION set on the
-                    // database, an ALTER DATABASE no generated migration holds; SERIALIZABLE needs no database setting.
+                    // commits, so such a correction waits for the run, or one of the two is a deadlock's victim (run
+                    // again by a retrying strategy, or answered ConcurrentWrite below). Not SNAPSHOT: it needs
+                    // ALLOW_SNAPSHOT_ISOLATION set on the database, an ALTER DATABASE no generated migration holds;
+                    // SERIALIZABLE needs no database setting.
                     await using var transaction = request is IReadsOneConsistentView
                         ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
                         : await context.Database.BeginTransactionAsync(ct);
