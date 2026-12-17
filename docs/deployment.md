@@ -773,8 +773,20 @@ kept; once one finds the tenants they are answered from memory for the process's
 failed connect is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart,
 which alone outlasts the budget. The same strategy, and the same connect timeout from the budget, serve the seed job
 and the database move's copy job, under the seed job's policy of about 2 minutes, enough to wait the resume out. The
-numbers and their reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. v0.3.0's 500 was
-measured on the live service; the 503 and the retries have not been yet.
+numbers and their reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`.
+
+v0.3.0's 500 was measured on the live service, and so was v0.3.1's answer, on 2026-12-17, with the same
+`az sql db show` and `curl` lines, the database now `sqldb-ppa-2` and the answer's headers and body saved. The status
+was read every 3 minutes, and no data request was sent until it read `Paused`. The times are `curl`'s `time_total`, as
+in the v0.2.0 table: the whole request as the client saw it, the network included.
+
+| At | Database before | `/t/tenant-a/customers` | Database after |
+|---|---|---|---|
+| 14:27:02 | Paused (14:27:01) | 503 in 22.97 s, `Retry-After: 30` | not read |
+| 14:28:25 | not read | 200 in 2.51 s | not read |
+
+The 503's body is `application/problem+json`, titled "The database is unavailable", in R4's words above. How many
+tries the retries made within the budget is not measured, only the answer and its time.
 
 ### Entra-only sign-in on the free database
 
