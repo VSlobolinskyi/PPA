@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.RegularExpressions;
 using FluentValidation;
 using MediatR;
@@ -44,9 +45,10 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
 /// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
 /// command that lost to another command's write (a unique key the other took first, or a deadlock the strategy did not
-/// run again) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A context
-/// already scoped to another tenant is refused, and the context's tenant is put back as it was once the command ends,
-/// however it ends.
+/// run again) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
+/// declares <see cref="IReadsOneConsistentView"/> runs its transaction at SERIALIZABLE, every other at READ COMMITTED. A
+/// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
+/// command ends, however it ends.
 /// </summary>
 public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDbContext context)
     : IPipelineBehavior<TRequest, TResponse>
@@ -80,7 +82,18 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 context,
                 async ct =>
                 {
-                    await using var transaction = await context.Database.BeginTransactionAsync(ct);
+                    // The isolation: a command that declares IReadsOneConsistentView (the settlement command) runs at
+                    // SERIALIZABLE, every other at the database's default, READ COMMITTED. SPEC.md section 2's
+                    // Settlement row: a run is "read from one consistent view of the month's fixed ratios and readings:
+                    // a reading command that commits while the run reads is seen whole or not at all". Under READ
+                    // COMMITTED a correction committed between the run's generation and consumption queries is seen
+                    // half; SERIALIZABLE's range locks hold every row the run read, and the gaps between them, until it
+                    // commits, so such a correction waits for the run, or one of the two is a deadlock's victim (above,
+                    // run again or answered ConcurrentWrite). Not SNAPSHOT: it needs ALLOW_SNAPSHOT_ISOLATION set on the
+                    // database, an ALTER DATABASE no generated migration holds; SERIALIZABLE needs no database setting.
+                    await using var transaction = request is IReadsOneConsistentView
+                        ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                        : await context.Database.BeginTransactionAsync(ct);
                     if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, ct))
                     {
                         return TResponse.Failure(CommandError.NotFound(nameof(Tenant), request.TenantId));

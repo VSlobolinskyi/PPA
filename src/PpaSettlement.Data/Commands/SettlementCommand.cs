@@ -9,10 +9,12 @@ namespace PpaSettlement.Data.Commands;
 
 /// <summary>
 /// The settlement command (SPEC.md section 2): one customer's billing month, written as one <c>SettlementRun</c> with
-/// its intervals and allocations. Returns the run's id.
+/// its intervals and allocations. Returns the run's id. It reads the month's ratios and readings as one consistent view
+/// (<see cref="IReadsOneConsistentView"/>): a reading command that commits while it reads is seen whole or not at all.
 /// </summary>
 [Writer("the settlement command")]
-public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly BillingMonth) : ISettlementCommand<Guid>
+public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly BillingMonth)
+    : ISettlementCommand<Guid>, IReadsOneConsistentView
 {
     /// <summary>
     /// A copy made with <c>with</c> is a new command: it copies the tenant, the customer and the month, and draws a new

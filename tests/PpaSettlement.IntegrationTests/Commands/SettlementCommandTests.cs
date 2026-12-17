@@ -27,6 +27,9 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
         MaxRetryCount: 3,
         MinimumAttempt: TimeSpan.FromMilliseconds(100));
 
+    /// <summary>How long a run is held for another command to complete or to be seen waiting on a lock.</summary>
+    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(20);
+
     /// <summary>
     /// Rule H3: tenant A's month written through the reading command, but for site S02's reading of one half-hour,
     /// fails <c>MissingReadings</c> naming that site and half-hour, and only it, and every table reads as before.
@@ -218,6 +221,118 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
         Assert.Equal([command.WriteKey], runs);
         Assert.Equal(1_440, await read.SettlementIntervals.CountAsync(cancel));
         Assert.Equal(4_320, await read.Allocations.CountAsync(cancel));
+    }
+
+    /// <summary>
+    /// SPEC.md section 2's Settlement row: a run reads "one consistent view of the month's fixed ratios and readings: a
+    /// reading command that commits while the run reads is seen whole or not at all". Tenant A's November is written
+    /// complete on a host of its own, so the two hosts below count only their own transactions. The run starts on a
+    /// retrying host; just after its generation query, once, a reading command correcting the plant's and S01's
+    /// values at one half-hour (one command, both values) starts in the background on a second retrying host, and the
+    /// run is held until that correction completes or is seen waiting on a lock. At SERIALIZABLE the run's range locks
+    /// hold the correction's insert, so the run reads either both values at version 1, or, when a deadlock between the
+    /// two made the run its victim and its host ran it again, both at version 2; never one of each. Both commands
+    /// succeed, both version-2 rows exist after, and the two hosts started one transaction each, or two for a
+    /// deadlock's victim: three at most. The test prints which happened.
+    /// </summary>
+    [Fact]
+    public async Task RunReadsOneConsistentView()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "settle_view", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var sites = await SitesAsync(database, a.Id, cancel);
+        await using (var readings = new CommandHost(database))
+        {
+            await WriteMonthAsync(readings, a, sites, 1_000, [400, 700, 200], cancel);
+        }
+        var session = new SessionOf();
+        await using var corrections = new CommandHost(database, Quick, session);
+        Task<CommandResult<int>>? corrected = null;
+        var correction = new StartsAnotherCommandAfter(
+            command => command.CommandText.Contains("[GenerationReadings]", StringComparison.Ordinal)
+                && command.CommandText.Contains("NOT EXISTS", StringComparison.Ordinal),
+            () => corrected = corrections.SendAsync(new ReadingCommand(a.Id,
+            [
+                new(ReadingSource.Plant, a.Plant, Gap, 2_000),
+                new(ReadingSource.Site, sites["S01"], Gap, 900),
+            ]), CancellationToken.None),
+            session, database.ConnectionString, PollTimeout);
+        await using var host = new CommandHost(database, Quick, correction);
+
+        var run = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
+        await correction.Other!;
+        var correctedResult = await corrected!;
+
+        Assert.False(correction.TimedOut, "The correction neither completed nor was seen waiting on a lock in time.");
+        Assert.True(run.Succeeded, run.ToString());
+        Assert.True(correctedResult.Succeeded, correctedResult.ToString());
+        await using var read = database.NewContext(a.Id);
+        var interval = await read.SettlementIntervals.SingleAsync(i => i.SettlementRunId == run.Value && i.IntervalStartUtc == Gap, cancel);
+        var s01 = await read.Allocations.SingleAsync(
+            x => x.SettlementRunId == run.Value && x.IntervalStartUtc == Gap && x.SiteId == sites["S01"], cancel);
+        var seen = (interval.GenerationWh, s01.ConsumptionWh);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"The correction was {(correction.SeenWaiting is null ? "not seen waiting on a lock" : "seen waiting on a lock")}; "
+            + $"transactions: the run's {host.TransactionsStarted}, the correction's {corrections.TransactionsStarted}; "
+            + $"the run read the plant at {seen.GenerationWh} Wh and S01 at {seen.ConsumptionWh} Wh.");
+        Assert.True(seen is (1_000L, 400L) or (2_000L, 900L),
+            $"The run read the plant at {seen.GenerationWh} Wh and S01 at {seen.ConsumptionWh} Wh: one value of each version.");
+        Assert.True(await read.GenerationReadings.AnyAsync(r => r.PlantId == a.Plant && r.IntervalStartUtc == Gap && r.Version == 2, cancel));
+        Assert.True(await read.ConsumptionReadings.AnyAsync(r => r.SiteId == sites["S01"] && r.IntervalStartUtc == Gap && r.Version == 2, cancel));
+        Assert.InRange(host.TransactionsStarted, 1, 2);
+        Assert.InRange(corrections.TransactionsStarted, 1, 2);
+        Assert.InRange(host.TransactionsStarted + corrections.TransactionsStarted, 2, 3);
+    }
+
+    /// <summary>
+    /// The settlement isolation's cost to another tenant: tenant B's reading command, started in the background just
+    /// after tenant A's run reads its consumption, while the run holds its range locks. The run is held until tenant
+    /// B's reading completes or is seen waiting on a lock, never until it completes. Tenant B's reading succeeds; the
+    /// test prints whether it was seen waiting, the time from its start to its completion, and how long it waited
+    /// once seen waiting.
+    /// </summary>
+    [Fact]
+    public async Task ReadingOfAnotherTenantDuringARun()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "settle_cost", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var b = Seeded.Tenant("tenant-b");
+        var sites = await SitesAsync(database, a.Id, cancel);
+        await using (var readings = new CommandHost(database))
+        {
+            await WriteMonthAsync(readings, a, sites, 1_000, [400, 700, 200], cancel);
+        }
+        var session = new SessionOf();
+        await using var tenantB = new CommandHost(database, Quick, session);
+        Task<CommandResult<int>>? reading = null;
+        TimeSpan? completedAt = null;
+        StartsAnotherCommandAfter? during = null;
+        during = new StartsAnotherCommandAfter(
+            command => command.CommandText.Contains("[ConsumptionReadings]", StringComparison.Ordinal)
+                && command.CommandText.Contains("NOT EXISTS", StringComparison.Ordinal),
+            async () =>
+            {
+                reading = tenantB.SendAsync(new ReadingCommand(b.Id, [new(ReadingSource.Plant, b.Plant, Gap, 1_001)]), CancellationToken.None);
+                await reading;
+                completedAt = during!.Clock.Elapsed;
+            },
+            session, database.ConnectionString, PollTimeout);
+        await using var host = new CommandHost(database, Quick, during);
+
+        var run = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
+        await during.Other!;
+        var written = await reading!;
+
+        Assert.False(during.TimedOut, "Tenant B's reading neither completed nor was seen waiting on a lock in time.");
+        Assert.True(run.Succeeded, run.ToString());
+        Assert.True(written.Succeeded, written.ToString());
+        var took = completedAt!.Value;
+        TestContext.Current.TestOutputHelper?.WriteLine(during.SeenWaiting is { } seenAt
+            ? $"Tenant B's reading during tenant A's run: seen waiting on a lock: yes; start to completion {took.TotalMilliseconds:F0} ms; "
+                + $"waited {(took - seenAt).TotalMilliseconds:F0} ms after it was seen waiting."
+            : $"Tenant B's reading during tenant A's run: seen waiting on a lock: no; start to completion {took.TotalMilliseconds:F0} ms.");
     }
 
     /// <summary>The command's <c>InvalidRatios</c> message, after checking it names the month and every site and wrote nothing.</summary>

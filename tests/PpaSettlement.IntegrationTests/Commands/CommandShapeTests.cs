@@ -290,6 +290,35 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.Equal(before, await database.TableStatesAsync(cancel));
     }
 
+    /// <summary>
+    /// The isolation level each command's transaction runs at, as the server reports it from inside the transaction:
+    /// SERIALIZABLE (4) for the settlement command, which declares that it reads one consistent view, and READ
+    /// COMMITTED (2), the database's default, for the reading command, which does not.
+    /// </summary>
+    [Fact]
+    public async Task CommandsRunAtTheirIsolationLevel()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "isolation", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var probe = new IsolationProbe();
+        await using var host = new CommandHost(database, null, probe);
+
+        var reading = await host.SendAsync(new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]), cancel);
+        Assert.True(reading.Succeeded, reading.ToString());
+        // Tenant A's month has no fixed ratios here, so the run is refused; its transaction has run all the same.
+        var settlement = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, Month), cancel);
+        Assert.NotNull(settlement.Error);
+
+        Assert.Equal([ReadCommitted, Serializable], probe.Levels);
+    }
+
+    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for READ COMMITTED.</summary>
+    private const short ReadCommitted = 2;
+
+    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for SERIALIZABLE.</summary>
+    private const short Serializable = 4;
+
     /// <summary>The text SQL Server gives a deadlock's victim (error 1205).</summary>
     private const string Deadlock =
         "Transaction (Process ID 64) was deadlocked on lock resources with another process and has been chosen as the deadlock victim. Rerun the transaction.";

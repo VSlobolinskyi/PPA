@@ -20,6 +20,15 @@ public interface ISettlementCommand
 public interface ISettlementCommand<T> : ISettlementCommand, IRequest<CommandResult<T>>;
 
 /// <summary>
+/// A command that reads one consistent view of what it reads: the frame
+/// (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/>) begins its transaction at SERIALIZABLE, so every row
+/// it reads, and the gaps between them, stay as it read them until it commits. A write of another command inside what
+/// it read waits for it, or one of the two is chosen as a deadlock's victim. Every other command runs at the database's
+/// default, READ COMMITTED.
+/// </summary>
+public interface IReadsOneConsistentView;
+
+/// <summary>
 /// The writer a command is, as SPEC.md section 2 names it under each record's heading ("Writer: the reading
 /// command"): a command writes only the records whose writer this is (rule R2).
 /// </summary>
