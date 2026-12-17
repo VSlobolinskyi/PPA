@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Core.Time;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Testing;
@@ -13,8 +14,6 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// <summary>The writer of the reference data, as SPEC.md section 2 names it.</summary>
     public const string SeedJob = "the seed job";
 
-    private static readonly DateTime Interval = new(2026, 11, 10, 3, 0, 0, DateTimeKind.Utc);
-
     /// <summary>
     /// Rule R2: running a command changes only the records it is the writer of. Nothing here is a list: the tables come
     /// from the model, each record's writer from its <c>Writer:</c> line in SPEC.md section 2, and the commands from
@@ -24,8 +23,10 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// is named with its record when the record's writer is not the one that ran. The commands run in the chain's
     /// order, the order in which SPEC.md section 2 lists each one's first record (readings, then the run, the invoice,
     /// the approval), each with an input built from the rows there just before it runs, so each one finds what the one
-    /// before it wrote. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no
-    /// such line, and a command named as no record's writer fail too.
+    /// before it wrote. The reading command writes the tenant's whole month, so the settlement command after it must
+    /// succeed, and its run, intervals and allocations are compared as written; each command's answer goes to the
+    /// test's output. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no such
+    /// line, and a command named as no record's writer fail too.
     /// </summary>
     [Fact]
     public async Task CommandsWriteOnlyTheirRecords()
@@ -83,15 +84,24 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
 
                 var before = await database.TableStatesAsync(cancel);
                 string answer;
+                var succeeded = false;
                 try
                 {
-                    answer = (await host.SendAsync(command, cancel)).ToString() ?? "";
+                    var result = await host.SendAsync(command, cancel);
+                    succeeded = result.Error is null;
+                    answer = result.ToString() ?? "";
                 }
                 catch (Exception e)
                 {
                     answer = $"threw {e.GetType().Name}";
                 }
                 var after = await database.TableStatesAsync(cancel);
+                TestContext.Current.TestOutputHelper?.WriteLine($"{type.Name} under {tenant.Key}: {answer}");
+                // The settlement command runs on a complete month, so its writes are compared on a run that wrote them.
+                if (type == typeof(SettlementCommand) && !succeeded)
+                {
+                    wrong.Add($"{type.Name} under {tenant.Key}: expected to succeed on the month's readings, answered {answer}");
+                }
                 Compare(before, after, writer!, $"{type.Name} under {tenant.Key} ({answer})", records, writers, wrong);
             }
         }
@@ -159,11 +169,13 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
         await using var context = database.NewContext(tenant.Id);
         if (type == typeof(ReadingCommand))
         {
+            // A complete month: the plant and every site, in every half-hour, so the settlement command after it succeeds.
             var sites = await context.Sites.Select(s => s.Id).ToListAsync(cancel);
             return new ReadingCommand(tenant.Id,
             [
-                new ReadingValue(ReadingSource.Plant, tenant.Plant, Interval, 1_000),
-                .. sites.Select(site => new ReadingValue(ReadingSource.Site, site, Interval, 400)),
+                .. BillingMonth.FromFirstDay(month).HalfHours().SelectMany(start => sites
+                    .Select(site => new ReadingValue(ReadingSource.Site, site, start, 400))
+                    .Prepend(new ReadingValue(ReadingSource.Plant, tenant.Plant, start, 1_000))),
             ]);
         }
         if (type == typeof(SettlementCommand))
@@ -171,10 +183,10 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
             return new SettlementCommand(tenant.Id, tenant.Customer, month);
         }
         // The invoicing command takes the month's latest run, and the approval command the month's latest invoice, as
-        // the settlement and invoicing commands just before them in the chain wrote them. Today neither of those
-        // writes anything, and the seed job writes no run or invoice, so both get an id of no record, answer NotFound,
-        // and are still run and compared. Once the settlement command writes a run, the invoicing command runs on it
-        // here, and once that writes an invoice, the approval command runs on that.
+        // the settlement and invoicing commands just before them in the chain wrote them. The invoicing command runs on
+        // the run the settlement command wrote, and answers NotYetBuilt until its rules are built. It writes no invoice,
+        // and the seed job writes none, so the approval command gets an id of no record, answers NotFound, and is still
+        // run and compared; once the invoicing command writes an invoice, the approval command runs on that.
         if (type == typeof(InvoicingCommand))
         {
             var run = await context.SettlementRuns
