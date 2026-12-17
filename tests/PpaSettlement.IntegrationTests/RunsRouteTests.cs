@@ -105,12 +105,15 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
             MissingRecordProblem.Comparable(otherBody, runB.ToString()));
     }
 
-    /// <summary>An id no run has answers 404 with the missing-record body, naming the id.</summary>
+    /// <summary>
+    /// An id no run has answers 404 with the missing-record body, naming the id, on the database where the route's
+    /// tenant has runs: so the 404 comes from the id, not from an empty table.
+    /// </summary>
     [Fact]
     public async Task UnknownRunIsNotFound()
     {
         var cancel = TestContext.Current.CancellationToken;
-        await using var host = new SeededHost(sql.Seeded.ConnectionString);
+        await using var host = new SeededHost(runs.Database.ConnectionString);
         using var client = host.CreateClient();
         var id = Guid.NewGuid();
 
