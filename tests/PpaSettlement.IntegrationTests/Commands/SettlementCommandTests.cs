@@ -3,6 +3,7 @@ using PpaSettlement.Core.Time;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Resilience;
+using static PpaSettlement.IntegrationTests.Commands.MonthOfReadings;
 
 namespace PpaSettlement.IntegrationTests.Commands;
 
@@ -16,8 +17,6 @@ namespace PpaSettlement.IntegrationTests.Commands;
 [Collection(SqlServerCollection.Name)]
 public sealed class SettlementCommandTests(SqlServerFixture sql)
 {
-    private static readonly BillingMonth November = BillingMonth.FromFirstDay(ReferenceDataSeed.BillingMonth);
-
     /// <summary>A half-hour in the middle of the month, the one the tests leave out or correct.</summary>
     private static readonly DateTime Gap = new(2026, 11, 10, 3, 0, 0, DateTimeKind.Utc);
 
@@ -242,25 +241,6 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Writes the tenant's whole month through the reading command: the plant's value and each site's (S01, S02, S03,
-    /// in that order) in every half-hour of November, but for the values <paramref name="leaveOut"/> picks.
-    /// </summary>
-    private static async Task WriteMonthAsync(CommandHost host, Seeded.TenantIds tenant, Dictionary<string, Guid> sites,
-        long plantWh, long[] siteWh, CancellationToken cancel, Func<ReadingValue, bool>? leaveOut = null)
-    {
-        var codes = sites.Keys.Order(StringComparer.Ordinal).ToList();
-        Assert.Equal(siteWh.Length, codes.Count);
-        var values = November.HalfHours()
-            .SelectMany(start => codes.Select((code, i) => new ReadingValue(ReadingSource.Site, sites[code], start, siteWh[i]))
-                .Prepend(new ReadingValue(ReadingSource.Plant, tenant.Plant, start, plantWh)))
-            .Where(v => leaveOut is null || !leaveOut(v))
-            .ToList();
-        var written = await host.SendAsync(new ReadingCommand(tenant.Id, values), cancel);
-        Assert.True(written.Succeeded, written.ToString());
-        Assert.Equal(values.Count, written.Value);
-    }
-
-    /// <summary>
     /// Checks the run's stored rows: the run itself, one interval per half-hour of the month, and one allocation per
     /// site per half-hour, each site's the same (consumption, PPA, top-up) in every half-hour.
     /// </summary>
@@ -290,13 +270,6 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
             Assert.Equal(November.HalfHours(),
                 allocations.Where(x => x.SiteId == site).Select(x => x.IntervalStartUtc).Order());
         }
-    }
-
-    /// <summary>The tenant's sites, by code.</summary>
-    private static async Task<Dictionary<string, Guid>> SitesAsync(TestDatabase database, Guid tenant, CancellationToken cancel)
-    {
-        await using var context = database.NewContext(tenant);
-        return await context.Sites.ToDictionaryAsync(s => s.Code, s => s.Id, StringComparer.Ordinal, cancel);
     }
 
     /// <summary>Sets the site's November ratio as a scenario would, or with null removes it.</summary>

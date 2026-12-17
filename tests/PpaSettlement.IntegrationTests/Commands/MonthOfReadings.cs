@@ -1,0 +1,42 @@
+using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Core.Time;
+using PpaSettlement.Data;
+using PpaSettlement.Data.Commands;
+
+namespace PpaSettlement.IntegrationTests.Commands;
+
+/// <summary>
+/// A tenant's month of readings written through the reading command, for the tests that settle it: the seeded billing
+/// month, November 2026, and the tenant's sites by code.
+/// </summary>
+public static class MonthOfReadings
+{
+    /// <summary>The billing month the seed job writes ratios for.</summary>
+    public static readonly BillingMonth November = BillingMonth.FromFirstDay(ReferenceDataSeed.BillingMonth);
+
+    /// <summary>
+    /// Writes the tenant's whole month through the reading command: the plant's value and each site's (S01, S02, S03,
+    /// in that order) in every half-hour of November, but for the values <paramref name="leaveOut"/> picks.
+    /// </summary>
+    public static async Task WriteMonthAsync(CommandHost host, Seeded.TenantIds tenant, Dictionary<string, Guid> sites,
+        long plantWh, long[] siteWh, CancellationToken cancel, Func<ReadingValue, bool>? leaveOut = null)
+    {
+        var codes = sites.Keys.Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(siteWh.Length, codes.Count);
+        var values = November.HalfHours()
+            .SelectMany(start => codes.Select((code, i) => new ReadingValue(ReadingSource.Site, sites[code], start, siteWh[i]))
+                .Prepend(new ReadingValue(ReadingSource.Plant, tenant.Plant, start, plantWh)))
+            .Where(v => leaveOut is null || !leaveOut(v))
+            .ToList();
+        var written = await host.SendAsync(new ReadingCommand(tenant.Id, values), cancel);
+        Assert.True(written.Succeeded, written.ToString());
+        Assert.Equal(values.Count, written.Value);
+    }
+
+    /// <summary>The tenant's sites, by code.</summary>
+    public static async Task<Dictionary<string, Guid>> SitesAsync(TestDatabase database, Guid tenant, CancellationToken cancel)
+    {
+        await using var context = database.NewContext(tenant);
+        return await context.Sites.ToDictionaryAsync(s => s.Code, s => s.Id, StringComparer.Ordinal, cancel);
+    }
+}
