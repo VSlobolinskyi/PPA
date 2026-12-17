@@ -82,12 +82,12 @@ public static class DatabaseDeadline
 /// <see cref="RetryLimitExceededException"/>, the last failure inside it.
 /// <para>
 /// The cut, not SqlClient's own connect timeout, ends a connect the database does not answer: the connection string
-/// <see cref="DatabaseResilienceExtensions"/> builds sets that timeout beyond the budget. SqlClient's timeout (error -2) is not among EF Core's transient errors,
-/// since a timed-out command "can be thrown even if the operation completed successfully"
-/// (<c>SqlServerTransientExceptionDetector</c>), so a connect it ended first would fail the operation as itself. Three
-/// programs run under this strategy: the API (<see cref="RetryPolicy.Api"/>), and the seed job and the database move's
-/// copy job (<see cref="RetryPolicy.Seed"/>); a connect held while the database wakes waits for each of them until
-/// its own budget's cut.
+/// <see cref="DatabaseResilienceExtensions"/> builds sets that timeout beyond the budget. SqlClient's timeout (error
+/// -2) is not among EF Core's transient errors, since a timed-out command "can be thrown even if the operation
+/// completed successfully" (<c>SqlServerTransientExceptionDetector</c>), so a connect it ended first would fail the
+/// operation as itself. Three programs run under this strategy: the API (<see cref="RetryPolicy.Api"/>), and the seed
+/// job and the database move's copy job (<see cref="RetryPolicy.Seed"/>); a connect held while the database wakes
+/// waits for each of them until its own budget's cut.
 /// </para>
 /// </summary>
 public sealed class WakeUpRetryingExecutionStrategy(
