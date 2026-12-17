@@ -28,7 +28,7 @@ public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> V
     /// <summary>
     /// A copy made with <c>with</c> is a new command: it copies the tenant and the values and draws a new
     /// <see cref="WriteKey"/> here, because a property initializer of a record with a primary constructor runs only in
-    /// the primary constructor; the same <c>with</c> can still set the key.
+    /// the primary constructor.
     /// </summary>
     private ReadingCommand(ReadingCommand original)
     {
@@ -43,16 +43,16 @@ public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> V
     /// given). The first value's reading is written with this key as its id, and an attempt that finds that reading
     /// writes nothing: a retry after a commit whose answer was lost, or the same command sent again, writes nothing a
     /// second time. A correction is a new command; a copy made with <c>with</c> is one, since the copy constructor
-    /// draws a new key unless the same <c>with</c> sets this one.
+    /// draws a new key. No caller sets the key: one a caller chose could be another tenant's reading's id, and the
+    /// answer would tell that caller the id exists (rule T2).
     /// </summary>
-    public Guid WriteKey { get; init; } = Guid.NewGuid();
+    public Guid WriteKey { get; } = Guid.NewGuid();
 }
 
 public sealed class ReadingCommandValidator : CommandValidator<ReadingCommand>
 {
     public ReadingCommandValidator()
     {
-        RuleFor(c => c.WriteKey).NotEmpty();
         RuleFor(c => c.Values).NotEmpty();
         // A null value is refused here; the child rules below are not run on it.
         RuleForEach(c => c.Values).NotNull().ChildRules(value =>

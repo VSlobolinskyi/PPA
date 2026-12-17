@@ -1,5 +1,10 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Resilience;
+using PpaSettlement.Testing;
 
 namespace PpaSettlement.IntegrationTests.Commands;
 
@@ -72,8 +77,6 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         {
             ("a null reading", new ReadingCommand(a.Id, [null!])),
             ("a reading off the half-hour", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval.AddMinutes(10), 1)])),
-            ("a reading command with an empty write key", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]) { WriteKey = Guid.Empty }),
-            ("a settlement command with an empty write key", new SettlementCommand(a.Id, a.Customer, Month) { WriteKey = Guid.Empty }),
             ("no billing month", new SettlementCommand(a.Id, a.Customer, default)),
             ("a billing month not on day 1", new SettlementCommand(a.Id, a.Customer, Month.AddDays(1))),
             ("no tenant id", new SettlementCommand(Guid.Empty, a.Customer, Month)),
@@ -200,6 +203,148 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.Equal(before, await database.TableStatesAsync(cancel));
     }
 
+    /// <summary>
+    /// SPEC.md section 2: a command whose write loses a unique key to another command's write committed meanwhile
+    /// fails with <c>ConcurrentWrite</c>, naming the record, and writes nothing. The other writer's row is written here
+    /// before the command runs, and the test-only command carries its key as input: what is under test is the frame's
+    /// answer to the database's error, not the timing of two commands (the reading command's own race is
+    /// <c>ReadingCommandTests.ReadingVersionRaceWritesNothing</c>). The command saves, in one batch, nine
+    /// ConsumptionReadings and then the GenerationReading whose key is taken, so the save's first entry is not the
+    /// conflicting row: the answer names <c>GenerationReading</c>, the record of the index the error names, and not
+    /// <c>ConsumptionReading</c>. A lost unique key is not among EF Core's transient errors, so even a retrying host
+    /// starts one transaction. The message names neither the tenant nor the plant.
+    /// </summary>
+    [Fact]
+    public async Task UniqueKeyLostAnswersConcurrentWrite()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "lostkey", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        await using (var other = database.NewContext(a.Id))
+        {
+            other.GenerationReadings.Add(new GenerationReading
+            {
+                Id = Guid.NewGuid(),
+                TenantId = a.Id,
+                PlantId = a.Plant,
+                IntervalStartUtc = TestOnlyCommandHandlers.TakenInterval,
+                Version = 1,
+                EnergyWh = 999,
+            });
+            await other.SaveChangesAsync(cancel);
+        }
+        await using var host = new CommandHost(database, Quick);
+        var before = await database.TableStatesAsync(cancel);
+
+        var result = await host.SendAsync(new WritesATakenKey(a.Id, Version: 1), cancel);
+
+        Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, result.Error?.Code);
+        var message = result.Error!.Message;
+        // The whole message on failure, so a wrong record named is read in full.
+        Assert.True(message.Contains($"a unique key of the {nameof(GenerationReading)} record", StringComparison.Ordinal), message);
+        Assert.False(message.Contains(nameof(ConsumptionReading), StringComparison.Ordinal), message);
+        Assert.DoesNotContain(a.Id.ToString(), message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(a.Plant.ToString(), message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, host.TransactionsStarted);
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// SPEC.md section 2: a deadlock's victim that is not run again "fails with <c>ConcurrentWrite</c> and writes
+    /// nothing, never with the database's own error". A test-only command's insert meets SQL Server's error 1205,
+    /// injected before the database is reached, in every attempt (the fault lets each attempt's first three commands
+    /// through: the tenant check, the plant's lookup and the version's). On a host that does not retry (EF Core's own
+    /// strategy, which wraps a transient error it does not retry in an <c>InvalidOperationException</c>) the command
+    /// answers at once, one transaction started; on a retrying host (three retries, 50 ms apart) it answers once its
+    /// retries are spent, after the policy's <c>MaxRetryCount</c> + 1 transactions. Each attempt reached its insert,
+    /// and nothing was written; the message holds none of the database's text.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeadlockNotRetriedAnswersConcurrentWrite(bool retrying)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "deadlock", cancel);
+        var tenant = Seeded.Tenant("tenant-a").Id;
+        var commands = new GenerationReadingInserts();
+        var fault = new DatabaseFault();
+        void ArmForTheNextInsert() => fault.Arm(() => SqlErrors.Create(1205, 13, WakeUpError.Server, Deadlock),
+            count: 1, point: FaultPoint.Command, skip: 3);
+        ArmForTheNextInsert();
+        fault.OnInjected = ArmForTheNextInsert;
+        var retry = retrying ? Quick : null;
+        await using var host = new CommandHost(database, retry, commands, fault);
+        var before = await database.TableStatesAsync(cancel);
+
+        var result = await host.SendAsync(new WritesWhenValid(tenant, EnergyWh: 5), cancel);
+
+        Assert.True(result.Error?.Code == CommandErrorCode.ConcurrentWrite, result.ToString());
+        var message = result.Error!.Message;
+        Assert.DoesNotContain("deadlocked on lock resources", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Rerun the transaction", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(WakeUpError.Server, message, StringComparison.OrdinalIgnoreCase);
+        var attempts = retry is null ? 1 : retry.MaxRetryCount + 1;
+        Assert.Equal(attempts, host.TransactionsStarted);
+        Assert.Equal(attempts, fault.Injected);
+        Assert.Equal(attempts, commands.Inserts);
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// The isolation level each command's transaction runs at, as the server reports it from inside the transaction:
+    /// SNAPSHOT (5) for the settlement command, which declares that it reads one consistent view, and READ COMMITTED
+    /// (2) for the reading command, which does not. Then both on one context whose connection the test keeps open, so
+    /// that both run on one session: the reading sent after the settlement still runs at READ COMMITTED.
+    /// </summary>
+    [Fact]
+    public async Task CommandsRunAtTheirIsolationLevel()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "isolation", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var probe = new IsolationProbe();
+        await using var host = new CommandHost(database, null, probe);
+
+        var reading = await host.SendAsync(new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]), cancel);
+        Assert.True(reading.Succeeded, reading.ToString());
+        // Tenant A's month holds only the one reading above, so the run is refused for its missing readings; its
+        // transaction has run all the same.
+        var settlement = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, Month), cancel);
+        Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, settlement.Error?.Code);
+
+        Assert.Equal([ReadCommitted, Snapshot], probe.Levels);
+
+        var kept = new IsolationProbe();
+        await using var keptHost = new CommandHost(database, null, kept);
+        await keptHost.InScopeAsync(async (context, mediator) =>
+        {
+            await context.Database.OpenConnectionAsync(cancel);
+            var run = await mediator.Send(new SettlementCommand(a.Id, a.Customer, Month), cancel);
+            Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, run.Error?.Code);
+            var next = await mediator.Send(new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 2)]), cancel);
+            Assert.True(next.Succeeded, next.ToString());
+        });
+        Assert.Equal([Snapshot, ReadCommitted], kept.Levels);
+    }
+
+    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for READ COMMITTED.</summary>
+    private const short ReadCommitted = 2;
+
+    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for SNAPSHOT.</summary>
+    private const short Snapshot = 5;
+
+    /// <summary>The text SQL Server gives a deadlock's victim (error 1205).</summary>
+    private const string Deadlock =
+        "Transaction (Process ID 64) was deadlocked on lock resources with another process and has been chosen as the deadlock victim. Rerun the transaction.";
+
+    /// <summary>Three retries, 50 ms apart, well inside a 30-second budget.</summary>
+    private static readonly RetryPolicy Quick = new(
+        Budget: TimeSpan.FromSeconds(30),
+        Delays: [TimeSpan.FromMilliseconds(50)],
+        MaxRetryCount: 3,
+        MinimumAttempt: TimeSpan.FromMilliseconds(100));
+
     private static readonly DateOnly Month = ReferenceDataSeed.BillingMonth;
 
     private static ReadingCommand Reading(Guid tenant, ReadingSource source, Guid id) =>
@@ -234,6 +379,38 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         context.Invoices.Add(invoice);
         await context.SaveChangesAsync(cancel);
         return (run.Id, invoice.Id);
+    }
+}
+
+/// <summary>Counts the inserts into GenerationReadings a host's contexts send, before any later interceptor runs.</summary>
+internal sealed class GenerationReadingInserts : DbCommandInterceptor
+{
+    private int _inserts;
+
+    public int Inserts => Volatile.Read(ref _inserts);
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        Count(command);
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        Count(command);
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    private void Count(DbCommand command)
+    {
+        if (command.CommandText.Contains("INSERT INTO [GenerationReadings]", StringComparison.Ordinal))
+        {
+            Interlocked.Increment(ref _inserts);
+        }
     }
 }
 
