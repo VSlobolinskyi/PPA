@@ -35,10 +35,10 @@ internal sealed class SessionOf : DbConnectionInterceptor
 
 /// <summary>
 /// Once, just after the host's command closes the reader of a query <paramref name="matches"/> picks, starts
-/// <paramref name="other"/> in the background, and then holds the command there, polling from a connection of its own,
-/// until <paramref name="other"/> has completed or its session (<paramref name="session"/>) is seen waiting on a lock
-/// (<c>sys.dm_exec_requests.wait_type LIKE 'LCK%'</c>), or <paramref name="timeout"/> passes, which the test then
-/// fails on. It never waits for <paramref name="other"/> to complete: a command the first one blocks would never do so.
+/// <paramref name="other"/> in the background, and then holds the command there until <paramref name="other"/> has
+/// completed, or <paramref name="timeout"/> passes, which the test then fails on: a command the held one blocks never
+/// completes while it is held. Meanwhile it polls, from a connection of its own, whether the other's session
+/// (<paramref name="session"/>) is waiting on a lock (<c>sys.dm_exec_requests.wait_type LIKE 'LCK%'</c>).
 /// </summary>
 internal sealed class StartsAnotherCommandAfter(
     Func<DbCommand, bool> matches, Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout)
@@ -55,7 +55,7 @@ internal sealed class StartsAnotherCommandAfter(
     /// <summary>When, on <see cref="Clock"/>, the other command's session was first seen waiting on a lock; none if never.</summary>
     public TimeSpan? SeenWaiting { get; private set; }
 
-    /// <summary>Whether the poll ended at its timeout, neither completion nor a lock wait seen.</summary>
+    /// <summary>Whether the hold ended at its timeout, the other command not completed.</summary>
     public bool TimedOut { get; private set; }
 
     public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
@@ -76,7 +76,7 @@ internal sealed class StartsAnotherCommandAfter(
         await watch.OpenAsync(CancellationToken.None);
         while (!Other!.IsCompleted)
         {
-            if (session.Session is { } id)
+            if (SeenWaiting is null && session.Session is { } id)
             {
                 await using var query = watch.CreateCommand();
                 query.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE session_id = @session AND wait_type LIKE 'LCK%'";
@@ -84,7 +84,6 @@ internal sealed class StartsAnotherCommandAfter(
                 if ((int)(await query.ExecuteScalarAsync(CancellationToken.None))! > 0)
                 {
                     SeenWaiting = Clock.Elapsed;
-                    return;
                 }
             }
             if (Clock.Elapsed > timeout)
@@ -107,7 +106,7 @@ internal sealed class IsolationProbe : DbCommandInterceptor
     private readonly List<short> _levels = [];
     private DbTransaction? _last;
 
-    /// <summary>The levels read, one per transaction, in order: 2 is READ COMMITTED, 4 SERIALIZABLE.</summary>
+    /// <summary>The levels read, one per transaction, in order: 2 is READ COMMITTED, 5 SNAPSHOT.</summary>
     public IReadOnlyList<short> Levels
     {
         get

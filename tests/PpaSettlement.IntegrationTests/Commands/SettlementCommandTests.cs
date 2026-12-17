@@ -229,11 +229,10 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
     /// complete on a host of its own, so the two hosts below count only their own transactions. The run starts on a
     /// retrying host; just after its generation query, once, a reading command correcting the plant's and S01's
     /// values at one half-hour (one command, both values) starts in the background on a second retrying host, and the
-    /// run is held until that correction completes or is seen waiting on a lock. At SERIALIZABLE the run's range locks
-    /// hold the correction's insert, so the run reads either both values at version 1, or, when a deadlock between the
-    /// two made the run its victim and its host ran it again, both at version 2; never one of each. Both commands
-    /// succeed, both version-2 rows exist after, and the two hosts started one transaction each, or two for a
-    /// deadlock's victim: three at most. The test prints which happened.
+    /// run is held until that correction has completed, so it commits before the run's consumption query. At SNAPSHOT
+    /// the run reads the committed state as of its first read and takes no read locks: the correction does not wait,
+    /// and the run does not see it, reading both values at version 1 (1,000 Wh and 400 Wh), and nothing else. Both
+    /// commands succeed in one transaction each, and both version-2 rows exist after. The test prints what it saw.
     /// </summary>
     [Fact]
     public async Task RunReadsOneConsistentView()
@@ -264,7 +263,7 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
         await correction.Other!;
         var correctedResult = await corrected!;
 
-        Assert.False(correction.TimedOut, "The correction neither completed nor was seen waiting on a lock in time.");
+        Assert.False(correction.TimedOut, "The correction did not complete while the run was held.");
         Assert.True(run.Succeeded, run.ToString());
         Assert.True(correctedResult.Succeeded, correctedResult.ToString());
         await using var read = database.NewContext(a.Id);
@@ -276,21 +275,18 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
             $"The correction was {(correction.SeenWaiting is null ? "not seen waiting on a lock" : "seen waiting on a lock")}; "
             + $"transactions: the run's {host.TransactionsStarted}, the correction's {corrections.TransactionsStarted}; "
             + $"the run read the plant at {seen.GenerationWh} Wh and S01 at {seen.ConsumptionWh} Wh.");
-        Assert.True(seen is (1_000L, 400L) or (2_000L, 900L),
-            $"The run read the plant at {seen.GenerationWh} Wh and S01 at {seen.ConsumptionWh} Wh: one value of each version.");
+        Assert.True(seen is (1_000L, 400L),
+            $"The run read the plant at {seen.GenerationWh} Wh and S01 at {seen.ConsumptionWh} Wh, not both at version 1.");
         Assert.True(await read.GenerationReadings.AnyAsync(r => r.PlantId == a.Plant && r.IntervalStartUtc == Gap && r.Version == 2, cancel));
         Assert.True(await read.ConsumptionReadings.AnyAsync(r => r.SiteId == sites["S01"] && r.IntervalStartUtc == Gap && r.Version == 2, cancel));
-        Assert.InRange(host.TransactionsStarted, 1, 2);
-        Assert.InRange(corrections.TransactionsStarted, 1, 2);
-        Assert.InRange(host.TransactionsStarted + corrections.TransactionsStarted, 2, 3);
+        Assert.Equal((1, 1), (host.TransactionsStarted, corrections.TransactionsStarted));
     }
 
     /// <summary>
     /// The settlement isolation's cost to another tenant: tenant B's reading command, started in the background just
-    /// after tenant A's run reads its consumption, while the run holds its range locks. The run is held until tenant
-    /// B's reading completes or is seen waiting on a lock, never until it completes. Tenant B's reading succeeds; the
-    /// test prints whether it was seen waiting, the time from its start to its completion, and how long it waited
-    /// once seen waiting.
+    /// after tenant A's run reads its consumption, and the run held until tenant B's reading has completed. At SNAPSHOT
+    /// the run takes no read locks, so tenant B's reading completes while the run is held, and is never seen waiting
+    /// on a lock. The test prints whether it was seen waiting and the time from its start to its completion.
     /// </summary>
     [Fact]
     public async Task ReadingOfAnotherTenantDuringARun()
@@ -325,14 +321,51 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
         await during.Other!;
         var written = await reading!;
 
-        Assert.False(during.TimedOut, "Tenant B's reading neither completed nor was seen waiting on a lock in time.");
+        var took = completedAt!.Value;
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"Tenant B's reading during tenant A's run: seen waiting on a lock: {(during.SeenWaiting is null ? "no" : "yes")}; "
+            + $"start to completion {took.TotalMilliseconds:F0} ms.");
+        Assert.False(during.TimedOut, "Tenant B's reading did not complete while tenant A's run was held.");
+        Assert.Null(during.SeenWaiting);
         Assert.True(run.Succeeded, run.ToString());
         Assert.True(written.Succeeded, written.ToString());
-        var took = completedAt!.Value;
-        TestContext.Current.TestOutputHelper?.WriteLine(during.SeenWaiting is { } seenAt
-            ? $"Tenant B's reading during tenant A's run: seen waiting on a lock: yes; start to completion {took.TotalMilliseconds:F0} ms; "
-                + $"waited {(took - seenAt).TotalMilliseconds:F0} ms after it was seen waiting."
-            : $"Tenant B's reading during tenant A's run: seen waiting on a lock: no; start to completion {took.TotalMilliseconds:F0} ms.");
+    }
+
+    /// <summary>
+    /// Two tenants' settlements of one month at once: tenant A's run is held just after its write-key check (its first
+    /// read of <c>SettlementRuns</c>), and tenant B's whole settlement runs in that gap on a host of its own. At
+    /// SNAPSHOT tenant A's check takes no lock on <c>SettlementRuns</c>, so tenant B's run writes and commits while A
+    /// is held; then A goes on. Both succeed, in one transaction each.
+    /// </summary>
+    [Fact]
+    public async Task SettlementsOfTwoTenantsDoNotWaitOnEachOther()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "settle_two", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var b = Seeded.Tenant("tenant-b");
+        await using (var readings = new CommandHost(database))
+        {
+            await WriteMonthAsync(readings, a, await SitesAsync(database, a.Id, cancel), 1_000, [400, 700, 200], cancel);
+            await WriteMonthAsync(readings, b, await SitesAsync(database, b.Id, cancel), 1_001, [600, 250, 400], cancel);
+        }
+        var session = new SessionOf();
+        await using var tenantB = new CommandHost(database, Quick, session);
+        Task<CommandResult<Guid>>? runB = null;
+        var hold = new StartsAnotherCommandAfter(
+            command => command.CommandText.Contains("FROM [SettlementRuns]", StringComparison.Ordinal),
+            () => runB = tenantB.SendAsync(new SettlementCommand(b.Id, b.Customer, November.FirstDay), CancellationToken.None),
+            session, database.ConnectionString, PollTimeout);
+        await using var host = new CommandHost(database, Quick, hold);
+
+        var runA = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
+        await hold.Other!;
+        var settledB = await runB!;
+
+        Assert.False(hold.TimedOut, "Tenant B's settlement did not complete while tenant A's run was held.");
+        Assert.True(runA.Succeeded, runA.ToString());
+        Assert.True(settledB.Succeeded, settledB.ToString());
+        Assert.Equal((1, 1), (host.TransactionsStarted, tenantB.TransactionsStarted));
     }
 
     /// <summary>The command's <c>InvalidRatios</c> message, after checking it names the month and every site and wrote nothing.</summary>

@@ -46,7 +46,7 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
 /// command that lost to another command's write (a unique key the other took first, or a deadlock the strategy did not
 /// run again) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
-/// declares <see cref="IReadsOneConsistentView"/> runs its transaction at SERIALIZABLE, every other at READ COMMITTED. A
+/// declares <see cref="IReadsOneConsistentView"/> runs its transaction at SNAPSHOT, every other at READ COMMITTED. A
 /// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
 /// command ends, however it ends.
 /// </summary>
@@ -83,17 +83,16 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 async ct =>
                 {
                     // The isolation: a command that declares IReadsOneConsistentView (the settlement command) runs at
-                    // SERIALIZABLE, every other at the database's default, READ COMMITTED. SPEC.md section 2's
-                    // Settlement row: a run is "read from one consistent view of the month's fixed ratios and readings:
-                    // a reading command that commits while the run reads is seen whole or not at all". Under READ
-                    // COMMITTED a correction committed between the run's generation and consumption queries is seen
-                    // half; SERIALIZABLE's range locks hold every row the run read, and the gaps between them, until it
-                    // commits, so such a correction waits for the run, or one of the two is a deadlock's victim (run
-                    // again by a retrying strategy, or answered ConcurrentWrite below). Not SNAPSHOT: it needs
-                    // ALLOW_SNAPSHOT_ISOLATION set on the database, an ALTER DATABASE no generated migration holds;
-                    // SERIALIZABLE needs no database setting.
+                    // SNAPSHOT, every other at the database's default, READ COMMITTED. SPEC.md section 2's Settlement
+                    // row: a run is "read from one consistent view of the month's fixed ratios and readings: a reading
+                    // command that commits while the run reads is seen whole or not at all". Under READ COMMITTED a
+                    // correction committed between the run's generation and consumption queries is seen half. At
+                    // SNAPSHOT the run reads the committed state as of its first read, so a reading committed during the
+                    // run is not seen; and it takes no read locks, so it holds no other command, of its own tenant or
+                    // another. The database must allow it (ALLOW_SNAPSHOT_ISOLATION, set by the migration
+                    // EnableSnapshotIsolation; on by default on Azure SQL Database).
                     await using var transaction = request is IReadsOneConsistentView
-                        ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                        ? await context.Database.BeginTransactionAsync(IsolationLevel.Snapshot, ct)
                         : await context.Database.BeginTransactionAsync(ct);
                     if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, ct))
                     {
@@ -172,19 +171,20 @@ internal static partial class ConcurrentWriteAnswer
     /// 1205) is looked for in the whole chain of inner exceptions, whatever wraps it: on a host with no retrying
     /// strategy it is the <see cref="SqlException"/> itself, inside a <see cref="DbUpdateException"/>, or inside the
     /// <see cref="InvalidOperationException"/> EF Core throws when it detects a transient error it does not retry; on a
-    /// retrying host, inside <see cref="RetryLimitExceededException"/> once the retries are spent. A lost unique key is
-    /// a save's <see cref="DbUpdateException"/> over error 2601 (a unique index) or 2627 (a primary key or a unique
-    /// constraint); neither is among EF Core's transient errors, so no strategy runs it again. Neither message names a
-    /// value, an id or a tenant, and neither repeats the database's own text.
+    /// retrying host, inside <see cref="RetryLimitExceededException"/> once the retries are spent. A lost unique key,
+    /// error 2601 (a unique index) or 2627 (a primary key or a unique constraint), is looked for the same way: a save
+    /// wraps it in a <see cref="DbUpdateException"/>, and a host may wrap that again. Neither is among EF Core's
+    /// transient errors, so no strategy runs it again. Neither message names a value, an id or a tenant, and neither
+    /// repeats the database's own text.
     /// </summary>
     public static CommandError? Of(Exception exception, IModel model)
     {
-        if (HoldsError(exception, DeadlockVictim))
+        if (SqlErrorIn(exception, DeadlockVictim) is not null)
         {
             return new CommandError(CommandErrorCode.ConcurrentWrite,
                 "The command lost a deadlock to another command's write and was not run again; nothing was written.");
         }
-        if (exception is DbUpdateException { InnerException: SqlException { Number: DuplicateKeyInIndex or DuplicateKeyInConstraint } lost })
+        if (SqlErrorIn(exception, DuplicateKeyInIndex, DuplicateKeyInConstraint) is { } lost)
         {
             var record = RecordOf(lost, model);
             return new CommandError(CommandErrorCode.ConcurrentWrite,
@@ -201,7 +201,7 @@ internal static partial class ConcurrentWriteAnswer
     /// the first need not be the row that lost its key. A name the model does not hold, or a message worded otherwise,
     /// gives "record": the answer is still the typed error, and the database's text never reaches the caller.
     /// </summary>
-    private static string RecordOf(SqlException lost, IModel model)
+    private static string RecordOf(SqlError lost, IModel model)
     {
         var named = KeyName().Match(lost.Message);
         if (named.Success)
@@ -219,14 +219,31 @@ internal static partial class ConcurrentWriteAnswer
         return "record";
     }
 
-    /// <summary>Whether <paramref name="exception"/> or any exception inside it is a SQL error numbered <paramref name="number"/>.</summary>
-    private static bool HoldsError(Exception? exception, int number) => exception switch
+    /// <summary>
+    /// The first SQL error numbered one of <paramref name="numbers"/> in <paramref name="exception"/> or any exception
+    /// inside it, its inner exceptions and an <see cref="AggregateException"/>'s each walked; none when there is none.
+    /// </summary>
+    private static SqlError? SqlErrorIn(Exception? exception, params int[] numbers)
     {
-        null => false,
-        SqlException sql when sql.Errors.Cast<SqlError>().Any(e => e.Number == number) => true,
-        AggregateException all => all.InnerExceptions.Any(e => HoldsError(e, number)),
-        _ => HoldsError(exception.InnerException, number),
-    };
+        switch (exception)
+        {
+            case null:
+                return null;
+            case SqlException sql when sql.Errors.Cast<SqlError>().FirstOrDefault(e => numbers.Contains(e.Number)) is { } found:
+                return found;
+            case AggregateException all:
+                foreach (var inner in all.InnerExceptions)
+                {
+                    if (SqlErrorIn(inner, numbers) is { } error)
+                    {
+                        return error;
+                    }
+                }
+                return null;
+            default:
+                return SqlErrorIn(exception.InnerException, numbers);
+        }
+    }
 
     /// <summary>SQL Server's "Transaction ... was deadlocked ... and has been chosen as the deadlock victim".</summary>
     private const int DeadlockVictim = 1205;

@@ -292,8 +292,8 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
 
     /// <summary>
     /// The isolation level each command's transaction runs at, as the server reports it from inside the transaction:
-    /// SERIALIZABLE (4) for the settlement command, which declares that it reads one consistent view, and READ
-    /// COMMITTED (2), the database's default, for the reading command, which does not.
+    /// SNAPSHOT (5) for the settlement command, which declares that it reads one consistent view, and READ COMMITTED
+    /// (2), the database's default, for the reading command, which does not.
     /// </summary>
     [Fact]
     public async Task CommandsRunAtTheirIsolationLevel()
@@ -311,14 +311,14 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         var settlement = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, Month), cancel);
         Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, settlement.Error?.Code);
 
-        Assert.Equal([ReadCommitted, Serializable], probe.Levels);
+        Assert.Equal([ReadCommitted, Snapshot], probe.Levels);
     }
 
     /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for READ COMMITTED.</summary>
     private const short ReadCommitted = 2;
 
-    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for SERIALIZABLE.</summary>
-    private const short Serializable = 4;
+    /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for SNAPSHOT.</summary>
+    private const short Snapshot = 5;
 
     /// <summary>The text SQL Server gives a deadlock's victim (error 1205).</summary>
     private const string Deadlock =
