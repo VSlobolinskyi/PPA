@@ -8,7 +8,8 @@ namespace PpaSettlement.Core.Energy;
 /// <c>Site.Code</c>; its remainder mode and designated site (rule E4); and the month's fixed ratios, one per site, or
 /// none for a proportional month (rules E2, E3). The constructor refuses, with
 /// <see cref="InvalidAllocationRuleException"/>, any configuration the rules do not allow, so a rule that exists can
-/// always be applied.
+/// always be applied; the exception's <see cref="InvalidAllocationRuleException.Kind"/> names the part refused,
+/// <see cref="AllocationRuleRefusal.FixedRatios"/> for rule E3's.
 /// </summary>
 public sealed class AllocationRule
 {
@@ -33,40 +34,40 @@ public sealed class AllocationRule
         ArgumentNullException.ThrowIfNull(siteCodes);
         if (siteCodes.Count == 0)
         {
-            throw new InvalidAllocationRuleException("The contract has no site.", nameof(siteCodes));
+            throw new InvalidAllocationRuleException(AllocationRuleRefusal.Sites, "The contract has no site.", nameof(siteCodes));
         }
         _codes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var code in siteCodes)
         {
             if (string.IsNullOrEmpty(code))
             {
-                throw new InvalidAllocationRuleException("A site has no code.", nameof(siteCodes));
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Sites, "A site has no code.", nameof(siteCodes));
             }
             if (!_codes.Add(code))
             {
-                throw new InvalidAllocationRuleException($"Site {code} is listed twice.", nameof(siteCodes));
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Sites, $"Site {code} is listed twice.", nameof(siteCodes));
             }
         }
 
         switch (mode)
         {
             case RemainderMode.LargestRemainder when designatedSiteCode is not null:
-                throw new InvalidAllocationRuleException(
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Remainder,
                     $"A designated site ({designatedSiteCode}) is set, but the remainder mode is {mode}: it is set "
                     + $"exactly when the mode is {RemainderMode.DesignatedSite}.", nameof(designatedSiteCode));
             case RemainderMode.LargestRemainder:
                 break;
             case RemainderMode.DesignatedSite when designatedSiteCode is null:
-                throw new InvalidAllocationRuleException(
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Remainder,
                     $"The remainder mode is {mode}, but no designated site is set.", nameof(designatedSiteCode));
             case RemainderMode.DesignatedSite when !_codes.Contains(designatedSiteCode):
-                throw new InvalidAllocationRuleException(
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Remainder,
                     $"The designated site {designatedSiteCode} is not one of the contract's sites.",
                     nameof(designatedSiteCode));
             case RemainderMode.DesignatedSite:
                 break;
             default:
-                throw new InvalidAllocationRuleException($"Unknown remainder mode {(int)mode}.", nameof(mode));
+                throw new InvalidAllocationRuleException(AllocationRuleRefusal.Remainder, $"Unknown remainder mode {(int)mode}.", nameof(mode));
         }
 
         SiteCodes = new ReadOnlyCollection<string>([.. siteCodes]);
@@ -140,7 +141,7 @@ public sealed class AllocationRule
         }
         if (problem is not null)
         {
-            throw new InvalidAllocationRuleException(
+            throw new InvalidAllocationRuleException(AllocationRuleRefusal.FixedRatios,
                 $"The month's fixed ratios are refused: {problem}. Ratios: {Describe(ratios, sum)}.",
                 "fixedRatios");
         }

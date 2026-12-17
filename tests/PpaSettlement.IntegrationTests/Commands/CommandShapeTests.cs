@@ -73,6 +73,7 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
             ("a null reading", new ReadingCommand(a.Id, [null!])),
             ("a reading off the half-hour", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval.AddMinutes(10), 1)])),
             ("a reading command with an empty write key", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]) { WriteKey = Guid.Empty }),
+            ("a settlement command with an empty write key", new SettlementCommand(a.Id, a.Customer, Month) { WriteKey = Guid.Empty }),
             ("no billing month", new SettlementCommand(a.Id, a.Customer, default)),
             ("a billing month not on day 1", new SettlementCommand(a.Id, a.Customer, Month.AddDays(1))),
             ("no tenant id", new SettlementCommand(Guid.Empty, a.Customer, Month)),
@@ -140,9 +141,10 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
     /// SPEC.md section 2 and rule T2: each command, given an id of no record, or the other tenant's id, fails
     /// <c>NotFound</c> naming the id's record, and given a tenant id of no tenant, <c>NotFound</c> naming
     /// <c>Tenant</c>; none writes a row, every table compared after all of them. Given its own tenant's ids, the
-    /// settlement, invoicing and approval commands find them and go on to <c>NotYetBuilt</c>, so a lookup that finds
-    /// nothing at all would fail here. The reading command, given its own tenant's plant and sites, writes; that case
-    /// is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>.
+    /// settlement command finds the customer and goes on to <c>MissingReadings</c> (tenant A's November has no fixed
+    /// ratios and, here, no reading), and the invoicing and approval commands find theirs and go on to
+    /// <c>NotYetBuilt</c>, so a lookup that finds nothing at all would fail here. The reading command, given its own
+    /// tenant's plant and sites, writes; that case is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>.
     /// </summary>
     [Fact]
     public async Task UnknownIdIsNotFound()
@@ -151,8 +153,9 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         await using var database = await TestDatabase.SeededAsync(sql, "notfound", cancel);
         var a = Seeded.Tenant("tenant-a");
         var b = Seeded.Tenant("tenant-b");
-        // No command writes a run or an invoice yet, and the seed job writes neither, so each tenant gets one of each
-        // here, written directly as this test's own data, for the invoicing and approval commands to look up.
+        // The seed job writes no run or invoice, no command writes an invoice yet, and the settlement command writes a
+        // run only from a month of readings, so each tenant gets one of each here, written directly as this test's own
+        // data, for the invoicing and approval commands to look up.
         var (runA, invoiceA) = await AddRunAndInvoiceAsync(database, a, cancel);
         var (runB, invoiceB) = await AddRunAndInvoiceAsync(database, b, cancel);
         await using var host = new CommandHost(database);
@@ -178,7 +181,7 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
             ("invoicing, no tenant", new InvoicingCommand(noTenant, runA), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
             ("approval, no tenant", new ApprovalCommand(noTenant, invoiceA, "Approver"), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
 
-            ("settlement, tenant A's customer", new SettlementCommand(a.Id, a.Customer, Month), CommandErrorCode.NotYetBuilt, null),
+            ("settlement, tenant A's customer", new SettlementCommand(a.Id, a.Customer, Month), CommandErrorCode.MissingReadings, null),
             ("invoicing, tenant A's run", new InvoicingCommand(a.Id, runA), CommandErrorCode.NotYetBuilt, null),
             ("approval, tenant A's invoice", new ApprovalCommand(a.Id, invoiceA, "Approver"), CommandErrorCode.NotYetBuilt, null),
         };

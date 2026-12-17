@@ -86,6 +86,58 @@ public sealed class AllocationUnitTests
     }
 
     /// <summary>
+    /// A refusal names its kind, so a caller tells rule E3's from the others without reading a message or a parameter
+    /// name: each ratio refusal (some sites only, a code not the contract's, a ratio outside 0 to 1 or with more than
+    /// six decimals, a sum other than 1) is <see cref="AllocationRuleRefusal.FixedRatios"/>; no site, a site with no
+    /// code or a repeated code is <see cref="AllocationRuleRefusal.Sites"/>; a designated site that does not fit the
+    /// mode, or an unknown mode, is <see cref="AllocationRuleRefusal.Remainder"/>. Each reason is the message without
+    /// the parameter's name.
+    /// </summary>
+    [Fact]
+    public void RatioRefusalsAreTheirOwnKind()
+    {
+        var cases = new (string Case, Func<AllocationRule> Build, AllocationRuleRefusal Kind)[]
+        {
+            ("some sites only", () => new AllocationRule(Sites, RemainderMode.LargestRemainder, null,
+                new Dictionary<string, decimal> { ["S01"] = 0.6m, ["S02"] = 0.4m }), AllocationRuleRefusal.FixedRatios),
+            ("a code not the contract's", () => new AllocationRule(Sites, RemainderMode.LargestRemainder, null,
+                new Dictionary<string, decimal> { ["S01"] = 0.5m, ["S02"] = 0.3m, ["S03"] = 0.2m, ["S04"] = 0m }),
+                AllocationRuleRefusal.FixedRatios),
+            ("a ratio below 0", () => Fixed(0.5m, -0.5m, 1m), AllocationRuleRefusal.FixedRatios),
+            ("a ratio above 1", () => Fixed(1.5m, -0.5m, 0m), AllocationRuleRefusal.FixedRatios),
+            ("a ratio with seven decimals", () => Fixed(0.5m, 0.4999995m, 0.0000005m), AllocationRuleRefusal.FixedRatios),
+            ("a sum other than 1", () => Fixed(0.5m, 0.3m, 0.199999m), AllocationRuleRefusal.FixedRatios),
+            ("no site", () => new AllocationRule([], RemainderMode.LargestRemainder, null, null), AllocationRuleRefusal.Sites),
+            ("a site with no code", () => new AllocationRule(["S01", ""], RemainderMode.LargestRemainder, null, null),
+                AllocationRuleRefusal.Sites),
+            ("a repeated code", () => new AllocationRule(["S01", "S01"], RemainderMode.LargestRemainder, null, null),
+                AllocationRuleRefusal.Sites),
+            ("a designated site under LargestRemainder", () => new AllocationRule(Sites, RemainderMode.LargestRemainder, "S01", null),
+                AllocationRuleRefusal.Remainder),
+            ("DesignatedSite with none", () => new AllocationRule(Sites, RemainderMode.DesignatedSite, null, null),
+                AllocationRuleRefusal.Remainder),
+            ("a designated site not the contract's", () => new AllocationRule(Sites, RemainderMode.DesignatedSite, "S09", null),
+                AllocationRuleRefusal.Remainder),
+            ("an unknown mode", () => new AllocationRule(Sites, (RemainderMode)2, null, null), AllocationRuleRefusal.Remainder),
+        };
+
+        var wrong = new List<string>();
+        foreach (var (name, build, kind) in cases)
+        {
+            var refused = Assert.Throws<InvalidAllocationRuleException>(() => build());
+            if (refused.Kind != kind)
+            {
+                wrong.Add($"{name}: expected {kind}, got {refused.Kind}");
+            }
+            if (refused.Reason.Contains("(Parameter", StringComparison.Ordinal) || !refused.Message.StartsWith(refused.Reason, StringComparison.Ordinal))
+            {
+                wrong.Add($"{name}: the reason \"{refused.Reason}\" is not the message \"{refused.Message}\" without its parameter");
+            }
+        }
+        Assert.True(wrong.Count == 0, "Refusals of the wrong kind or reason:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
+    }
+
+    /// <summary>
     /// The pipeline's guards on its caller: G and each consumption 0 or more; each of the contract's sites given
     /// exactly once, and no other; a total consumption that fits a long. Each is a plain argument error.
     /// </summary>
