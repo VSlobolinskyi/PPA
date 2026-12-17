@@ -16,7 +16,7 @@ public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly 
 {
     /// <summary>
     /// A copy made with <c>with</c> is a new command: it copies the tenant, the customer and the month, and draws a new
-    /// <see cref="WriteKey"/>, unless the same <c>with</c> sets one. The key is drawn here, not left to the property's
+    /// <see cref="WriteKey"/>. The key is drawn here, not left to the property's
     /// initializer: in a record with a primary constructor, only that constructor runs the initializers.
     /// </summary>
     private SettlementCommand(SettlementCommand original)
@@ -32,16 +32,17 @@ public sealed record SettlementCommand(Guid TenantId, Guid CustomerId, DateOnly 
     /// same key (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/> runs each attempt on the request it was
     /// given). The run is written with this key as its id, and an attempt that finds that run writes nothing and
     /// returns its id: a retry after a commit whose answer was lost, or the same command sent again, writes no second
-    /// run. Two sends of one month are two commands, two keys and two runs (several runs per month by design).
+    /// run. Two sends of one month are two commands, two keys and two runs (several runs per month by design). No
+    /// caller sets the key: one a caller chose could be another tenant's run's id, and the answer would tell that
+    /// caller the id exists (rule T2).
     /// </summary>
-    public Guid WriteKey { get; init; } = Guid.NewGuid();
+    public Guid WriteKey { get; } = Guid.NewGuid();
 }
 
 public sealed class SettlementCommandValidator : CommandValidator<SettlementCommand>
 {
     public SettlementCommandValidator()
     {
-        RuleFor(c => c.WriteKey).NotEmpty();
         RuleFor(c => c.CustomerId).NotEmpty();
         RuleFor(c => c.BillingMonth).Must(month => month.Day == 1 && month >= Earliest && month < After)
             .WithMessage("'{PropertyName}' must be the first day of a month from 2000 to 2099 (rule H2).");

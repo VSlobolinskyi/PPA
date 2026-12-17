@@ -67,7 +67,10 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
             // is lost, the strategy runs the command again. The commands' convention for that: a command whose retry
             // could repeat a write carries a WriteKey, fixed when the command is built, and writes its first record
             // with that key as its id; an attempt that finds that record writes nothing and answers as the first
-            // attempt did. The reading command and the settlement command follow it.
+            // attempt did. The reading command and the settlement command follow it. The command draws its key, and
+            // no caller sets it: the lookup runs through the tenant's filter, so a key a caller chose that is another
+            // tenant's row id would pass it and fail on the insert, and the answer would tell that caller the id
+            // exists in another tenant (rule T2).
             return await RetriableUnit.RunAsync(
                 context,
                 async ct =>

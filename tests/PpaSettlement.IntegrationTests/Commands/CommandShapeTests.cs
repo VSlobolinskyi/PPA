@@ -72,8 +72,6 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         {
             ("a null reading", new ReadingCommand(a.Id, [null!])),
             ("a reading off the half-hour", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval.AddMinutes(10), 1)])),
-            ("a reading command with an empty write key", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]) { WriteKey = Guid.Empty }),
-            ("a settlement command with an empty write key", new SettlementCommand(a.Id, a.Customer, Month) { WriteKey = Guid.Empty }),
             ("no billing month", new SettlementCommand(a.Id, a.Customer, default)),
             ("a billing month not on day 1", new SettlementCommand(a.Id, a.Customer, Month.AddDays(1))),
             ("no tenant id", new SettlementCommand(Guid.Empty, a.Customer, Month)),
