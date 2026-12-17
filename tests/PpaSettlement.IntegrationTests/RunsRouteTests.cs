@@ -117,6 +117,24 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
         await MissingRecordProblem.AssertAsync(response, $"No SettlementRun has the id {id}.", cancel);
     }
 
+    /// <summary>
+    /// The id is the route's only: an <c>id</c> in the query string naming tenant A's run, beside an id in the path no
+    /// run has, answers the path id's 404, not the run.
+    /// </summary>
+    [Fact]
+    public async Task RunIdIsReadFromTheRouteOnly()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(runs.Database.ConnectionString);
+        using var client = host.CreateClient();
+        var runA = runs.Each.Single(r => r.Tenant.Key == "tenant-a").Run;
+        var unknownId = Guid.NewGuid();
+
+        using var response = await client.GetAsync($"/t/tenant-a/runs/{unknownId}?id={runA}", cancel);
+
+        await MissingRecordProblem.AssertAsync(response, $"No SettlementRun has the id {unknownId}.", cancel);
+    }
+
     /// <summary>An id that is not a GUID fails to bind and answers the pipeline's 400, naming the id.</summary>
     [Fact]
     public async Task RunRouteRefusesMalformedId()
@@ -153,7 +171,7 @@ public sealed class SettledRuns(SqlServerFixture sql) : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var cancel = CancellationToken.None;
+        var cancel = TestContext.Current.CancellationToken;
         Database = await TestDatabase.SeededAsync(sql, "runs_route", cancel);
         try
         {
@@ -173,10 +191,12 @@ public sealed class SettledRuns(SqlServerFixture sql) : IAsyncLifetime
         catch
         {
             await Database.DisposeAsync();
+            Database = null!;
             throw;
         }
     }
 
-    // No database when its seeding failed: SeededAsync has dropped it already.
+    // No database to drop when the setup failed: SeededAsync drops its own on a failed seed, and InitializeAsync drops
+    // it and clears the property on a failed settlement.
     public ValueTask DisposeAsync() => Database is { } database ? database.DisposeAsync() : default;
 }

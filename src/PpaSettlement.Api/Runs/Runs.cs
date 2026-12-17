@@ -1,4 +1,5 @@
 using System.Globalization;
+using FastEndpoints;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
@@ -9,6 +10,8 @@ namespace PpaSettlement.Api.Runs;
 /// <summary>One settlement run of the route's tenant, by its id. The tenant is the route's, through the context's filter.</summary>
 public sealed class RunQuery : IRequest<RunItem>
 {
+    /// <summary>The run's id, from the route only: an <c>id</c> in the query string or a body is never read.</summary>
+    [RouteParam]
     public Guid Id { get; init; }
 }
 
@@ -47,10 +50,12 @@ public sealed class RunHandler(SettlementDbContext context) : IRequestHandler<Ru
             .Where(a => a.SettlementRunId == run.Id)
             .Join(context.Sites, a => a.SiteId, s => s.Id, (a, s) => new { s.Id, s.Code, a.ConsumptionWh, a.PpaWh, a.TopUpWh })
             .GroupBy(x => new { x.Id, x.Code })
-            .OrderBy(g => g.Key.Code)
             .Select(g => new RunSiteTotals(
                 g.Key.Code, g.Sum(x => x.ConsumptionWh), g.Sum(x => x.PpaWh), g.Sum(x => x.TopUpWh)))
             .ToListAsync(cancellationToken);
+        // Ordered here, ordinally, as the domain orders site codes: an ORDER BY would follow the column's
+        // case-insensitive collation.
+        sites.Sort((x, y) => string.CompareOrdinal(x.Code, y.Code));
 
         return new RunItem(
             run.Id,
