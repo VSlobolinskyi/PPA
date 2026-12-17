@@ -437,6 +437,10 @@ allowance. An empty output means no reading in the last day, which says nothing 
   RESOURCE_GROUP=rg-ppa APP_NAME=app-ppa-<suffix> bash .github/scripts/app-database.sh
   ```
 
+  On Windows, Git Bash's `python3` is often the Microsoft Store's alias (`command -v python3` names a path under
+  `WindowsApps`), which prints "Python was not found" and no name. Put a `python3` first on `PATH` that runs a real
+  Python (a shell alias does not reach the script), or run the command in WSL.
+
 - **The name rules.** A database's name, the target's and any the workflows read from Azure, is letters, digits, `-`
   and `_`, starting with a letter or a digit, at most 128 characters, and not `master`, the server's own system
   database, which is never a database of the service (`.github/scripts/database-name.sh` holds the rule). This page's
