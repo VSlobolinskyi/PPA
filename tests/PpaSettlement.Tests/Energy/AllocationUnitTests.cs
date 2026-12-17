@@ -1,3 +1,4 @@
+using System.Globalization;
 using PpaSettlement.Core;
 using PpaSettlement.Core.Energy;
 
@@ -21,11 +22,11 @@ public sealed class AllocationUnitTests
     {
         var under = Assert.Throws<InvalidAllocationRuleException>(() => Fixed(0.5m, 0.3m, 0.199999m));
         Assert.Contains("do not sum to exactly 1", under.Message);
-        Assert.Contains("S01 0.5, S02 0.3, S03 0.199999 (sum 0.999999)", under.Message);
+        Assert.Contains("S01 0.500000, S02 0.300000, S03 0.199999 (sum 0.999999)", under.Message);
 
         var over = Assert.Throws<InvalidAllocationRuleException>(() => Fixed(0.5m, 0.3m, 0.200001m));
         Assert.Contains("do not sum to exactly 1", over.Message);
-        Assert.Contains("S01 0.5, S02 0.3, S03 0.200001 (sum 1.000001)", over.Message);
+        Assert.Contains("S01 0.500000, S02 0.300000, S03 0.200001 (sum 1.000001)", over.Message);
 
         Assert.Equal(1m, Fixed(0.5m, 0.3m, 0.2m).FixedRatios!.Values.Sum());
     }
@@ -40,7 +41,7 @@ public sealed class AllocationUnitTests
             () => new AllocationRule(Sites, RemainderMode.LargestRemainder, null, ratios));
 
         Assert.Contains("site S03 has none", refused.Message);
-        Assert.Contains("S01 0.6, S02 0.4, S03 none (sum 1.0)", refused.Message);
+        Assert.Contains("S01 0.600000, S02 0.400000, S03 none (sum 1.000000)", refused.Message);
         Assert.Null(new AllocationRule(Sites, RemainderMode.LargestRemainder, null, null).FixedRatios);
         Assert.Null(new AllocationRule(Sites, RemainderMode.LargestRemainder, null, new Dictionary<string, decimal>())
             .FixedRatios);
@@ -59,8 +60,11 @@ public sealed class AllocationUnitTests
             Assert.Throws<InvalidAllocationRuleException>(() => Fixed(0.5m, -0.5m, 1m)).Message);
         Assert.Contains("S02's ratio has more than six decimals",
             Assert.Throws<InvalidAllocationRuleException>(() => Fixed(0.5m, 0.4999995m, 0.0000005m)).Message);
-        // Trailing zeros are not decimals: 0.5000000 is 0.5.
-        Assert.Equal(0.5m, Fixed(0.5000000m, 0.3m, 0.2m).FixedRatios!["S01"]);
+        // Trailing zeros are not decimals: 0.5000000 is accepted, and every ratio is kept with six decimals.
+        var normalised = Fixed(0.5000000m, 0.3m, 0.2m).FixedRatios!;
+        Assert.Equal("0.500000", normalised["S01"].ToString(CultureInfo.InvariantCulture));
+        Assert.Equal("0.300000", normalised["S02"].ToString(CultureInfo.InvariantCulture));
+        Assert.Equal("0.200000", normalised["S03"].ToString(CultureInfo.InvariantCulture));
         var unknown = new Dictionary<string, decimal> { ["S01"] = 0.5m, ["S02"] = 0.3m, ["S03"] = 0.2m, ["S04"] = 0m };
         Assert.Contains("S04 is not one of the contract's sites", Assert.Throws<InvalidAllocationRuleException>(
             () => new AllocationRule(Sites, RemainderMode.LargestRemainder, null, unknown)).Message);
@@ -105,5 +109,39 @@ public sealed class AllocationUnitTests
             Assert.IsNotType<InvalidAllocationRuleException>(refused);
             Assert.Contains(reason, refused.Message);
         }
+    }
+
+    /// <summary>
+    /// E4: fractional parts are compared exactly, never rounded. Worked by hand:
+    /// <list type="bullet">
+    /// <item>Proportional, G = 1 Wh, S01 4,999,999 Wh and S02 5,000,001 Wh, ΣC = 10,000,000 Wh. G × C_i = 4,999,999
+    /// and 5,000,001; ÷ 10,000,000 gives f_i 0 and 0, remainders 4,999,999 and 5,000,001 (fractional parts 0.4999999
+    /// and 0.5000001, equal to six decimals). Σ f_i = 0, so k = 1 Wh goes to the larger remainder, S02: a'_i = 0, 1;
+    /// a_i = 0, 1; t_i = 4,999,999, 5,000,000; S = 0. A comparison rounded to six decimals or fewer sees a tie and gives
+    /// the Wh to the lower code, S01.</item>
+    /// <item>Fixed, G = 1 Wh, ratios S01 0.499999 and S02 0.500001, each site consuming 10 Wh. e_i = 0.499999 and
+    /// 0.500001, f_i 0 and 0, k = 1 Wh to the larger fractional part, S02: a'_i = 0, 1; a_i = 0, 1; t_i = 10, 9;
+    /// S = 0. Rounded to three decimals both are 0.500, a tie that S01 would take.</item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void RemaindersComparedExactly()
+    {
+        string[] sites = ["S01", "S02"];
+
+        var proportional = HalfHourPipeline.Allocate(1, [new("S01", 4_999_999), new("S02", 5_000_001)],
+            new AllocationRule(sites, RemainderMode.LargestRemainder, null, null));
+        Assert.Equal(new long[] { 0, 1 }, proportional.Sites.Select(s => s.UncappedWh));
+        Assert.Equal(new long[] { 0, 1 }, proportional.Sites.Select(s => s.PpaWh));
+        Assert.Equal(new long[] { 4_999_999, 5_000_000 }, proportional.Sites.Select(s => s.TopUpWh));
+        Assert.Equal(0, proportional.SurplusWh);
+
+        var ratios = new Dictionary<string, decimal> { ["S01"] = 0.499999m, ["S02"] = 0.500001m };
+        var fixedRatio = HalfHourPipeline.Allocate(1, [new("S01", 10), new("S02", 10)],
+            new AllocationRule(sites, RemainderMode.LargestRemainder, null, ratios));
+        Assert.Equal(new long[] { 0, 1 }, fixedRatio.Sites.Select(s => s.UncappedWh));
+        Assert.Equal(new long[] { 0, 1 }, fixedRatio.Sites.Select(s => s.PpaWh));
+        Assert.Equal(new long[] { 10, 9 }, fixedRatio.Sites.Select(s => s.TopUpWh));
+        Assert.Equal(0, fixedRatio.SurplusWh);
     }
 }

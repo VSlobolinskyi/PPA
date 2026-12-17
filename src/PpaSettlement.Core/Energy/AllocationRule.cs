@@ -74,10 +74,24 @@ public sealed class AllocationRule
         DesignatedSiteCode = designatedSiteCode;
         if (fixedRatios is { Count: > 0 })
         {
-            var ratios = new Dictionary<string, decimal>(fixedRatios, StringComparer.Ordinal);
+            var ratios = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            foreach (var (code, ratio) in fixedRatios)
+            {
+                ratios.Add(code, Normalised(ratio));
+            }
             CheckRatios(ratios);
             FixedRatios = ratios.AsReadOnly();
         }
+    }
+
+    /// <summary>
+    /// A ratio of at most six decimals, written with exactly six, as <c>decimal(7,6)</c> stores it (0.5 and 0.5000000
+    /// both become 0.500000); a finer one is left as given, for <see cref="CheckRatios"/> to refuse and name.
+    /// </summary>
+    private static decimal Normalised(decimal ratio)
+    {
+        var rounded = decimal.Round(ratio, 6);
+        return rounded == ratio ? rounded + 0.000000m : ratio;
     }
 
     /// <summary>The contract's sites, by code, in the order given.</summary>
@@ -88,7 +102,9 @@ public sealed class AllocationRule
     /// <summary>The site that takes the whole remainder under <see cref="RemainderMode.DesignatedSite"/>; else null.</summary>
     public string? DesignatedSiteCode { get; }
 
-    /// <summary>The month's fixed ratios by site code, one per site; null in a proportional month.</summary>
+    /// <summary>
+    /// The month's fixed ratios by site code, one per site, each written with six decimals; null in a proportional month.
+    /// </summary>
     public IReadOnlyDictionary<string, decimal>? FixedRatios { get; }
 
     /// <summary>Whether <paramref name="siteCode"/> is one of the contract's sites (ordinal).</summary>
