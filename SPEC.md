@@ -225,9 +225,11 @@ database transaction, and either succeeds with the result named below or fails w
 `NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun` or `AlreadyApproved`, and a message naming the cause) and
 writes nothing. A command whose write loses a unique key to another command's write committed meanwhile (two reading
 commands taking one `Version`) fails with `ConcurrentWrite`, naming the record, and writes nothing; sent again, it
-reads what the other wrote. A command chosen as the victim of a deadlock with another command's write is run again
-within its caller's retry budget where the caller retries; where it is not run again (no retry, or the budget spent)
-it fails with `ConcurrentWrite` and writes nothing, never with the database's own error.
+runs on what the other wrote (a reading command writes its values at the next `Version` above the other's). A command
+chosen as the victim of a deadlock with another command's write is run again from the start, in a new transaction,
+where the program running it retries the database's transient errors (the seed job does, for about two minutes in
+all); where it is not run again (a program that does not retry, or its retries spent) it fails with `ConcurrentWrite`
+and writes nothing, never with the database's own error.
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
