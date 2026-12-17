@@ -81,15 +81,27 @@ internal static class MoneyGenerators
 
     /// <summary>
     /// A generated month (<see cref="EnergyGenerators.Months"/>), and the PPA price, top-up price and tax rate it is
-    /// invoiced at.
+    /// invoiced at. A month's energy reaches long's range, so each price is capped where the month's whole consumption
+    /// at that price, its tax at up to 100% included, still fits the 18 whole digits of <c>decimal(18,0)</c>, which
+    /// pricing refuses to pass.
     /// </summary>
     public static readonly Arbitrary<(MonthCase Month, decimal PpaPrice, decimal TopUpPrice, int Rate)> PricedMonths = (
             from month in EnergyGenerators.Months.Generator
+            let cap = PriceCap(month.HalfHours.Sum(h => h.Consumption.Sum(c => (decimal)c.ConsumptionWh)))
             from ppaPrice in UnitPrice
             from topUpPrice in UnitPrice
             from rate in TaxRate
-            select (month, ppaPrice, topUpPrice, rate))
+            select (month, Math.Min(ppaPrice, cap), Math.Min(topUpPrice, cap), rate))
         .ToArbitrary();
+
+    /// <summary>
+    /// The largest price at scale 4, up to ¥99,999.9999, at which <paramref name="consumedWh"/> costs at most half of
+    /// 18 nines in yen, so the taxable amount plus a tax of up to 100% fits 18 whole digits.
+    /// </summary>
+    private static decimal PriceCap(decimal consumedWh) => consumedWh == 0
+        ? MaxPriceTenThousandths / 10_000m
+        : Math.Min(MaxPriceTenThousandths / 10_000m,
+            decimal.Floor(999_999_999_999_999_999m * 1000m / 2 / consumedWh * 10_000m) / 10_000m);
 }
 
 /// <summary>A generated invoice's lines. Its text names every line, so a failing case can be read back.</summary>
