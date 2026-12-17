@@ -69,7 +69,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 | Path | What it holds |
 |---|---|
-| `src/PpaSettlement.Core` | Domain types: the JST half-hour and billing-month time model, enumerations |
+| `src/PpaSettlement.Core` | Domain types and rules: the JST half-hour and billing-month time model, the energy allocation rules (`Energy/`), enumerations |
 | `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
 | `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
@@ -114,7 +114,7 @@ isolation (the cross-tenant test); model conformance (`SPEC.md`'s records agains
 report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
 code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
 `SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
-property, integration and model-conformance kinds; the anchor, pinned-run and isolation tests come with the rules they
+property, anchor, integration and model-conformance kinds; the pinned-run and isolation tests come with the rules they
 check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
 
 ## Dates

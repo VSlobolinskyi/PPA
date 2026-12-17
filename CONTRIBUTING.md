@@ -116,7 +116,7 @@ and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exact
 |---|---|---|
 | `unit` | unit | yes |
 | `property` | property | yes |
-| `anchor` | anchor | none yet |
+| `anchor` | anchor | yes |
 | `pinned-run` | pinned run | none yet |
 | `integration` | integration | yes |
 | `isolation` | isolation | none yet |
