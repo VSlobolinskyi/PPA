@@ -228,7 +228,7 @@ writes nothing.
 | Command | Input | Writes | Returns |
 |---|---|---|---|
 | Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version`; a command that names one half-hour of one plant or site more than once is refused as invalid input and writes nothing | the count written |
-| Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations | the run's id |
+| Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations, read from one consistent view of the month's fixed ratios and readings: a reading command that commits while the run reads is seen whole or not at all | the run's id |
 | Invoicing | a settlement run, which must be the customer's latest for the month (else `StaleRun`) | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
 | Approval | an invoice, the approver's name | one `Approval` | the approval's id |
 
