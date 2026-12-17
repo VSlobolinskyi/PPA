@@ -64,9 +64,10 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
         try
         {
             // One retriable unit, from the tenant check to the commit. If a commit reaches the server but its answer
-            // is lost, the retry writes the command's records a second time; the commands are run by the seed job and
-            // the tests, never by a public route, and the seed's own check under its lock writes nothing once its
-            // tenants exist.
+            // is lost, the strategy runs the command again. The commands' convention for that: a command whose retry
+            // could repeat a write carries a WriteKey, fixed when the command is built, and writes its first record
+            // with that key as its id; an attempt that finds that record writes nothing and answers as the first
+            // attempt did. The reading command follows it.
             return await RetriableUnit.RunAsync(
                 context,
                 async ct =>
