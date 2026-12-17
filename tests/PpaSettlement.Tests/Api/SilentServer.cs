@@ -16,6 +16,7 @@ public sealed class SilentServer : IAsyncDisposable
     private readonly Lock _gate = new();
     private readonly Task _accepting;
     private int _connections;
+    private bool _stopped;
 
     public SilentServer()
     {
@@ -48,14 +49,17 @@ public sealed class SilentServer : IAsyncDisposable
                 }
             }
         }
-        catch (Exception e) when (e is SocketException or ObjectDisposedException)
+        catch (Exception) when (Volatile.Read(ref _stopped))
         {
-            // The listener stopped.
+            // The listener stopped. It reports that in more than one shape: an accept in progress ends with a
+            // SocketException or an ObjectDisposedException, and an accept begun after the stop throws
+            // InvalidOperationException. A failure before the stop is a fault of the loop, and disposal rethrows it.
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        Volatile.Write(ref _stopped, true);
         _listener.Stop();
         await _accepting;
         lock (_gate)
