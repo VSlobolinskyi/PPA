@@ -7,7 +7,7 @@ The commands and the layout of this repository, for an agent new to it. The rule
 
 | Path | What it holds |
 |---|---|
-| `src/PpaSettlement.Core` | Domain types without dependencies: the JST half-hour and billing-month time model (`Time/`), enumerations |
+| `src/PpaSettlement.Core` | Domain types and rules without dependencies: the JST half-hour and billing-month time model (`Time/`), the energy allocation rules of `SPEC.md` section 4 (`Energy/`), enumerations |
 | `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
 | `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
