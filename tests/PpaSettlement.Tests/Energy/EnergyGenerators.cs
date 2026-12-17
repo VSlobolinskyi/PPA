@@ -192,6 +192,51 @@ internal static class EnergyGenerators
                 Consumption = sites,
             }))
         .ToArbitrary();
+
+    private static readonly DateTime FirstStart = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// A month's half-hours under any rule: one to 48 consecutive half-hours, or a whole 30-day month of 1,440,
+    /// starting at any half-hour from 2000 on. Each value is bounded so every month total fits a long: a consumption
+    /// up to long's range over eight times the count, G from 0 up to ΣC and past it by as much again.
+    /// </summary>
+    public static readonly Arbitrary<MonthCase> Months = (
+            from codes in SiteCodes
+            from fixedRatios in Gen.Elements(false, true)
+            from rule in Rules(codes, fixedRatios)
+            from count in Gen.Frequency((6, Gen.Choose(1, 48)), (1, Gen.Constant(30 * 48)))
+            from first in Gen.Choose(0, 400_000)
+            from halfHours in Gen.ArrayOf(MonthHalfHour(codes, long.MaxValue / count / 8), count)
+            select new MonthCase(rule, [.. halfHours.Select((h, i) => h with
+            {
+                IntervalStartUtc = FirstStart + (first + i) * TimeSpan.FromMinutes(30),
+            })]))
+        .ToArbitrary();
+
+    /// <summary>One half-hour of a month, its start set by <see cref="Months"/>; each consumption at most the bound.</summary>
+    private static Gen<HalfHourReadings> MonthHalfHour(string[] codes, long bound) =>
+        from consumption in Gen.ArrayOf(Gen.Frequency(
+            (2, Gen.Constant(0L)),
+            (4, Gen.Choose(0, 1000).Select(v => Math.Min(v, bound))),
+            (2, FSharpGen.Choose64(0, bound))), codes.Length)
+        let total = consumption.Sum()
+        from generationWh in Gen.Frequency(
+            (1, Gen.Constant(0L)),
+            (2, FSharpGen.Choose64(0, total)),
+            (1, Gen.Constant(total)),
+            (2, FSharpGen.Choose64(total, total + bound)))
+        select new HalfHourReadings(default, generationWh,
+            [.. codes.Zip(consumption, (code, wh) => new SiteConsumption(code, wh))]);
+}
+
+/// <summary>A generated month: a contract's rule and its half-hours. Its text names the rule and the size.</summary>
+public sealed record MonthCase(AllocationRule Rule, HalfHourReadings[] HalfHours)
+{
+    public MonthSettlement Settle() => MonthSettlement.Settle(HalfHours, Rule);
+
+    public override string ToString() =>
+        $"{HalfHours.Length} half-hours from {HalfHours[0].IntervalStartUtc:o}; sites "
+        + $"{string.Join(", ", Rule.SiteCodes)}; {Rule.Mode}; fixed ratios {(Rule.FixedRatios is null ? "none" : "set")}";
 }
 
 /// <summary>
