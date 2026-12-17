@@ -68,8 +68,7 @@ public sealed class ProblemExceptionHandler(ILogger<ProblemExceptionHandler> log
                 break;
             case var unavailable when DatabaseUnavailable.Is(unavailable):
                 // The cause's type and its innermost SQL error number only: the message names the server and the
-                // database. The number tells a wake-up (40613) and a connect that timed out (-2) from an error met at
-                // the budget's cut.
+                // database. The number tells a wake-up (40613) from an error met at the budget's cut.
                 logger.LogWarning(
                     "The database did not answer within the retry budget on {Method} {Path} ({Cause}, SQL error {SqlErrorNumber})",
                     httpContext.Request.Method, httpContext.Request.Path,

@@ -2,12 +2,16 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Tenancy;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
 using PpaSettlement.Testing;
@@ -15,8 +19,8 @@ using PpaSettlement.Testing;
 namespace PpaSettlement.Tests.Api;
 
 /// <summary>
-/// Rule R4's paused database on the in-memory host, whose database cannot be reached: the wake-up error, or a connect
-/// timeout, is injected where the connection opens, and the clock is the test's.
+/// Rule R4's paused database on the in-memory host, whose database cannot be reached: the wake-up error is injected
+/// where the connection opens and the clock is the test's, or a real connect is held by a server that never answers.
 /// </summary>
 [Trait("Kind", "unit")]
 public sealed class WakeUpTests
@@ -63,11 +67,7 @@ public sealed class WakeUpTests
         // Both warnings name the SQL error's number, never its message or the server: the 503's, and the tenants'
         // load's own, which is logged as the load fails, whether or not a request still waits for it.
         var loadFailed = "The tenants' load failed (RetryLimitExceededException, SQL error 40613)";
-        for (var waited = 0; waited < 50 && !api.Log.Entries.Any(e => e.Message == loadFailed); waited++)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), cancel);
-        }
-        Assert.Contains(api.Log.Entries, e => e.Message == loadFailed);
+        Assert.True(await api.Log.WaitForAsync(e => e.Message == loadFailed, cancel), "the load's failure was not logged");
         var unavailable = Assert.Single(api.Log.Entries,
             e => e.Message.StartsWith("The database did not answer", StringComparison.Ordinal));
         Assert.EndsWith("(SqlException, SQL error 40613)", unavailable.Message, StringComparison.Ordinal);
@@ -81,47 +81,88 @@ public sealed class WakeUpTests
     }
 
     /// <summary>
-    /// Every connect of the tenants' load ends in SqlClient's own timeout (-2) before its connection opens, as a
-    /// connect does while the database resumes, each try taking six seconds on the test's clock: the tries are
-    /// retried as the wake-up error is, at 0, 6 and 12 seconds, and the request answers R4's 503 with
-    /// <c>Retry-After: 30</c>, never the 500 of an error the retries do not know.
+    /// The tenants' load meets a database that holds the connect and never answers (a real SqlClient connect to
+    /// <see cref="SilentServer"/>), on a connection string whose own connect timeout, one second, is shorter than the
+    /// budget, as SqlClient's 15-second default is shorter than the API's 20 seconds. The connect timeout is set from
+    /// the policy, so the budget's cut ends the connect, not SqlClient's own timeout (error -2, which the retries do
+    /// not know), and the request answers R4's 503, never 500. The load ends as the database not answering too.
     /// </summary>
     [Fact]
-    public async Task ConnectTimeoutOnTheTenantsLoadAnswers503()
+    public async Task ConnectHeldOnTheTenantsLoadAnswers503()
     {
         var cancel = TestContext.Current.CancellationToken;
-        var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
-        var fault = new DatabaseFault { OnInjected = () => clock.Advance(TimeSpan.FromSeconds(6)) };
-        fault.Arm(SqlErrors.Timeout);
+        await using var silent = new SilentServer();
         await using var api = new ApiHost();
-        await using var host = WithFault(api, fault, clock);
+        await using var host = OnSilentServer(api, silent);
         using var client = host.CreateClient();
 
+        var started = Stopwatch.StartNew();
         using var response = await client.GetAsync("/t/tenant-a/customers", cancel);
+        var took = started.Elapsed;
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal(3, fault.Injected);
-        Assert.Equal(TimeSpan.FromSeconds(30), response.Headers.RetryAfter?.Delta);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var text = await response.Content.ReadAsStringAsync(cancel);
-        using var body = JsonDocument.Parse(text);
-        Assert.Equal(503, body.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal(DatabaseUnavailable.Title, body.RootElement.GetProperty("title").GetString());
-        Assert.Equal(DatabaseUnavailable.Detail, body.RootElement.GetProperty("detail").GetString());
-        foreach (var leak in new[] { WakeUpError.Server, "SqlException", "Exception", "Timeout Expired", "pre-login" })
-        {
-            Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
-        }
+        await AssertUnavailableAsync(response, cancel);
+        Assert.True(silent.Connections >= 1, "no connect reached the server");
+        Assert.True(took >= TimeSpan.FromSeconds(2.5) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
+        Assert.True(
+            await api.Log.WaitForAsync(e => e.Message.StartsWith(
+                "The tenants' load failed (RetryLimitExceededException, ", StringComparison.Ordinal), cancel),
+            "the load did not end as the database not answering");
+    }
 
-        var loadFailed = "The tenants' load failed (RetryLimitExceededException, SQL error -2)";
-        for (var waited = 0; waited < 50 && !api.Log.Entries.Any(e => e.Message == loadFailed); waited++)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), cancel);
-        }
-        Assert.Contains(api.Log.Entries, e => e.Message == loadFailed);
-        var unavailable = Assert.Single(api.Log.Entries,
-            e => e.Message.StartsWith("The database did not answer", StringComparison.Ordinal));
-        Assert.EndsWith("(TimeoutException, SQL error -2)", unavailable.Message, StringComparison.Ordinal);
+    /// <summary>
+    /// A data route's own query meets a database that holds the connect, the tenants already known (the directory reads
+    /// them from no database here): as on the tenants' load, the budget's cut ends the real connect, not the
+    /// connection string's one-second timeout, and the route answers R4's 503, never 500.
+    /// </summary>
+    [Fact]
+    public async Task ConnectHeldOnTheRouteQueryAnswers503()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var silent = new SilentServer();
+        await using var api = new ApiHost();
+        var tenants = new TenantDirectory(
+            () => Task.FromResult<IReadOnlyCollection<RouteTenant>>([new RouteTenant(Guid.NewGuid(), "tenant-a")]),
+            RetryPolicy.Api, TimeProvider.System, NullLogger<TenantDirectory>.Instance);
+        await using var host = OnSilentServer(api, silent, services => services.AddSingleton(tenants));
+        using var client = host.CreateClient();
+
+        var started = Stopwatch.StartNew();
+        using var response = await client.GetAsync("/t/tenant-a/customers", cancel);
+        var took = started.Elapsed;
+
+        await AssertUnavailableAsync(response, cancel);
+        Assert.True(silent.Connections >= 1, "no connect reached the server");
+        Assert.True(took >= TimeSpan.FromSeconds(2.5) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
+        Assert.Contains(api.Log.Entries, e => e.Message.StartsWith(
+            "The database did not answer within the retry budget on GET /t/tenant-a/customers", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The connection string every context is built on has SqlClient's connect timeout beyond each policy's budget, the
+    /// API's and the seed job's (which the database move's copy job uses too), whatever the operator's string sets:
+    /// none (SqlClient's 15 seconds), a shorter one, or a longer one. The policy's value wins, as its
+    /// <c>ConnectRetryCount=0</c> does.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RetryPolicy.Api), "")]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=1")]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=600")]
+    [InlineData(nameof(RetryPolicy.Seed), "")]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=1")]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=600")]
+    public void ConnectTimeoutOutlastsTheBudget(string policyName, string operatorSetting)
+    {
+        var policy = policyName == nameof(RetryPolicy.Api) ? RetryPolicy.Api : RetryPolicy.Seed;
+        using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(ApiHost.UnreachableDatabase + operatorSetting, policy, TimeProvider.System)
+            .Options);
+
+        var built = new SqlConnectionStringBuilder(context.Database.GetConnectionString());
+
+        Assert.True(TimeSpan.FromSeconds(built.ConnectTimeout) > policy.Budget,
+            $"Connect Timeout {built.ConnectTimeout} s does not outlast the {policy.Budget} budget");
+        Assert.Equal(DatabaseResilienceExtensions.ConnectTimeoutSeconds(policy), built.ConnectTimeout);
+        Assert.Equal(0, built.ConnectRetryCount);
     }
 
     /// <summary>
@@ -181,6 +222,42 @@ public sealed class WakeUpTests
 
         Assert.Equal(FailsWhenCancelled.Message, error.Message);
         Assert.Equal(1, failing.Failed);
+    }
+
+    /// <summary>
+    /// The API on <paramref name="silent"/>, its connection string's own connect timeout one second, under a
+    /// three-second budget, so a connect SqlClient's own timeout ended would fail at one second and a connect the
+    /// budget's cut ends would fail at three.
+    /// </summary>
+    private static WebApplicationFactory<Program> OnSilentServer(
+        ApiHost api, SilentServer silent, Action<IServiceCollection>? configure = null) =>
+        api.WithWebHostBuilder(builder => builder
+            .UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", silent.ConnectionString(1))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton(new RetryPolicy(
+                    Budget: TimeSpan.FromSeconds(3),
+                    Delays: [TimeSpan.FromMilliseconds(100)],
+                    MaxRetryCount: 10,
+                    MinimumAttempt: TimeSpan.FromMilliseconds(500)));
+                configure?.Invoke(services);
+            }));
+
+    /// <summary>R4's 503: <c>Retry-After: 30</c>, problem details in R4's words, and nothing of the cause.</summary>
+    private static async Task AssertUnavailableAsync(HttpResponseMessage response, CancellationToken cancel)
+    {
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(30), response.Headers.RetryAfter?.Delta);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var text = await response.Content.ReadAsStringAsync(cancel);
+        using var body = JsonDocument.Parse(text);
+        Assert.Equal(503, body.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal(DatabaseUnavailable.Title, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal(DatabaseUnavailable.Detail, body.RootElement.GetProperty("detail").GetString());
+        foreach (var leak in new[] { "127.0.0.1", "SqlException", "Exception", "Timeout Expired" })
+        {
+            Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private static WebApplicationFactory<Program> WithFault(ApiHost api, DatabaseFault fault, TimeProvider clock) =>

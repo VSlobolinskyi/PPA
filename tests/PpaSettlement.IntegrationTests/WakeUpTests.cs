@@ -15,9 +15,11 @@ namespace PpaSettlement.IntegrationTests;
 /// <summary>
 /// The database's wake-up error (40613, injected, since a SQL Server container never returns it) on the container
 /// database: a data route retries through it and answers, or answers 503 once the retries run out; a command retried
-/// through it commits once. SqlClient's connect timeout (-2) before a connection opens is retried the same way; a
-/// timeout on an open connection, and a fault of the code, answer 500. The retries use a short policy here, so the
-/// tests run quickly; the API's own policy and its 20-second budget are the unit test <c>PausedDatabaseAnswers503</c>'s.
+/// through it commits once. SqlClient's timeout (-2) on a command, and a fault of the code, are not retried and answer
+/// 500; a connect held past the budget is the unit tests' <c>ConnectHeldOnTheTenantsLoadAnswers503</c> and
+/// <c>ConnectHeldOnTheRouteQueryAnswers503</c>, on a real SqlClient connect. The retries use a short policy here, so
+/// the tests run quickly; the API's own policy and its 20-second budget are the unit test
+/// <c>PausedDatabaseAnswers503</c>'s.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -97,40 +99,6 @@ public sealed class WakeUpTests(SqlServerFixture sql)
         {
             Assert.Equal(HttpStatusCode.OK, awake.StatusCode);
         }
-    }
-
-    /// <summary>
-    /// A data route's own query whose connect ends in SqlClient's own timeout (-2) before its connection opens, with
-    /// the tenants already loaded: twice, and the retries bridge it to 200; on every try, and the route answers R4's
-    /// 503 once the retries run out, never 500.
-    /// </summary>
-    [Fact]
-    public async Task ConnectTimeoutOnTheQueryIsRetriedThenAnswers503()
-    {
-        var cancel = TestContext.Current.CancellationToken;
-        await using var database = await TestDatabase.SeededAsync(sql, "wakeup_connect", cancel);
-        var fault = new DatabaseFault();
-        await using var factory = new WebApplicationFactory<Program>();
-        await using var host = Host(factory, database, fault);
-        using var client = host.CreateClient();
-        using (var loaded = await client.GetAsync("/t/tenant-a/customers", cancel))
-        {
-            Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
-        }
-
-        fault.Arm(SqlErrors.Timeout, count: 2);
-        using (var bridged = await client.GetAsync("/t/tenant-b/customers", cancel))
-        {
-            Assert.Equal(HttpStatusCode.OK, bridged.StatusCode);
-        }
-        Assert.Equal(2, fault.Injected);
-
-        fault.Arm(SqlErrors.Timeout);
-        using (var unavailable = await client.GetAsync("/t/tenant-a/customers", cancel))
-        {
-            await AssertUnavailableAsync(unavailable, cancel);
-        }
-        Assert.Equal(2 + Quick.MaxRetryCount + 1, fault.Injected);
     }
 
     /// <summary>

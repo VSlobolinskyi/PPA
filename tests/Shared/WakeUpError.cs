@@ -33,9 +33,9 @@ public static class SqlErrors
     /// <summary>"Invalid object name": a query naming a table the database lacks, a fault of the code.</summary>
     public const int InvalidObjectNumber = 208;
 
-    /// <summary>SqlClient's timeout (-2), worded as SqlClient words a connect's.</summary>
+    /// <summary>SqlClient's timeout (-2), worded as SqlClient words a command's.</summary>
     public static SqlException Timeout() => Create(TimeoutNumber, 11, WakeUpError.Server,
-        "Connection Timeout Expired. The timeout period elapsed while attempting to consume the pre-login handshake acknowledgement.");
+        "Execution Timeout Expired. The timeout period elapsed prior to completion of the operation or the server is not responding.");
 
     /// <summary>"Invalid object name" (208).</summary>
     public static SqlException InvalidObject() =>
