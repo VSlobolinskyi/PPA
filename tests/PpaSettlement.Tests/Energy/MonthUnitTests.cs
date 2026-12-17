@@ -63,6 +63,8 @@ public sealed class MonthUnitTests
         {
             var refused = Assert.Throws<ArgumentException>(() => MonthSettlement.Settle(halfHours, Rule));
             Assert.Equal("halfHours", refused.ParamName);
+            Assert.DoesNotContain("(Parameter 'consumption')", refused.Message);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(refused.Message, @"\(Parameter '"));
             Assert.IsAssignableFrom<ArgumentException>(refused.InnerException);
             Assert.IsNotType<InvalidAllocationRuleException>(refused.InnerException);
             return refused;
@@ -119,9 +121,15 @@ public sealed class MonthUnitTests
             [Reading(First.AddMinutes(15), 1000, AllSites(400, 700, 200))], Rule));
         Assert.Contains("2026-11-10T03:15:00Z", quarter.Message);
 
-        var unspecified = DateTime.SpecifyKind(First, DateTimeKind.Unspecified);
-        Assert.Throws<ArgumentException>(() => MonthSettlement.Settle(
-            [Reading(unspecified, 1000, AllSites(400, 700, 200))], Rule));
+        foreach (var kind in new[] { DateTimeKind.Unspecified, DateTimeKind.Local })
+        {
+            var notUtc = DateTime.SpecifyKind(First, kind);
+            var refused = Assert.Throws<ArgumentException>(() => MonthSettlement.Settle(
+                [Reading(notUtc, 1000, AllSites(400, 700, 200))], Rule));
+            Assert.Contains("is not a UTC instant", refused.Message);
+            Assert.Contains($"2026-11-10T03:00:00 ({kind})", refused.Message);
+            Assert.DoesNotContain("2026-11-10T03:00:00Z", refused.Message);
+        }
 
         var missing = Assert.Throws<ArgumentException>(() => MonthSettlement.Settle(
             [Reading(First, 1000, AllSites(400, 700, 200)), null!], Rule));

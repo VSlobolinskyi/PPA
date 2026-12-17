@@ -66,7 +66,7 @@ public sealed class MonthSettlement
             var start = halfHour.IntervalStartUtc;
             if (!HalfHour.IsAligned(start))
             {
-                throw new ArgumentException($"The half-hour {Name(start)} is not a UTC instant at minute 0 or 30.",
+                throw new ArgumentException($"The half-hour {AsGiven(start)} is not a UTC instant at minute 0 or 30.",
                     nameof(halfHours));
             }
             if (!starts.Add(start))
@@ -79,9 +79,9 @@ public sealed class MonthSettlement
             {
                 result = HalfHourPipeline.Allocate(halfHour.GenerationWh, halfHour.Consumption, rule);
             }
-            catch (ArgumentException refused) when (refused is not InvalidAllocationRuleException)
+            catch (ArgumentException refused)
             {
-                throw new ArgumentException($"The half-hour {Name(start)} is refused: {refused.Message}",
+                throw new ArgumentException($"The half-hour {Name(start)} is refused: {WithoutParameter(refused)}",
                     nameof(halfHours), refused);
             }
 
@@ -102,6 +102,19 @@ public sealed class MonthSettlement
             .Select(code => new SiteMonthTotal(code, totals[code].ConsumptionWh, totals[code].PpaWh, totals[code].TopUpWh))
             .ToArray();
         return new MonthSettlement(intervals.ToArray(), allocations.ToArray(), siteTotals, generation, surplus);
+    }
+
+    /// <summary>A start as given: a UTC value as <see cref="Name"/>; any other kind without a Z, and with its kind.</summary>
+    private static string AsGiven(DateTime start) => start.Kind == DateTimeKind.Utc
+        ? Name(start)
+        : start.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) + $" ({start.Kind})";
+
+    /// <summary>An argument error's message without its " (Parameter 'x')" text: the parameter is not Settle's.</summary>
+    private static string WithoutParameter(ArgumentException refused)
+    {
+        return refused.ParamName is null
+            ? refused.Message
+            : refused.Message.Replace($" (Parameter '{refused.ParamName}')", "", StringComparison.Ordinal);
     }
 
     private static string Name(DateTime start) =>
