@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using PpaSettlement.Core.Time;
 
@@ -7,23 +8,45 @@ namespace PpaSettlement.Core.Energy;
 /// A customer's month settled from its half-hours (SPEC.md section 4): one interval per half-hour with its generation
 /// and surplus, one allocation per site per half-hour, each site's month totals, and the month's generation and surplus,
 /// each the sum of its intervals (rule E6). Intervals and allocations follow the order the half-hours were given; the
-/// site totals follow the rule's sites.
+/// site totals follow the rule's sites. Only <see cref="Settle"/> makes one, and its lists cannot be changed, so its
+/// totals are always the sums of its half-hours.
 /// </summary>
-public sealed record MonthSettlement(
-    IReadOnlyList<IntervalSettlement> Intervals,
-    IReadOnlyList<SiteAllocation> Allocations,
-    IReadOnlyList<SiteMonthTotal> SiteTotals,
-    long GenerationWh,
-    long SurplusWh)
+public sealed class MonthSettlement
 {
+    private MonthSettlement(IList<IntervalSettlement> intervals, IList<SiteAllocation> allocations,
+        IList<SiteMonthTotal> siteTotals, long generationWh, long surplusWh)
+    {
+        Intervals = new ReadOnlyCollection<IntervalSettlement>(intervals);
+        Allocations = new ReadOnlyCollection<SiteAllocation>(allocations);
+        SiteTotals = new ReadOnlyCollection<SiteMonthTotal>(siteTotals);
+        GenerationWh = generationWh;
+        SurplusWh = surplusWh;
+    }
+
+    /// <summary>One per half-hour given, in that order: its generation and surplus (<c>SettlementInterval</c>).</summary>
+    public IReadOnlyList<IntervalSettlement> Intervals { get; }
+
+    /// <summary>One per site per half-hour, by half-hour then in the order the sites were given (<c>Allocation</c>).</summary>
+    public IReadOnlyList<SiteAllocation> Allocations { get; }
+
+    /// <summary>Each of the rule's sites, in its order: its month's consumption, PPA share and top-up.</summary>
+    public IReadOnlyList<SiteMonthTotal> SiteTotals { get; }
+
+    /// <summary>The month's generation, the sum of its intervals' (<c>SettlementRun.GenerationWh</c>).</summary>
+    public long GenerationWh { get; }
+
+    /// <summary>The month's surplus, the sum of its intervals' (<c>SettlementRun.SurplusWh</c>, rule E6).</summary>
+    public long SurplusWh { get; }
+
     /// <summary>
     /// Runs the half-hour pipeline on each half-hour under <paramref name="rule"/>, and sums the month. Whether the
     /// half-hours are the whole month (rule H3) is the caller's to check first; this checks each half-hour on its own.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// A half-hour's start is not a UTC instant at minute 0 or 30 (rule H1), a half-hour is given twice, or a half-hour
-    /// misses one of the rule's sites, names a site twice or names another site; the message names the half-hour and
-    /// the site. The pipeline's own refusals pass through (<see cref="HalfHourPipeline.Allocate"/>).
+    /// A half-hour is null; its start is not a UTC instant at minute 0 or 30 (rule H1); it is given twice; or the
+    /// pipeline refuses its readings (<see cref="HalfHourPipeline.Allocate"/>: a site missing, named twice or not the
+    /// contract's, a value below 0, a total past a long). The message names the half-hour's UTC start; a pipeline
+    /// refusal is kept as the inner exception.
     /// </exception>
     /// <exception cref="OverflowException">A month total goes beyond what a long holds.</exception>
     public static MonthSettlement Settle(IReadOnlyList<HalfHourReadings> halfHours, AllocationRule rule)
@@ -32,13 +55,14 @@ public sealed record MonthSettlement(
         ArgumentNullException.ThrowIfNull(rule);
 
         var intervals = new List<IntervalSettlement>(halfHours.Count);
-        var allocations = new List<SiteAllocation>(halfHours.Count * rule.SiteCodes.Count);
+        var allocations = new List<SiteAllocation>();
         var totals = rule.SiteCodes.ToDictionary(code => code, _ => new Totals(), StringComparer.Ordinal);
         var starts = new HashSet<DateTime>();
         long generation = 0, surplus = 0;
-        foreach (var halfHour in halfHours)
+        for (var index = 0; index < halfHours.Count; index++)
         {
-            ArgumentNullException.ThrowIfNull(halfHour, nameof(halfHours));
+            var halfHour = halfHours[index]
+                ?? throw new ArgumentException($"Half-hour number {index} is null.", nameof(halfHours));
             var start = halfHour.IntervalStartUtc;
             if (!HalfHour.IsAligned(start))
             {
@@ -49,9 +73,18 @@ public sealed record MonthSettlement(
             {
                 throw new ArgumentException($"The half-hour {Name(start)} is given twice.", nameof(halfHours));
             }
-            CheckSites(halfHour, rule);
 
-            var result = HalfHourPipeline.Allocate(halfHour.GenerationWh, halfHour.Consumption, rule);
+            HalfHourAllocation result;
+            try
+            {
+                result = HalfHourPipeline.Allocate(halfHour.GenerationWh, halfHour.Consumption, rule);
+            }
+            catch (ArgumentException refused) when (refused is not InvalidAllocationRuleException)
+            {
+                throw new ArgumentException($"The half-hour {Name(start)} is refused: {refused.Message}",
+                    nameof(halfHours), refused);
+            }
+
             intervals.Add(new IntervalSettlement(start, result.GenerationWh, result.SurplusWh));
             generation = checked(generation + result.GenerationWh);
             surplus = checked(surplus + result.SurplusWh);
@@ -67,34 +100,8 @@ public sealed record MonthSettlement(
 
         var siteTotals = rule.SiteCodes
             .Select(code => new SiteMonthTotal(code, totals[code].ConsumptionWh, totals[code].PpaWh, totals[code].TopUpWh))
-            .ToList();
-        return new MonthSettlement(intervals, allocations, siteTotals, generation, surplus);
-    }
-
-    /// <summary>Each of the rule's sites once in the half-hour, and no other, named with the half-hour if not.</summary>
-    private static void CheckSites(HalfHourReadings halfHour, AllocationRule rule)
-    {
-        ArgumentNullException.ThrowIfNull(halfHour.Consumption, nameof(halfHour));
-        var start = Name(halfHour.IntervalStartUtc);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var site in halfHour.Consumption)
-        {
-            if (site.SiteCode is null || !rule.HasSite(site.SiteCode))
-            {
-                throw new ArgumentException(
-                    $"The half-hour {start} names site {site.SiteCode}, which is not one of the contract's sites.",
-                    "halfHours");
-            }
-            if (!seen.Add(site.SiteCode))
-            {
-                throw new ArgumentException($"The half-hour {start} names site {site.SiteCode} twice.", "halfHours");
-            }
-        }
-        var missing = rule.SiteCodes.FirstOrDefault(code => !seen.Contains(code));
-        if (missing is not null)
-        {
-            throw new ArgumentException($"The half-hour {start} has no consumption for site {missing}.", "halfHours");
-        }
+            .ToArray();
+        return new MonthSettlement(intervals.ToArray(), allocations.ToArray(), siteTotals, generation, surplus);
     }
 
     private static string Name(DateTime start) =>
