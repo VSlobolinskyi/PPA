@@ -15,9 +15,9 @@ Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` 
 configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
 most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
 later answers 200; v0.2.0 answered that first request 404 "No Tenant has the key ..." instead, and v0.3.0 answered it
-500 when its connect timed out before the 20 seconds were up. A different pause comes if the month's free allowance
-runs out: the database then stays paused until the next calendar month, no request ends it, and the data routes answer
-the same 503 (`docs/deployment.md`, "The cold start").
+500 when SqlClient's 15-second connect timeout ended its connect before the 20 seconds were up. A different pause
+comes if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
+ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 

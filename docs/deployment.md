@@ -390,7 +390,10 @@ as it is while the new one is made free. The move runs from the free tier to the
 database on another tier.
 
 **A paused database.** The free databases pause after idle, and the copy job waits a wake-up out: the seed job's retry
-policy (`RetryPolicy.Seed`), about two minutes for each database, twice the minute a resume takes. A
+policy (`RetryPolicy.Seed`), about two minutes for each database, twice the minute a resume takes. From v0.3.1 a
+connect the waking database holds waits until that budget's end, not SqlClient's 15 seconds, so the exit codes keep
+their meaning and only the time to reach one changes: a connect answered within the two minutes goes on where it
+failed before, and one never answered ends with exit 3 (exit 4 if the commit has started) after the two minutes. A
 database paused for the rest of the month, its allowance spent, cannot be read until the next calendar month: the copy
 then fails with exit 3, nothing committed, and the app untouched. The allowance alert's e-mail at half the allowance is
 the signal; this prints the vCore-seconds left this month (100,000 at its start), the lowest of the last hour that has
@@ -740,24 +743,26 @@ curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 | 12:47:21 | Online | 200 in 3.37 s | |
 
 `SPEC.md` rule R4 sets the answer while the database wakes, and the API from v0.3.1 gives it. On v0.3.0, the first
-data request while the database resumed answered **500** after 14 to 16 seconds: its connect ended in SqlClient's own
-connect timeout (error -2; the connection string sets none, so the default 15 seconds applies), which comes before the
-20-second budget's cut, and EF Core does not retry error -2. From v0.3.1, a connect that times out before its
-connection opens is retried as the wake-up error is; a timeout on a command whose connection is open is not, since that
-command may have completed. A data route's own database operations are retried on the wake-up error within one budget
-of 20 seconds for the whole request, each try cut to the time left of it; when the budget is spent, the route answers **503** with `Retry-After: 30` and a
-problem-details body in R4's words: the database is waking up, which takes about a minute, and if its free monthly
-allowance is spent it stays paused until the start of the next calendar month. The tenants are loaded before the
-tenant resolver runs, since the resolver takes a failed read for no tenant, which was v0.2.0's 404. That load is the
-process's, not a request's: one at a time, shared by the requests that arrive while it runs, under the retry budget
-of its own rather than any request's. A request waits for it only until its own deadline, then answers the same 503;
-if the load failed on its own budget before that deadline, the request starts the next one. A load that fails, or that
-finds no tenant (the app can start on a first deployment before the seed job has run), is not kept; once one finds the
-tenants they are answered from memory for the process's life. SqlClient's own retry of a failed connect is off
-(`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart, which alone outlasts the
-budget. The seed job retries the same errors for about 2 minutes, enough to wait the resume out. The numbers and their
-reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. v0.3.0's 500 was measured on the live
-service; the 503 and the retries have not been yet.
+data request while the database resumed answered **500** after 14 to 16 seconds: the waking database held its connect,
+SqlClient's own connect timeout ended it first (error -2; the connection string sets none, so the default 15 seconds
+applies, shorter than the 20-second budget), and EF Core's retrying strategy does not retry error -2, since a command
+that timed out may have completed. From v0.3.1 the connection string's connect timeout is set from the retry budget,
+one second beyond it, whatever the setting holds, so the budget's cut is what ends a connect the database holds. A data
+route's own database operations are retried on the wake-up error within one budget of 20 seconds for the whole
+request, each try cut to the time left of it; when the budget is spent, the route answers **503** with
+`Retry-After: 30` and a problem-details body in R4's words: the database is waking up, which takes about a minute, and
+if its free monthly allowance is spent it stays paused until the start of the next calendar month. The tenants are
+loaded before the tenant resolver runs, since the resolver takes a failed read for no tenant, which was v0.2.0's 404.
+That load is the process's, not a request's: one at a time, shared by the requests that arrive while it runs, under
+the retry budget of its own rather than any request's. A request waits for it only until its own deadline, then
+answers the same 503; if the load failed on its own budget before that deadline, the request starts the next one. A
+load that fails, or that finds no tenant (the app can start on a first deployment before the seed job has run), is not
+kept; once one finds the tenants they are answered from memory for the process's life. SqlClient's own retry of a
+failed connect is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart,
+which alone outlasts the budget. The same strategy, and the same connect timeout from the budget, serve the seed job
+and the database move's copy job, under the seed job's policy of about 2 minutes, enough to wait the resume out. The
+numbers and their reasons are in `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`. v0.3.0's 500 was
+measured on the live service; the 503 and the retries have not been yet.
 
 ### Entra-only sign-in on the free database
 

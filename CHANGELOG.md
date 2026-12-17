@@ -6,7 +6,7 @@ Each release's work pull requests, grouped by type, newest release first (`CONTR
 
 ### Fixes
 
-- fix(api): a connect timeout while the database wakes answers 503
+- fix(api): a connect held while the database wakes answers 503, not 500
 
 ## v0.3.0 (2026-12-16)
 
