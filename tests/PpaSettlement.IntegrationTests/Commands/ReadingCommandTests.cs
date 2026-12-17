@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Data;
@@ -133,9 +132,10 @@ public sealed class ReadingCommandTests(SqlServerFixture sql)
     /// <summary>
     /// Two commands at one version: just after the command reads the sites' highest versions, another writer saves the
     /// next version of one of its half-hours. The command's insert fails on the unique key (<c>SiteId</c>,
-    /// <c>IntervalStartUtc</c>, <c>Version</c>), its transaction rolls back and the exception reaches the caller; the
-    /// retrying strategy does not run it again (one transaction), and every table reads as before but for the other
-    /// writer's one row.
+    /// <c>IntervalStartUtc</c>, <c>Version</c>), its transaction rolls back, and it answers <c>ConcurrentWrite</c>
+    /// naming <c>ConsumptionReading</c> (SPEC.md section 2), with neither the site's id nor the tenant's; the retrying
+    /// strategy does not run it again (one transaction), and every table reads as before but for the other writer's
+    /// one row.
     /// </summary>
     [Fact]
     public async Task ReadingVersionRaceWritesNothing()
@@ -157,14 +157,17 @@ public sealed class ReadingCommandTests(SqlServerFixture sql)
         await using var host = new CommandHost(database, Quick, other);
         var before = await database.TableStatesAsync(cancel);
 
-        var thrown = await Assert.ThrowsAsync<DbUpdateException>(() => host.SendAsync(new ReadingCommand(a.Id,
+        var result = await host.SendAsync(new ReadingCommand(a.Id,
         [
             new(ReadingSource.Plant, a.Plant, Start, 1_000),
             .. sites.Select(site => new ReadingValue(ReadingSource.Site, site, Start, 400)),
-        ]), cancel));
+        ]), cancel);
 
-        var cause = Assert.IsType<SqlException>(thrown.InnerException);
-        Assert.Contains(cause.Number, new[] { 2601, 2627 });
+        Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, result.Error?.Code);
+        var message = result.Error!.Message;
+        Assert.Contains(nameof(ConsumptionReading), message, StringComparison.Ordinal);
+        Assert.DoesNotContain(sites[0].ToString(), message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(a.Id.ToString(), message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, other.Written);
         Assert.Equal(1, host.TransactionsStarted);
         var after = await database.TableStatesAsync(cancel);

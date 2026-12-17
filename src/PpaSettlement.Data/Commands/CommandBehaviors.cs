@@ -1,6 +1,9 @@
+using System.Text.RegularExpressions;
 using FluentValidation;
 using MediatR;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using PpaSettlement.Data.Resilience;
 
@@ -40,8 +43,10 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// handler runs in one database transaction, committed when it succeeds, rolled back when it returns a typed error or
 /// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
 /// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
-/// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
-/// command ends, however it ends.
+/// command that lost to another command's write (a unique key the other took first, or a deadlock the strategy did not
+/// run again) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A context
+/// already scoped to another tenant is refused, and the context's tenant is put back as it was once the command ends,
+/// however it ends.
 /// </summary>
 public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDbContext context)
     : IPipelineBehavior<TRequest, TResponse>
@@ -103,6 +108,17 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 },
                 cancellationToken);
         }
+        catch (Exception lost) when (ConcurrentWriteAnswer.Of(lost, context.Model) is { } error)
+        {
+            // Outside the retriable unit: a retrying strategy has already run a deadlock's victim again, as often as
+            // its policy allows, before the deadlock reaches here. SPEC.md section 2: "A command whose write loses a
+            // unique key to another command's write committed meanwhile (two reading commands taking one Version)
+            // fails with ConcurrentWrite, naming the record, and writes nothing"; a deadlock's victim "where it is not
+            // run again (a program that does not retry, or its retries spent) ... fails with ConcurrentWrite and
+            // writes nothing, never with the database's own error". The attempt's transaction has already ended:
+            // rolled back where the handler threw (RollBackKeepingTheCauseAsync), or by its disposal.
+            return TResponse.Failure(error);
+        }
         finally
         {
             // Whatever did not commit (a typed error, an exception, a commit that failed or was cancelled) leaves
@@ -131,4 +147,82 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
             // Dropped on purpose: see the summary.
         }
     }
+}
+
+/// <summary>The frame's answer to a command that lost to another command's write.</summary>
+internal static partial class ConcurrentWriteAnswer
+{
+    /// <summary>
+    /// The typed error <see cref="CommandErrorCode.ConcurrentWrite"/> for a command that lost to another command's
+    /// write, or none for any other failure, which goes on to the caller as itself. A deadlock (SQL Server's error
+    /// 1205) is looked for in the whole chain of inner exceptions, whatever wraps it: on a host with no retrying
+    /// strategy it is the <see cref="SqlException"/> itself, inside a <see cref="DbUpdateException"/>, or inside the
+    /// <see cref="InvalidOperationException"/> EF Core throws when it detects a transient error it does not retry; on a
+    /// retrying host, inside <see cref="RetryLimitExceededException"/> once the retries are spent. A lost unique key is
+    /// a save's <see cref="DbUpdateException"/> over error 2601 (a unique index) or 2627 (a primary key or a unique
+    /// constraint); neither is among EF Core's transient errors, so no strategy runs it again. Neither message names a
+    /// value, an id or a tenant, and neither repeats the database's own text.
+    /// </summary>
+    public static CommandError? Of(Exception exception, IModel model)
+    {
+        if (HoldsError(exception, DeadlockVictim))
+        {
+            return new CommandError(CommandErrorCode.ConcurrentWrite,
+                "The command lost a deadlock to another command's write and was not run again; nothing was written.");
+        }
+        if (exception is DbUpdateException { InnerException: SqlException { Number: DuplicateKeyInIndex or DuplicateKeyInConstraint } lost })
+        {
+            var record = RecordOf(lost, model);
+            return new CommandError(CommandErrorCode.ConcurrentWrite,
+                $"Another command's write took the unique key of a {record} first; nothing was written. "
+                + "Sent again, the command runs on what the other wrote.");
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The record whose unique index or key bears the name the error gives ("... with unique index 'IX_...'" for
+    /// 2601, "Violation of ... constraint 'PK_...'" for 2627), found in the context's model. Not the failed save's
+    /// first entry: when EF Core sends a save's rows as one batch, the exception's entries are the whole batch's, and
+    /// the first need not be the row that lost its key. A name the model does not hold, or a message worded otherwise,
+    /// gives "record": the answer is still the typed error, and the database's text never reaches the caller.
+    /// </summary>
+    private static string RecordOf(SqlException lost, IModel model)
+    {
+        var named = KeyName().Match(lost.Message);
+        if (named.Success)
+        {
+            var name = named.Groups["name"].Value;
+            foreach (var entity in model.GetEntityTypes())
+            {
+                if (entity.GetIndexes().Any(i => i.IsUnique && i.GetDatabaseName() == name)
+                    || entity.GetKeys().Any(k => k.GetName() == name))
+                {
+                    return entity.ClrType.Name;
+                }
+            }
+        }
+        return "record";
+    }
+
+    /// <summary>Whether <paramref name="exception"/> or any exception inside it is a SQL error numbered <paramref name="number"/>.</summary>
+    private static bool HoldsError(Exception? exception, int number) => exception switch
+    {
+        null => false,
+        SqlException sql when sql.Errors.Cast<SqlError>().Any(e => e.Number == number) => true,
+        AggregateException all => all.InnerExceptions.Any(e => HoldsError(e, number)),
+        _ => HoldsError(exception.InnerException, number),
+    };
+
+    /// <summary>SQL Server's "Transaction ... was deadlocked ... and has been chosen as the deadlock victim".</summary>
+    private const int DeadlockVictim = 1205;
+
+    /// <summary>"Cannot insert duplicate key row in object ... with unique index ...".</summary>
+    private const int DuplicateKeyInIndex = 2601;
+
+    /// <summary>"Violation of PRIMARY KEY (or UNIQUE KEY) constraint ...".</summary>
+    private const int DuplicateKeyInConstraint = 2627;
+
+    [GeneratedRegex("(?:unique index|constraint) '(?<name>[^']+)'", RegexOptions.CultureInvariant)]
+    private static partial Regex KeyName();
 }
