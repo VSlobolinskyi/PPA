@@ -70,12 +70,6 @@ public sealed class SettlementCommandHandler(SettlementDbContext context, TimePr
     /// <summary>How many missing readings a <see cref="CommandErrorCode.MissingReadings"/> message names.</summary>
     private const int MissingNamed = 10;
 
-    /// <summary>
-    /// The parameter of <see cref="AllocationRule"/>'s constructor that its ratio refusals name: those, and only
-    /// those, are rule E3's. Any other refusal is reference data the rules do not allow, and is thrown on.
-    /// </summary>
-    private const string RatiosParameter = "fixedRatios";
-
     public async Task<CommandResult<Guid>> Handle(SettlementCommand request, CancellationToken cancellationToken)
     {
         // The run is written with the write key as its id, so finding it means an earlier attempt's commit reached the
@@ -120,10 +114,10 @@ public sealed class SettlementCommandHandler(SettlementDbContext context, TimePr
             rule = new AllocationRule(sites.Select(s => s.Code).ToList(), contract.RemainderMode, designated,
                 ratios.ToDictionary(r => codeOf[r.SiteId], r => r.Ratio, StringComparer.Ordinal));
         }
-        catch (InvalidAllocationRuleException refused) when (refused.ParamName == RatiosParameter)
+        catch (InvalidAllocationRuleException refused) when (refused.Kind == AllocationRuleRefusal.FixedRatios)
         {
-            var reason = refused.Message.Replace($" (Parameter '{RatiosParameter}')", "", StringComparison.Ordinal);
-            return new CommandError(CommandErrorCode.InvalidRatios, $"Billing month {month}: {reason}");
+            // Only the ratios' refusal is rule E3's; any other is reference data the rules do not allow, thrown on.
+            return new CommandError(CommandErrorCode.InvalidRatios, $"Billing month {month}: {refused.Reason}");
         }
 
         // The readings in force, one query per record: of each half-hour, the reading with no higher version.
