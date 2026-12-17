@@ -15,8 +15,8 @@ using PpaSettlement.Testing;
 namespace PpaSettlement.Tests.Api;
 
 /// <summary>
-/// Rule R4's paused database on the in-memory host, whose database cannot be reached: the wake-up error is injected
-/// where the connection opens, and the clock is the test's.
+/// Rule R4's paused database on the in-memory host, whose database cannot be reached: the wake-up error, or a connect
+/// timeout, is injected where the connection opens, and the clock is the test's.
 /// </summary>
 [Trait("Kind", "unit")]
 public sealed class WakeUpTests
@@ -78,6 +78,50 @@ public sealed class WakeUpTests
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Null(health.Headers.RetryAfter);
         Assert.Equal(3, fault.Injected);
+    }
+
+    /// <summary>
+    /// Every connect of the tenants' load ends in SqlClient's own timeout (-2) before its connection opens, as a
+    /// connect does while the database resumes, each try taking six seconds on the test's clock: the tries are
+    /// retried as the wake-up error is, at 0, 6 and 12 seconds, and the request answers R4's 503 with
+    /// <c>Retry-After: 30</c>, never the 500 of an error the retries do not know.
+    /// </summary>
+    [Fact]
+    public async Task ConnectTimeoutOnTheTenantsLoadAnswers503()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        var fault = new DatabaseFault { OnInjected = () => clock.Advance(TimeSpan.FromSeconds(6)) };
+        fault.Arm(SqlErrors.Timeout);
+        await using var api = new ApiHost();
+        await using var host = WithFault(api, fault, clock);
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync("/t/tenant-a/customers", cancel);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(3, fault.Injected);
+        Assert.Equal(TimeSpan.FromSeconds(30), response.Headers.RetryAfter?.Delta);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var text = await response.Content.ReadAsStringAsync(cancel);
+        using var body = JsonDocument.Parse(text);
+        Assert.Equal(503, body.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal(DatabaseUnavailable.Title, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal(DatabaseUnavailable.Detail, body.RootElement.GetProperty("detail").GetString());
+        foreach (var leak in new[] { WakeUpError.Server, "SqlException", "Exception", "Timeout Expired", "pre-login" })
+        {
+            Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var loadFailed = "The tenants' load failed (RetryLimitExceededException, SQL error -2)";
+        for (var waited = 0; waited < 50 && !api.Log.Entries.Any(e => e.Message == loadFailed); waited++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancel);
+        }
+        Assert.Contains(api.Log.Entries, e => e.Message == loadFailed);
+        var unavailable = Assert.Single(api.Log.Entries,
+            e => e.Message.StartsWith("The database did not answer", StringComparison.Ordinal));
+        Assert.EndsWith("(TimeoutException, SQL error -2)", unavailable.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

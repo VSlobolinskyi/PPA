@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -80,11 +81,23 @@ public static class DatabaseDeadline
 /// abandons an <c>OpenAsync</c> when its token fires) nor a command outlasts the budget. An attempt cut that way fails
 /// as a <see cref="TimeoutException"/>, which is retried while time is left; when none is, the operation fails with
 /// <see cref="RetryLimitExceededException"/>, the last failure inside it.
+/// <para>
+/// A connect that SqlClient's own connect timeout ends first (error -2, 15 seconds by default, less than the API's
+/// budget) is the database not answering too, as while it resumes: an attempt whose connection never opened and that
+/// fails with that error fails as the same <see cref="TimeoutException"/>, so it is retried and ends as the cut does.
+/// EF Core leaves -2 out of its transient errors because a timed-out command "can be thrown even if the operation
+/// completed successfully"; a connect that never opened sent nothing, so that reason does not hold for it, and a -2
+/// from a command on an open connection keeps EF Core's rule. This holds for the seed job as for the API: a connect
+/// timing out while its database wakes is the same condition, and its own budget bounds the retries.
+/// </para>
 /// </summary>
 public sealed class WakeUpRetryingExecutionStrategy(
     ExecutionStrategyDependencies dependencies, RetryPolicy policy, TimeProvider time)
     : SqlServerRetryingExecutionStrategy(dependencies, policy.MaxRetryCount, policy.Delays.Max(), errorNumbersToAdd: null)
 {
+    /// <summary>SqlClient's error number for a timeout, of a connect or of a command.</summary>
+    private const int TimeoutErrorNumber = -2;
+
     private DateTimeOffset _deadline = DateTimeOffset.MaxValue;
 
     public override async Task<TResult> ExecuteAsync<TState, TResult>(
@@ -106,6 +119,11 @@ public sealed class WakeUpRetryingExecutionStrategy(
                 var left = _deadline - time.GetUtcNow();
                 using var timer = new CancellationTokenSource(left > TimeSpan.Zero ? left : TimeSpan.Zero, time);
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token, timer.Token);
+                // Whether the attempt's connection has been open: a timeout before it ever opened is the connect's.
+                var connection = context.Database.GetDbConnection();
+                var opened = connection.State == ConnectionState.Open;
+                StateChangeEventHandler onStateChange = (_, change) => opened |= change.CurrentState == ConnectionState.Open;
+                connection.StateChange += onStateChange;
                 try
                 {
                     return await operation(context, s, attempt.Token);
@@ -117,6 +135,18 @@ public sealed class WakeUpRetryingExecutionStrategy(
                     // SqlException counts as the cut too, since SqlClient reports a cancelled open or command in more
                     // than one shape (IsCancellation); any other failure goes on as itself.
                     throw new TimeoutException("The database did not answer within the time left of the retry budget.", e);
+                }
+                catch (Exception e) when (!opened && IsTimeout(e))
+                {
+                    // SqlClient's own connect timeout ended the attempt before the budget did. EF Core does not retry
+                    // -2 because a command that timed out "can be thrown even if the operation completed
+                    // successfully" (SqlServerTransientExceptionDetector); this connection never opened, so nothing
+                    // was sent, and the database did not answer, as at the budget's cut.
+                    throw new TimeoutException("The database did not answer the connect within its timeout.", e);
+                }
+                finally
+                {
+                    connection.StateChange -= onStateChange;
                 }
             },
             verifySucceeded,
@@ -137,6 +167,22 @@ public sealed class WakeUpRetryingExecutionStrategy(
         for (Exception? e = exception; e is not null; e = e.InnerException)
         {
             if (e is OperationCanceledException or SqlException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="exception"/>, or an exception in its chain of inner exceptions, is a
+    /// <see cref="SqlException"/> holding SqlClient's timeout, error -2 ("Timeout expired").
+    /// </summary>
+    private static bool IsTimeout(Exception exception)
+    {
+        for (Exception? e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is SqlException sql && sql.Errors.Cast<SqlError>().Any(error => error.Number == TimeoutErrorNumber))
             {
                 return true;
             }
