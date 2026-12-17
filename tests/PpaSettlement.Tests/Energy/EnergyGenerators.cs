@@ -181,9 +181,26 @@ internal static class EnergyGenerators
             select (c, c.Consumption.Zip(other, (s, wh) => s with { ConsumptionWh = wh }).ToArray()))
         .ToArbitrary();
 
-    /// <summary>Any half-hour, and the same contract with its sites and their consumption given in another order.</summary>
+    /// <summary>
+    /// A proportional half-hour of two sites or more that all consume the same: every remainder is equal, so whenever
+    /// G is not a multiple of the site count some sites, but not all, take a leftover Wh, by code alone.
+    /// </summary>
+    private static readonly Gen<AllocationCase> TiedCases =
+        from c in ProportionalCases.Where(c => c.Consumption.Length >= 2)
+        from consumed in Gen.Choose(1, 1000)
+        from generationWh in Gen.Choose(0, 100_000)
+        select c with
+        {
+            GenerationWh = generationWh,
+            Consumption = [.. c.Consumption.Select(s => s with { ConsumptionWh = consumed })],
+        };
+
+    /// <summary>
+    /// Any half-hour, half of them tied (<see cref="TiedCases"/>), and the same contract with its sites and their
+    /// consumption given in another order.
+    /// </summary>
     public static readonly Arbitrary<(AllocationCase Case, AllocationCase Reordered)> Reordered = (
-            from c in AnyCases
+            from c in Gen.OneOf(AnyCases, TiedCases)
             from sites in Gen.Shuffle(c.Consumption)
             from codes in Gen.Shuffle(c.Rule.SiteCodes.ToArray())
             select (c, c with
