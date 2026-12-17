@@ -515,8 +515,8 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   tests run these commands. It restates every item in full, with the next number in the month.
   Once approved it becomes the current invoice, and the one it corrects reads as superseded. Only the current invoice
   can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
-  The month's latest run is the one with the greatest `CreatedAtUtc`; when two runs share it, neither is the latest,
-  and invoicing either fails with `StaleRun` until a newer run is written.
+  The month's latest run is the one with the greatest `CreatedAtUtc`; when two or more runs share it, none is the
+  latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
