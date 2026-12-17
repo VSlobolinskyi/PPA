@@ -18,7 +18,7 @@ namespace PpaSettlement.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION OFF", suppressTransaction: true);
+            // Rolling back leaves the setting as it is, because the database may have had it on before Up ran.
         }
     }
 }

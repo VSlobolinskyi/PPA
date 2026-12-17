@@ -165,7 +165,7 @@ public sealed class ReadingCommandTests(SqlServerFixture sql)
 
         Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, result.Error?.Code);
         var message = result.Error!.Message;
-        Assert.Contains(nameof(ConsumptionReading), message, StringComparison.Ordinal);
+        Assert.Contains($"a unique key of the {nameof(ConsumptionReading)} record", message, StringComparison.Ordinal);
         Assert.DoesNotContain(sites[0].ToString(), message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(a.Id.ToString(), message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, other.Written);

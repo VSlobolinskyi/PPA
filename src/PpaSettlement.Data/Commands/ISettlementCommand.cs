@@ -23,8 +23,8 @@ public interface ISettlementCommand<T> : ISettlementCommand, IRequest<CommandRes
 /// A command that reads one consistent view of what it reads: the frame
 /// (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/>) begins its transaction at SNAPSHOT, so it reads the
 /// committed state as of its first read, and a write another command commits during it is not seen. It takes no read
-/// locks, so it holds no other command, of its own tenant or another. Every other command runs at the database's
-/// default, READ COMMITTED.
+/// locks, so it holds no other command, of its own tenant or another. Every other command runs at READ COMMITTED,
+/// which the frame names.
 /// </summary>
 public interface IReadsOneConsistentView;
 

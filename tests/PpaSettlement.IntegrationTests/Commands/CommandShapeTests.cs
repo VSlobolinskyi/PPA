@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
@@ -240,7 +241,7 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, result.Error?.Code);
         var message = result.Error!.Message;
         // The whole message on failure, so a wrong record named is read in full.
-        Assert.True(message.Contains(nameof(GenerationReading), StringComparison.Ordinal), message);
+        Assert.True(message.Contains($"a unique key of the {nameof(GenerationReading)} record", StringComparison.Ordinal), message);
         Assert.False(message.Contains(nameof(ConsumptionReading), StringComparison.Ordinal), message);
         Assert.DoesNotContain(a.Id.ToString(), message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(a.Plant.ToString(), message, StringComparison.OrdinalIgnoreCase);
@@ -293,7 +294,8 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
     /// <summary>
     /// The isolation level each command's transaction runs at, as the server reports it from inside the transaction:
     /// SNAPSHOT (5) for the settlement command, which declares that it reads one consistent view, and READ COMMITTED
-    /// (2), the database's default, for the reading command, which does not.
+    /// (2) for the reading command, which does not. Then both on one context whose connection the test keeps open, so
+    /// that both run on one session: the reading sent after the settlement still runs at READ COMMITTED.
     /// </summary>
     [Fact]
     public async Task CommandsRunAtTheirIsolationLevel()
@@ -312,6 +314,18 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, settlement.Error?.Code);
 
         Assert.Equal([ReadCommitted, Snapshot], probe.Levels);
+
+        var kept = new IsolationProbe();
+        await using var keptHost = new CommandHost(database, null, kept);
+        await keptHost.InScopeAsync(async (context, mediator) =>
+        {
+            await context.Database.OpenConnectionAsync(cancel);
+            var run = await mediator.Send(new SettlementCommand(a.Id, a.Customer, Month), cancel);
+            Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, run.Error?.Code);
+            var next = await mediator.Send(new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 2)]), cancel);
+            Assert.True(next.Succeeded, next.ToString());
+        });
+        Assert.Equal([Snapshot, ReadCommitted], kept.Levels);
     }
 
     /// <summary>sys.dm_exec_sessions' <c>transaction_isolation_level</c> for READ COMMITTED.</summary>

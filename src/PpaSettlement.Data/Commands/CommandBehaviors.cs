@@ -44,8 +44,8 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// handler runs in one database transaction, committed when it succeeds, rolled back when it returns a typed error or
 /// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
 /// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
-/// command that lost to another command's write (a unique key the other took first, or a deadlock the strategy did not
-/// run again) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
+/// command that lost to another command's write (a unique key the other took first, a deadlock the strategy did not
+/// run again, or a SNAPSHOT update conflict with a write committed after its snapshot began) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
 /// declares <see cref="IReadsOneConsistentView"/> runs its transaction at SNAPSHOT, every other at READ COMMITTED. A
 /// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
 /// command ends, however it ends.
@@ -83,9 +83,10 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 async ct =>
                 {
                     // The isolation: a command that declares IReadsOneConsistentView (the settlement command) runs at
-                    // SNAPSHOT, every other at the database's default, READ COMMITTED. SPEC.md section 2's Settlement
-                    // row: a run is "read from one consistent view of the month's fixed ratios and readings: a reading
-                    // command that commits while the run reads is seen whole or not at all". Under READ COMMITTED a
+                    // SNAPSHOT, every other at READ COMMITTED, named here so that it does not rest on a default, even
+                    // on a connection a settlement used before. SPEC.md section 2's Settlement row: a run is "read from
+                    // one consistent view of the month's fixed ratios and readings: a reading command that commits
+                    // while the run reads is seen whole or not at all". Under READ COMMITTED a
                     // correction committed between the run's generation and consumption queries is seen half. At
                     // SNAPSHOT the run reads the committed state as of its first read, so a reading committed during the
                     // run is not seen; and it takes no read locks, so it holds no other command, of its own tenant or
@@ -93,7 +94,7 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                     // EnableSnapshotIsolation; on by default on Azure SQL Database).
                     await using var transaction = request is IReadsOneConsistentView
                         ? await context.Database.BeginTransactionAsync(IsolationLevel.Snapshot, ct)
-                        : await context.Database.BeginTransactionAsync(ct);
+                        : await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
                     if (!await context.Tenants.AnyAsync(t => t.Id == request.TenantId, ct))
                     {
                         return TResponse.Failure(CommandError.NotFound(nameof(Tenant), request.TenantId));
@@ -184,11 +185,17 @@ internal static partial class ConcurrentWriteAnswer
             return new CommandError(CommandErrorCode.ConcurrentWrite,
                 "The command lost a deadlock to another command's write and was not run again; nothing was written.");
         }
+        if (SqlErrorIn(exception, SnapshotUpdateConflict) is not null)
+        {
+            return new CommandError(CommandErrorCode.ConcurrentWrite,
+                "Another command's write changed a record this command read, after it began; nothing was written. "
+                + "Sent again, the command runs on what the other wrote.");
+        }
         if (SqlErrorIn(exception, DuplicateKeyInIndex, DuplicateKeyInConstraint) is { } lost)
         {
-            var record = RecordOf(lost, model);
+            var record = RecordOf(lost, model) is { } name ? $"the {name} record" : "a record";
             return new CommandError(CommandErrorCode.ConcurrentWrite,
-                $"Another command's write took the unique key of a {record} first; nothing was written. "
+                $"Another command's write took a unique key of {record} first; nothing was written. "
                 + "Sent again, the command runs on what the other wrote.");
         }
         return null;
@@ -199,9 +206,10 @@ internal static partial class ConcurrentWriteAnswer
     /// 2601, "Violation of ... constraint 'PK_...'" for 2627), found in the context's model. Not the failed save's
     /// first entry: when EF Core sends a save's rows as one batch, the exception's entries are the whole batch's, and
     /// the first need not be the row that lost its key. A name the model does not hold, or a message worded otherwise,
-    /// gives "record": the answer is still the typed error, and the database's text never reaches the caller.
+    /// gives none, and the answer says "a record": it is still the typed error, and the database's text never reaches
+    /// the caller.
     /// </summary>
-    private static string RecordOf(SqlError lost, IModel model)
+    private static string? RecordOf(SqlError lost, IModel model)
     {
         var named = KeyName().Match(lost.Message);
         if (named.Success)
@@ -216,7 +224,7 @@ internal static partial class ConcurrentWriteAnswer
                 }
             }
         }
-        return "record";
+        return null;
     }
 
     /// <summary>
@@ -247,6 +255,9 @@ internal static partial class ConcurrentWriteAnswer
 
     /// <summary>SQL Server's "Transaction ... was deadlocked ... and has been chosen as the deadlock victim".</summary>
     private const int DeadlockVictim = 1205;
+
+    /// <summary>A SNAPSHOT update conflict: a write another command committed after the snapshot began.</summary>
+    private const int SnapshotUpdateConflict = 3960;
 
     /// <summary>"Cannot insert duplicate key row in object ... with unique index ...".</summary>
     private const int DuplicateKeyInIndex = 2601;
