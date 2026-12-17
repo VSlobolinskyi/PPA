@@ -26,13 +26,15 @@ public sealed record ReadingValue(ReadingSource Source, Guid SourceId, DateTime 
 public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> Values) : ISettlementCommand<int>
 {
     /// <summary>
-    /// A copy made with <c>with</c> is a new command: it copies the tenant and the values, and <see cref="WriteKey"/>'s
-    /// initializer draws a new key, unless the same <c>with</c> sets one.
+    /// A copy made with <c>with</c> is a new command: it copies the tenant and the values and draws a new
+    /// <see cref="WriteKey"/> here, because a property initializer of a record with a primary constructor runs only in
+    /// the primary constructor; the same <c>with</c> can still set the key.
     /// </summary>
     private ReadingCommand(ReadingCommand original)
     {
         TenantId = original.TenantId;
         Values = original.Values;
+        WriteKey = Guid.NewGuid();
     }
 
     /// <summary>
@@ -40,8 +42,8 @@ public sealed record ReadingCommand(Guid TenantId, IReadOnlyList<ReadingValue> V
     /// same key (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/> runs each attempt on the request it was
     /// given). The first value's reading is written with this key as its id, and an attempt that finds that reading
     /// writes nothing: a retry after a commit whose answer was lost, or the same command sent again, writes nothing a
-    /// second time. A correction is a new command; a copy made with <c>with</c> is one, since it draws a new key
-    /// unless the same <c>with</c> sets this one.
+    /// second time. A correction is a new command; a copy made with <c>with</c> is one, since the copy constructor
+    /// draws a new key unless the same <c>with</c> sets this one.
     /// </summary>
     public Guid WriteKey { get; init; } = Guid.NewGuid();
 }
