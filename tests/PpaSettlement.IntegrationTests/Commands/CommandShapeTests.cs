@@ -72,6 +72,7 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         {
             ("a null reading", new ReadingCommand(a.Id, [null!])),
             ("a reading off the half-hour", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval.AddMinutes(10), 1)])),
+            ("a reading command with an empty write key", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1)]) { WriteKey = Guid.Empty }),
             ("no billing month", new SettlementCommand(a.Id, a.Customer, default)),
             ("a billing month not on day 1", new SettlementCommand(a.Id, a.Customer, Month.AddDays(1))),
             ("no tenant id", new SettlementCommand(Guid.Empty, a.Customer, Month)),
@@ -138,8 +139,10 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
     /// <summary>
     /// SPEC.md section 2 and rule T2: each command, given an id of no record, or the other tenant's id, fails
     /// <c>NotFound</c> naming the id's record, and given a tenant id of no tenant, <c>NotFound</c> naming
-    /// <c>Tenant</c>; none writes a row. Given its own tenant's ids, each finds them and goes on to
-    /// <c>NotYetBuilt</c>, so a lookup that finds nothing at all would fail here.
+    /// <c>Tenant</c>; none writes a row, every table compared after all of them. Given its own tenant's ids, the
+    /// settlement, invoicing and approval commands find them and go on to <c>NotYetBuilt</c>, so a lookup that finds
+    /// nothing at all would fail here. The reading command, given its own tenant's plant and sites, writes; that case
+    /// is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>.
     /// </summary>
     [Fact]
     public async Task UnknownIdIsNotFound()
@@ -175,7 +178,6 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
             ("invoicing, no tenant", new InvoicingCommand(noTenant, runA), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
             ("approval, no tenant", new ApprovalCommand(noTenant, invoiceA, "Approver"), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
 
-            ("reading, tenant A's plant and site", new ReadingCommand(a.Id, [new(ReadingSource.Plant, a.Plant, Interval, 1), new(ReadingSource.Site, a.Site, Interval, 1)]), CommandErrorCode.NotYetBuilt, null),
             ("settlement, tenant A's customer", new SettlementCommand(a.Id, a.Customer, Month), CommandErrorCode.NotYetBuilt, null),
             ("invoicing, tenant A's run", new InvoicingCommand(a.Id, runA), CommandErrorCode.NotYetBuilt, null),
             ("approval, tenant A's invoice", new ApprovalCommand(a.Id, invoiceA, "Approver"), CommandErrorCode.NotYetBuilt, null),
