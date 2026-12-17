@@ -41,12 +41,16 @@ public sealed class ReadingCommandValidatorTests
     /// earlier command writes; the same <c>with</c> can still set the key.
     /// </summary>
     [Fact]
-    public void CopyDrawsANewWriteKey()
+    public async Task CopyDrawsANewWriteKey()
     {
         var command = new ReadingCommand(Tenant, [new(ReadingSource.Site, Site, Start, 1)]);
         var key = Guid.Parse("5d2e8b1f-3a64-4c97-b0d2-7e1f9a3c6b84");
 
-        Assert.NotEqual(command.WriteKey, (command with { Values = [new(ReadingSource.Site, Site, Start, 2)] }).WriteKey);
+        var copy = command with { Values = [new(ReadingSource.Site, Site, Start, 2)] };
+        Assert.NotEqual(Guid.Empty, copy.WriteKey);
+        Assert.NotEqual(command.WriteKey, copy.WriteKey);
+        var validated = await ValidateAsync(copy);
+        Assert.True(validated.HandlerRan, validated.Result.ToString());
         Assert.Equal(key, (command with { WriteKey = key }).WriteKey);
     }
 
