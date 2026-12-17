@@ -12,6 +12,23 @@ public sealed class LogRecorder : ILoggerProvider
 
     public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, _entries);
 
+    /// <summary>
+    /// Whether an entry matching <paramref name="match"/> is logged within five seconds: for an entry written after the
+    /// response, such as a shared load's failure that no request waits for any more.
+    /// </summary>
+    public async Task<bool> WaitForAsync(Func<LogEntry, bool> match, CancellationToken cancellationToken)
+    {
+        for (var waited = 0; waited < 50; waited++)
+        {
+            if (Entries.Any(match))
+            {
+                return true;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        }
+        return Entries.Any(match);
+    }
+
     public void Dispose()
     {
     }
