@@ -223,7 +223,11 @@ The reference data (tenants, customers, plants, contracts, sites, fixed ratios) 
 scenario. Every other record is written through one of four commands. Each takes the tenant first, runs in one
 database transaction, and either succeeds with the result named below or fails with a typed error (a code such as
 `NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun` or `AlreadyApproved`, and a message naming the cause) and
-writes nothing.
+writes nothing. A command whose write loses a unique key to another command's write committed meanwhile (two reading
+commands taking one `Version`) fails with `ConcurrentWrite`, naming the record, and writes nothing; sent again, it
+reads what the other wrote. A command chosen as the victim of a deadlock with another command's write is run again
+within its caller's retry budget where the caller retries; where it is not run again (no retry, or the budget spent)
+it fails with `ConcurrentWrite` and writes nothing, never with the database's own error.
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
