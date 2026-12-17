@@ -4,13 +4,14 @@ A multi-tenant corporate-PPA settlement service: it allocates a solar plant's ha
 sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
 public sources, with synthetic data; not a production billing system.
 
-Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records
-with the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job
-writing the reference data, the read routes `/health`, `/robots.txt` and `/t/{key}/customers`, and the four
-commands: the reading command writes readings by version, the settlement command settles a customer's month into one
-run from the readings in force, refusing a month with a missing reading or ratios the rules do not allow, and the
-invoicing and approval commands are in place and refuse with `NotYetBuilt` (a typed error saying their rules are not
-written yet). The energy rules are built; the money and invoice rules follow.
+Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records with
+the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job writing
+the reference data, the read routes `/health`, `/robots.txt`, `/t/{key}/customers` and `/t/{key}/runs/{id}` (a
+settlement run's month totals per site and its surplus), and the four commands: the reading command writes readings by
+version, the settlement command settles a customer's month into one run from the readings in force, refusing a month
+with a missing reading or ratios the rules do not allow, and the invoicing and approval commands are in place and refuse
+with `NotYetBuilt` (a typed error saying their rules are not written yet). The energy rules are built; the money and
+invoice rules follow.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
