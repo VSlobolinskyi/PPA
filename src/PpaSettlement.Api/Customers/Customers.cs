@@ -29,8 +29,10 @@ public sealed class CustomersEndpoint : MediatorEndpointWithoutInput<CustomersQu
 {
     public override void Configure()
     {
-        // {key} is RouteTenancy.KeyParameter, the segment the tenant is resolved from.
-        Get("/t/{key}/customers");
+        // Below /t/{key}/, the data routes' group, which applies the per-address limit; {key} is
+        // RouteTenancy.KeyParameter, the segment the tenant is resolved from.
+        Get("/customers");
+        Group<DataRoutes>();
         AllowAnonymous();
     }
 }

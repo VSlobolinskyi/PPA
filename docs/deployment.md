@@ -6,7 +6,8 @@ public surface (section 2); today `/health`, `/robots.txt` and `/t/{key}/custome
 `tenant-b`) answer, and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the
 **data routes**: only they read the database.
 
-This page gives the resources and what each costs, the vault's demonstration value and how to check it, what the
+This page gives the resources and what each costs, the telemetry, the health check and the data routes' per-address
+limit, the vault's demonstration value and how to check it, what the
 owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements taken on the
 first deploy. The template is `infra/`
 (`AGENTS.md`, "Layout").
@@ -67,7 +68,9 @@ registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Tel
 - **Metrics:** ASP.NET Core's request metrics (`/health` included) and HttpClient's, and the exporter's standard
   metrics, `requests/duration` and `dependencies/duration`, derived from the requests and SQL commands traced, which
   Application Insights shows as its request and dependency counts, failures and durations.
-- **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning.
+- **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning, EF Core's
+  `Microsoft.EntityFrameworkCore.Infrastructure` below Warning and its `Microsoft.EntityFrameworkCore.Query` below
+  Critical.
 - **Customer SDK stats**, the distribution's default: every 15 minutes (the exporter's default interval, 900,000 ms,
   which `APPLICATIONINSIGHTS_SDKSTATS_EXPORT_INTERVAL` changes), counts of the telemetry the exporter sent, dropped and
   retried, to this same Application Insights component (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it
@@ -92,9 +95,16 @@ which would send to Microsoft's live metrics service, is off too.
   defaults not even the command's text. EF Core logs a parameter's value only with sensitive data logging, which is
   off, so its command logs show the SQL with its placeholders.
 - **Request bodies:** no instrumentation reads one.
+- **A database error's message,** which for the paused database's error 40613 names the server and the database:
+  EF Core attaches the exception to its retry line (`ExecutionStrategyRetrying`, Information) and to a failed query's
+  (`QueryIterationFailed`, Error), and neither category is exported at those levels. The API's own warnings for the
+  same failure, the tenants' load's and the 503's, name the cause's type and the SQL error's number only. The server
+  and the database themselves are in every SQL dependency span and in EF Core's connection error line, as the
+  connection's target, not as an error's text.
 
 The tests `TelemetryRecordsNoQueryValue` and `TelemetryRecordsNoSqlParameterValue` record what the exporter would send
-and look for the request's query value and the tenant id the customers query takes as a parameter.
+and look for the request's query value and the tenant id the customers query takes as a parameter;
+`EfCoreRetryLogIsNotExported` looks for the server and the database an injected error 40613 names.
 
 **The saved query.** The workspace holds one saved search, in the category "API requests": "Requests per route per
 hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours it
@@ -123,6 +133,31 @@ alerts. However, because **Free** and **Shared** sites don't support scale out, 
 automatically". Here it gives the health metric. The pings add 1,440 requests a day to the app. Its idle use, about
 1.2 CPU-seconds an hour ("F1's daily CPU quota"), was measured before the pings and the telemetry existed, so their
 cost is read with the same `CpuTime` commands after the release that adds them.
+
+**The per-address limit on the data routes.** Each client address may send the data routes at most **30 requests in
+each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Pipeline/`). Past that,
+until its window ends, a data route answers **429** with a problem-details body and `Retry-After: 60`, before the
+tenant's key is looked up or the database is read; `/health` and `/robots.txt` are neither limited nor counted.
+
+- **The address counted:** when the connection comes from App Service's front ends, a peer in `10.0.0.0/8`,
+  `172.16.0.0/12` or `192.168.0.0/16`, it is the rightmost `X-Forwarded-For` entry, its port dropped; otherwise, and
+  when that entry is missing or not an address, the connection's own. Which address the front end connects from, and
+  which entry it appends, is measured on the live app (rule R5's Source).
+- **Where the counts live:** in the memory of the app's one instance. F1 runs one, so the limit holds for the whole
+  app, and a restart (a deploy, or App Service moving the app) clears every count.
+- **Finding a 429:** the refused requests are in Application Insights' requests like any other, with result code 429.
+  In the workspace's Logs:
+
+  ```kusto
+  AppRequests | where ResultCode == "429"
+  ```
+
+  or from the command line, with the same `workspace` variable as the saved query's commands above:
+
+  ```sh
+  az monitor log-analytics query --workspace "$workspace" -o table \
+    --analytics-query 'AppRequests | where ResultCode == "429" | summarize count() by Name, bin(TimeGenerated, 1h)'
+  ```
 
 ## The vault's demonstration value
 
