@@ -70,8 +70,10 @@ public sealed class RunEndpoint : MediatorEndpoint<RunQuery, RunItem>
 {
     public override void Configure()
     {
-        // {key} is RouteTenancy.KeyParameter, the segment the tenant is resolved from.
-        Get("/t/{key}/runs/{id}");
+        // Below /t/{key}/, the data routes' group, which applies the per-address limit; {key} is
+        // RouteTenancy.KeyParameter, the segment the tenant is resolved from.
+        Get("/runs/{id}");
+        Group<DataRoutes>();
         AllowAnonymous();
         // Route values and the query string only: no JSON body and no form is read.
         RequestBinder(new RequestBinder<RunQuery>(BindingSource.RouteValues | BindingSource.QueryParams));

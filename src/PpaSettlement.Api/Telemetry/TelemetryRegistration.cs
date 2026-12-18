@@ -27,6 +27,24 @@ public static class TelemetryRegistration
     /// <summary>The setting App Service gives the app, and the distribution reads.</summary>
     public const string ConnectionStringKey = "APPLICATIONINSIGHTS_CONNECTION_STRING";
 
+    /// <summary>
+    /// EF Core's categories whose lines, while a request meets a database error, carry the error's exception, and the
+    /// least level of each that is still exported. <c>Microsoft.EntityFrameworkCore.Infrastructure</c> below Warning
+    /// holds the retry line (<c>ExecutionStrategyRetrying</c>, Information, with the exception that is retried);
+    /// <c>Microsoft.EntityFrameworkCore.Query</c> below Critical holds the failed query's line
+    /// (<c>QueryIterationFailed</c>, Error, with its exception). Telemetry no longer gets those lines, nor EF Core's other
+    /// lines of the two categories below those levels. What it still gets of such a failure is the API's own two
+    /// warnings, which name the cause's type and the SQL error's number, never its message: the tenants' load's
+    /// ("The tenants' load failed (..., SQL error ...)") and the 503's ("The database did not answer within the retry
+    /// budget ... (..., SQL error ...)"); and EF Core's connection line (<c>Database.Connection</c>, Error), which names
+    /// the configured server and database, as every SQL dependency span already does, and not the exception.
+    /// </summary>
+    public static IReadOnlyList<(string Category, LogLevel Level)> EfCoreCategoriesNotExported { get; } =
+    [
+        ("Microsoft.EntityFrameworkCore.Infrastructure", LogLevel.Warning),
+        ("Microsoft.EntityFrameworkCore.Query", LogLevel.Critical),
+    ];
+
     /// <summary>The ASP.NET Core instrumentation's switch: <c>true</c> would record query string values.</summary>
     public const string AspNetCoreQueryRedactionOffKey = "OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_DISABLE_URL_QUERY_REDACTION";
 
@@ -71,6 +89,14 @@ public static class TelemetryRegistration
 
         // ASP.NET Core's information logs name each request with its full query string.
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning);
+
+        // EF Core's two lines that carry a database error's exception, whose message names the server and the database
+        // (the paused database's 40613 does): the retry line (Infrastructure, Information) and the failed query's
+        // (Query, Error). For this provider only; every other provider keeps them.
+        foreach (var (category, level) in EfCoreCategoriesNotExported)
+        {
+            builder.Logging.AddFilter<OpenTelemetryLoggerProvider>(category, level);
+        }
 
         return true;
     }
