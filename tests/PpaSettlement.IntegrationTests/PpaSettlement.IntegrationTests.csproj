@@ -36,4 +36,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The pinned runs' values, read by the pinned-run tests from beside the test assembly. -->
+    <None Update="PinnedRuns\pinned-runs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

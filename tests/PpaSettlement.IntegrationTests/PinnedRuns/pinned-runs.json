@@ -1,0 +1,19 @@
+{
+  "tenant-a": {
+    "runs": [
+      {
+        "sites": {
+          "S01": { "consumptionWh": 0, "ppaWh": 0, "topUpWh": 0 },
+          "S02": { "consumptionWh": 0, "ppaWh": 0, "topUpWh": 0 },
+          "S03": { "consumptionWh": 0, "ppaWh": 0, "topUpWh": 0 }
+        },
+        "surplusWh": 0
+      }
+    ],
+    "invoices": []
+  },
+  "tenant-b": {
+    "runs": [],
+    "invoices": []
+  }
+}

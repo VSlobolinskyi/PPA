@@ -111,5 +111,5 @@ isolation (the cross-tenant test); model conformance (`SPEC.md`'s records agains
 report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
 code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
 `SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
-property, anchor, integration and model-conformance kinds; the pinned-run and isolation tests come with the rules they
-check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
+property, anchor, pinned-run, integration and model-conformance kinds; the isolation test comes with the rules it
+checks. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
