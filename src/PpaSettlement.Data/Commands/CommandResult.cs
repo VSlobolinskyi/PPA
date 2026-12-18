@@ -14,9 +14,6 @@ public enum CommandErrorCode
     /// </summary>
     NotFound,
 
-    /// <summary>The command's rules are not built yet: its input was found, and nothing was written.</summary>
-    NotYetBuilt,
-
     /// <summary>A run lacks a reading of the month (rule H3).</summary>
     MissingReadings,
 
