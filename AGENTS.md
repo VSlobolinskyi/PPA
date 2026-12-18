@@ -34,11 +34,15 @@ only, and each property names its one source.
   is the route's request type and `BindingSource` is FastEndpoints' enum. No JSON body and no form is read.
 - On the request type: a value from the path takes `[RouteParam]`, a value from the query string `[QueryParam]`.
 
-Why both. FastEndpoints otherwise fills a property from every source that names it, a later source winning. Without an
-attribute, the run route's first version answered `/t/tenant-a/runs/{an id no run has}?id={a real run}` with the real
-run: the query string's `id` overrode the route's. With `[QueryParam]` alone, a JSON body filled the property, on a GET
-too, whenever the query string did not name it. That was measured by a probe on FastEndpoints 9.0.0, not kept as a
-test; the tests below hold its outcome.
+Why both. FastEndpoints otherwise fills a property from every source that carries a value under the property's name, a
+later source winning. Without an attribute, the run route's first version answered
+`/t/tenant-a/runs/{an id no run has}?id={a real run}` with the real run: the query string's `id` overrode the route's.
+With `[QueryParam]` alone, a JSON body filled the property, on a GET too, whenever the query string carried no value
+for it. The limited binder still reads both route values and the query string, so the attribute is what keeps the
+other one out: with no attribute, a route value alone filled a property meant for the query string, and where both
+carried a value under its name the query string's won (both under the default binder); with `[QueryParam]` under the
+limited binder, a route value alone left the property empty. That was measured by a probe on FastEndpoints 9.0.0, not
+kept as a test; the tests below hold its outcome.
 
 A missing or malformed value answers the pipeline's 400. A value that does not convert to its property's type (an id
 that is not a GUID) fails at binding; every other check is the request's FluentValidation validator, in the same file
