@@ -85,9 +85,9 @@ public sealed class ApprovalCommandValidator : CommandValidator<ApprovalCommand>
 /// unique key on <c>InvoiceId</c>, which the frame answers with <see cref="CommandErrorCode.ConcurrentWrite"/> naming
 /// the <c>Approval</c> record; sent again, the loser answers <see cref="CommandErrorCode.AlreadyApproved"/>. An
 /// approval and an invoicing command that rebuilds the same draft meet at the approval's foreign key to the invoice:
-/// the one whose write comes second fails, and the frame answers <see cref="CommandErrorCode.ConcurrentWrite"/>: an
-/// approval after the rebuild names the <c>Invoice</c> its insert refers to, a rebuild after the approval the
-/// <c>Approval</c> its delete met; sent again, an approval whose draft was rebuilt finds no such invoice.
+/// the one whose write comes second fails, and the frame answers <see cref="CommandErrorCode.ConcurrentWrite"/> naming
+/// the <c>Invoice</c>: an approval after the rebuild, the invoice its insert refers to; a rebuild after the approval,
+/// its own record. Sent again, an approval whose draft was rebuilt finds no such invoice.
 /// </para>
 /// </summary>
 public sealed class ApprovalCommandHandler(SettlementDbContext context, TimeProvider time)

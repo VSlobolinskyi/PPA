@@ -24,4 +24,9 @@
     <ProjectReference Include="..\PpaSettlement.Core\PpaSettlement.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The unit tests read the commands' frame's own table of records (ConcurrentWriteAnswer). -->
+    <InternalsVisibleTo Include="PpaSettlement.Tests" />
+  </ItemGroup>
+
 </Project>

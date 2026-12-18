@@ -244,7 +244,7 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
     /// whatever the timing. With no earlier draft, the loser's insert waits on the winner's key (<c>TenantId</c>,
     /// <c>Number</c>) and loses it: <c>ConcurrentWrite</c> naming the <c>Invoice</c> record. With one, the loser's
     /// delete of it conflicts with the winner's: the frame's answer to a SNAPSHOT update conflict, naming the
-    /// <c>InvoiceTaxLine</c> record, whose table the loser deletes from first. Either way the
+    /// <c>Invoice</c>, the command's own record. Either way the
     /// month holds one draft, numbered <c>tenant-a-202611-C01-1</c>, with its 6 lines and 1 tax line, and no other
     /// invoice rows; sending the loser's command again succeeds and leaves one draft with the same number. Neither
     /// host retries: neither loss is among the errors a retrying host runs again, so retrying would change nothing
@@ -290,11 +290,12 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
         Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, loser.Error?.Code);
         if (earlierDraft)
         {
-            // The loser's first delete, of the draft's tax lines, meets the winner's: the SNAPSHOT update conflict names
-            // that table, and the answer its record.
+            // The loser's first delete, of the draft's tax lines, meets the winner's: the SNAPSHOT update conflict's
+            // message names that table, and the answer names the invoicing command's own record.
             Assert.Equal(
-                "Another command's write changed the InvoiceTaxLine record this command read, after it began; nothing "
-                + "was written. Sent again, the command runs on what the other wrote.",
+                "Another command's write changed what this command read after it began, and this command's write of "
+                + "the Invoice record lost to it; nothing was written. Sent again, the command runs on what the other "
+                + "wrote.",
                 loser.Error!.Message);
         }
         else

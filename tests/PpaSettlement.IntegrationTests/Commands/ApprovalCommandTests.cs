@@ -242,10 +242,10 @@ public sealed class ApprovalCommandTests(SqlServerFixture sql)
     /// the invoicing command completes; then its insert refers to an invoice that is gone. The month holds the rebuilt
     /// draft with its number and no approval, and the approval sent again answers <c>NotFound</c>.</item>
     /// </list>
-    /// The one second answers <c>ConcurrentWrite</c>, never an exception: the approval naming the <c>Invoice</c> record
-    /// its insert refers to (SQL Server's error 547 on that foreign key), the rebuild the <c>Approval</c> record its
-    /// delete's foreign-key check read (a SNAPSHOT update conflict on that table, 3960). Neither host retries. The test
-    /// prints both answers.
+    /// The one second answers <c>ConcurrentWrite</c> naming the <c>Invoice</c>, never an exception: the approval, the
+    /// record its insert refers to (SQL Server's error 547 on that foreign key); the rebuild, its own record (a SNAPSHOT
+    /// update conflict, 3960, whose message names the <c>Approvals</c> table its foreign-key check read). Neither host
+    /// retries. The test prints both answers.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -297,9 +297,10 @@ public sealed class ApprovalCommandTests(SqlServerFixture sql)
         var (winner, loser) = approvalFirst ? (approvalResult, rebuildResult) : (rebuildResult, approvalResult);
         Assert.True(winner.Succeeded, winner.ToString());
         Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, loser.Error?.Code);
-        // Measured: the rebuild's delete after the approval committed reads Approvals at SNAPSHOT and meets a SNAPSHOT
-        // update conflict naming that table; the approval's insert after the rebuild meets the foreign key to Invoice.
-        Assert.Contains(approvalFirst ? "the Approval record" : "the Invoice record", loser.Error!.Message, StringComparison.Ordinal);
+        // Measured: the approval's insert after the rebuild meets the foreign key to Invoice (547); the rebuild's delete
+        // after the approval meets a SNAPSHOT update conflict (3960), answered with the invoicing command's own record.
+        Assert.Contains("the Invoice record", loser.Error!.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(nameof(Approval), loser.Error.Message, StringComparison.Ordinal);
 
         await using var read = database.NewContext(a.Id);
         var standing = Assert.Single(await read.Invoices.AsNoTracking().ToListAsync(cancel));
