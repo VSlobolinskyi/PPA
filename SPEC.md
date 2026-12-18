@@ -773,8 +773,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 ## 12. Sources
 
-Each was opened and read on 2026-12-10. The entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW], were
-opened and read on 2026-12-18. Labels are cited in the rules above. English lines are the agents'
+Each was opened and read on 2026-12-10, except the entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW],
+which were opened and read on 2026-12-18. Labels are cited in the rules above. English lines are the agents'
 readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
 PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
 where the source breaks lines.
