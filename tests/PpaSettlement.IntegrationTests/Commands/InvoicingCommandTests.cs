@@ -12,8 +12,8 @@ namespace PpaSettlement.IntegrationTests.Commands;
 /// The invoicing command on a seeded database (SPEC.md section 2, <c>Invoice</c>, <c>InvoiceLine</c>,
 /// <c>InvoiceTaxLine</c> and the Invoicing row; rules I1, I4, I5, I6, M1-M3): a month settled through the commands
 /// and invoiced into one draft priced from its run, an older or tied run refused, the month's draft rebuilt with its
-/// number, a retry and two commands at once leaving one draft, and a month with an issued invoice left to its
-/// correction.
+/// number, and a retry and two commands at once leaving one draft. A month with an issued invoice is corrected:
+/// <see cref="CorrectionTests"/>.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -371,42 +371,6 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
         var draft = await OneDraftAsync(database, a, cancel);
         Assert.Equal(newer.Value, draft.SettlementRunId);
         Assert.Equal("tenant-a-202611-C01-1", draft.Number);
-    }
-
-    /// <summary>
-    /// A month with an issued invoice: a draft written by the command, then an <c>Approval</c> of it written directly
-    /// as the test's own data. Invoicing the month's latest run answers <c>NotYetBuilt</c>, since correcting an issued
-    /// invoice (rule I5) is not built yet, and writes nothing.
-    /// </summary>
-    [Fact]
-    public async Task InvoicingAnIssuedMonthIsNotYetBuilt()
-    {
-        var cancel = TestContext.Current.CancellationToken;
-        await using var database = await TestDatabase.SeededAsync(sql, "inv_issued", cancel);
-        var a = Seeded.Tenant("tenant-a");
-        var run = await SettledAsync(database, a, 1_000, [400, 700, 200], cancel);
-        await using var host = new CommandHost(database);
-        var draft = await host.SendAsync(new InvoicingCommand(a.Id, run), cancel);
-        Assert.True(draft.Succeeded, draft.ToString());
-        await using (var write = database.NewContext(a.Id))
-        {
-            write.Approvals.Add(new Approval
-            {
-                Id = Guid.NewGuid(),
-                TenantId = a.Id,
-                InvoiceId = draft.Value,
-                ApprovedBy = "Sample Approver (synthetic)",
-                ApprovedAtUtc = new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc),
-            });
-            await write.SaveChangesAsync(cancel);
-        }
-        var before = await database.TableStatesAsync(cancel);
-
-        var result = await host.SendAsync(new InvoicingCommand(a.Id, run), cancel);
-
-        Assert.Equal((CommandErrorCode?)CommandErrorCode.NotYetBuilt, result.Error?.Code);
-        Assert.Contains("issued invoice", result.Error!.Message, StringComparison.Ordinal);
-        Assert.Equal(before, await database.TableStatesAsync(cancel));
     }
 
     /// <summary>The tenant's November written through the reading command and settled; the run's id.</summary>
