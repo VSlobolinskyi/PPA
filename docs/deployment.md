@@ -68,7 +68,9 @@ registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Tel
 - **Metrics:** ASP.NET Core's request metrics (`/health` included) and HttpClient's, and the exporter's standard
   metrics, `requests/duration` and `dependencies/duration`, derived from the requests and SQL commands traced, which
   Application Insights shows as its request and dependency counts, failures and durations.
-- **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning.
+- **Logs:** the API's logs at Information and above, except ASP.NET Core's own below Warning, EF Core's
+  `Microsoft.EntityFrameworkCore.Infrastructure` below Warning and its `Microsoft.EntityFrameworkCore.Query` below
+  Critical.
 - **Customer SDK stats**, the distribution's default: every 15 minutes (the exporter's default interval, 900,000 ms,
   which `APPLICATIONINSIGHTS_SDKSTATS_EXPORT_INTERVAL` changes), counts of the telemetry the exporter sent, dropped and
   retried, to this same Application Insights component (`APPLICATIONINSIGHTS_SDKSTATS_DISABLED=true` would turn it
@@ -93,9 +95,16 @@ which would send to Microsoft's live metrics service, is off too.
   defaults not even the command's text. EF Core logs a parameter's value only with sensitive data logging, which is
   off, so its command logs show the SQL with its placeholders.
 - **Request bodies:** no instrumentation reads one.
+- **A database error's message,** which for the paused database's error 40613 names the server and the database:
+  EF Core attaches the exception to its retry line (`ExecutionStrategyRetrying`, Information) and to a failed query's
+  (`QueryIterationFailed`, Error), and neither category is exported at those levels. The API's own warnings for the
+  same failure, the tenants' load's and the 503's, name the cause's type and the SQL error's number only. The server
+  and the database themselves are in every SQL dependency span and in EF Core's connection error line, as the
+  connection's target, not as an error's text.
 
 The tests `TelemetryRecordsNoQueryValue` and `TelemetryRecordsNoSqlParameterValue` record what the exporter would send
-and look for the request's query value and the tenant id the customers query takes as a parameter.
+and look for the request's query value and the tenant id the customers query takes as a parameter;
+`EfCoreRetryLogIsNotExported` looks for the server and the database an injected error 40613 names.
 
 **The saved query.** The workspace holds one saved search, in the category "API requests": "Requests per route per
 hour, the last 24 whole hours: count, failures, p95 duration". For each route and each of the last 24 whole hours it
