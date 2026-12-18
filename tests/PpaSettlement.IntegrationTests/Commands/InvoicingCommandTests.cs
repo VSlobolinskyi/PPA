@@ -12,8 +12,8 @@ namespace PpaSettlement.IntegrationTests.Commands;
 /// The invoicing command on a seeded database (SPEC.md section 2, <c>Invoice</c>, <c>InvoiceLine</c>,
 /// <c>InvoiceTaxLine</c> and the Invoicing row; rules I1, I4, I5, I6, M1-M3): a month settled through the commands
 /// and invoiced into one draft priced from its run, an older or tied run refused, the month's draft rebuilt with its
-/// number, a retry and two commands at once leaving one draft, and a month with an issued invoice left to the approval
-/// rules.
+/// number, a retry and two commands at once leaving one draft, and a month with an issued invoice left to its
+/// correction.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -243,7 +243,8 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
     /// has passed the same query; then both go on. Both views begin before either writes, so one command loses
     /// whatever the timing. With no earlier draft, the loser's insert waits on the winner's key (<c>TenantId</c>,
     /// <c>Number</c>) and loses it: <c>ConcurrentWrite</c> naming the <c>Invoice</c> record. With one, the loser's
-    /// delete of it conflicts with the winner's: the frame's answer to a SNAPSHOT update conflict. Either way the
+    /// delete of it conflicts with the winner's: the frame's answer to a SNAPSHOT update conflict, naming the
+    /// <c>Invoice</c>, the command's own record. Either way the
     /// month holds one draft, numbered <c>tenant-a-202611-C01-1</c>, with its 6 lines and 1 tax line, and no other
     /// invoice rows; sending the loser's command again succeeds and leaves one draft with the same number. Neither
     /// host retries: neither loss is among the errors a retrying host runs again, so retrying would change nothing
@@ -289,9 +290,12 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
         Assert.Equal((CommandErrorCode?)CommandErrorCode.ConcurrentWrite, loser.Error?.Code);
         if (earlierDraft)
         {
+            // The loser's first delete, of the draft's tax lines, meets the winner's: the SNAPSHOT update conflict's
+            // message names that table, and the answer names the invoicing command's own record.
             Assert.Equal(
-                "Another command's write changed a record this command read, after it began; nothing was written. "
-                + "Sent again, the command runs on what the other wrote.",
+                "Another command's write changed what this command read after it began, and this command's write of "
+                + "the Invoice record lost to it; nothing was written. Sent again, the command runs on what the other "
+                + "wrote.",
                 loser.Error!.Message);
         }
         else
@@ -371,9 +375,8 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
 
     /// <summary>
     /// A month with an issued invoice: a draft written by the command, then an <c>Approval</c> of it written directly
-    /// as the test's own data (the approval command's rules are not built yet). Invoicing the month's latest run
-    /// answers <c>NotYetBuilt</c>, since correcting an issued invoice (rule I5) comes with the approval rules, and
-    /// writes nothing.
+    /// as the test's own data. Invoicing the month's latest run answers <c>NotYetBuilt</c>, since correcting an issued
+    /// invoice (rule I5) is not built yet, and writes nothing.
     /// </summary>
     [Fact]
     public async Task InvoicingAnIssuedMonthIsNotYetBuilt()

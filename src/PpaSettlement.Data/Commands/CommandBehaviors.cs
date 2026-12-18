@@ -45,7 +45,8 @@ public sealed class CommandValidationBehavior<TRequest, TResponse>(IEnumerable<I
 /// throws (the exception goes on to the caller). The transaction runs inside the context's execution strategy, so a
 /// retrying strategy runs the whole command again after a transient failure. A failed command writes nothing. A
 /// command that lost to another command's write (a unique key the other took first, a deadlock the strategy did not
-/// run again, or a SNAPSHOT update conflict with a write committed after its snapshot began) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
+/// run again, a SNAPSHOT update conflict with a write committed after its snapshot began, or an approval's reference to
+/// a draft the other rebuilt) answers <see cref="CommandErrorCode.ConcurrentWrite"/>, never the database's own error. A command that
 /// declares <see cref="IReadsOneConsistentView"/> runs its transaction at SNAPSHOT, every other at READ COMMITTED. A
 /// context already scoped to another tenant is refused, and the context's tenant is put back as it was once the
 /// command ends, however it ends.
@@ -74,7 +75,7 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
             // is lost, the strategy runs the command again. The commands' convention for that: a command whose retry
             // could repeat a write carries a WriteKey, fixed when the command is built, and writes its first record
             // with that key as its id; an attempt that finds that record writes nothing and answers as the first
-            // attempt did. The reading command and the settlement command follow it. The command draws its key, and
+            // attempt did. The reading, settlement and approval commands follow it. The command draws its key, and
             // no caller sets it: the lookup runs through the tenant's filter, so a key a caller chose that is another
             // tenant's row id would pass it and fail on the insert, and the answer would tell that caller the id
             // exists in another tenant (rule T2).
@@ -124,7 +125,7 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 },
                 cancellationToken);
         }
-        catch (Exception lost) when (ConcurrentWriteAnswer.Of(lost, context.Model) is { } error)
+        catch (Exception lost) when (ConcurrentWriteAnswer.Of(lost, context.Model, typeof(TRequest)) is { } error)
         {
             // Outside the retriable unit: a retrying strategy has already run a deadlock's victim again, as often as
             // its policy allows, before the deadlock reaches here. SPEC.md section 2: "A command whose write loses a
@@ -177,10 +178,28 @@ internal static partial class ConcurrentWriteAnswer
     /// retrying host, inside <see cref="RetryLimitExceededException"/> once the retries are spent. A lost unique key,
     /// error 2601 (a unique index) or 2627 (a primary key or a unique constraint), is looked for the same way: a save
     /// wraps it in a <see cref="DbUpdateException"/>, and a host may wrap that again. Neither is among EF Core's
-    /// transient errors, so no strategy runs it again. Neither message names a value, an id or a tenant, and neither
-    /// repeats the database's own text.
+    /// transient errors, so no strategy runs it again.
+    /// <para>
+    /// A SNAPSHOT update conflict (3960) names the losing command's own record, the one it writes
+    /// (<see cref="OwnRecordOf"/>), never the table the error's message names. That table is where the conflict was
+    /// read, not what the caller sent, as measured on SQL Server: the invoicing command whose delete of a draft meets
+    /// a committed approval fails with a message naming <c>dbo.Approvals</c>, the table its foreign-key check read; two
+    /// invoicing commands rebuilding one draft, the loser's message names <c>dbo.InvoiceTaxLines</c>, the table of its
+    /// first delete. Each answer names the <c>Invoice</c>, the record the invoicing command writes. A command the
+    /// table does not hold is answered with "a record".
+    /// </para>
+    /// <para>
+    /// The approval's race with the draft's rebuild (SPEC.md section 2: "the one whose write comes second fails with
+    /// <c>ConcurrentWrite</c>, naming the invoice"), measured in both orders. An approval that inserts after the
+    /// rebuild deleted the draft fails with error 547 on the foreign key <c>Approval.InvoiceId</c>: the answer names the
+    /// <c>Invoice</c>. A rebuild that deletes the draft after the approval committed fails with 3960, answered as the
+    /// invoicing command's, naming the <c>Invoice</c>. A 547 on that foreign key, the one found in the model, is
+    /// answered for the approval command's insert only; any other 547, from another command or on another
+    /// constraint, is a bug, not a race, and goes on as itself.
+    /// </para>
+    /// No message names a value, an id or a tenant, and none repeats the database's own text.
     /// </summary>
-    public static CommandError? Of(Exception exception, IModel model)
+    public static CommandError? Of(Exception exception, IModel model, Type command)
     {
         if (SqlErrorIn(exception, DeadlockVictim) is not null)
         {
@@ -189,9 +208,10 @@ internal static partial class ConcurrentWriteAnswer
         }
         if (SqlErrorIn(exception, SnapshotUpdateConflict) is not null)
         {
+            var record = OwnRecordOf(command) is { } name ? $"the {name} record" : "a record";
             return new CommandError(CommandErrorCode.ConcurrentWrite,
-                "Another command's write changed a record this command read, after it began; nothing was written. "
-                + "Sent again, the command runs on what the other wrote.");
+                $"Another command's write changed what this command read after it began, and this command's write of "
+                + $"{record} lost to it; nothing was written. Sent again, the command runs on what the other wrote.");
         }
         if (SqlErrorIn(exception, DuplicateKeyInIndex, DuplicateKeyInConstraint) is { } lost)
         {
@@ -200,8 +220,44 @@ internal static partial class ConcurrentWriteAnswer
                 $"Another command's write took a unique key of {record} first; nothing was written. "
                 + "Sent again, the command runs on what the other wrote.");
         }
+        if (command == typeof(ApprovalCommand)
+            && SqlErrorIn(exception, ForeignKeyConflict) is { } reference && IsTheApprovalsInvoice(reference, model))
+        {
+            return new CommandError(CommandErrorCode.ConcurrentWrite,
+                $"Another command's write changed the {nameof(Invoice)} record this command's write refers to first: "
+                + "the draft was approved, or rebuilt; nothing was written. Sent again, the command runs on what the "
+                + "other wrote.");
+        }
         return null;
     }
+
+    /// <summary>
+    /// Whether the foreign-key error names the approval's foreign key to its invoice, by the constraint's name in the
+    /// model ("... conflicted with the FOREIGN KEY constraint \"FK_...\"" for an insert, "... the REFERENCE constraint
+    /// ..." for a delete).
+    /// </summary>
+    private static bool IsTheApprovalsInvoice(SqlError conflict, IModel model)
+    {
+        var named = ForeignKeyName().Match(conflict.Message);
+        var reference = model.FindEntityType(typeof(Approval))?.GetForeignKeys()
+            .SingleOrDefault(fk => fk.PrincipalEntityType.ClrType == typeof(Invoice));
+        return named.Success && reference is not null && reference.GetConstraintName() == named.Groups["name"].Value;
+    }
+
+    /// <summary>
+    /// The record each command writes, which its answer to a SNAPSHOT update conflict names: declared here, in one
+    /// place, for the four commands of SPEC.md section 2. The reading command writes either reading record.
+    /// </summary>
+    private static readonly Dictionary<Type, string> OwnRecords = new()
+    {
+        [typeof(ReadingCommand)] = $"{nameof(GenerationReading)} or {nameof(ConsumptionReading)}",
+        [typeof(SettlementCommand)] = nameof(SettlementRun),
+        [typeof(InvoicingCommand)] = nameof(Invoice),
+        [typeof(ApprovalCommand)] = nameof(Approval),
+    };
+
+    /// <summary>The record <paramref name="command"/> writes, as <see cref="OwnRecords"/> declares it; none for another type.</summary>
+    internal static string? OwnRecordOf(Type command) => OwnRecords.GetValueOrDefault(command);
 
     /// <summary>
     /// The record whose unique index or key bears the name the error gives ("... with unique index 'IX_...'" for
@@ -267,6 +323,12 @@ internal static partial class ConcurrentWriteAnswer
     /// <summary>"Violation of PRIMARY KEY (or UNIQUE KEY) constraint ...".</summary>
     private const int DuplicateKeyInConstraint = 2627;
 
+    /// <summary>"The INSERT statement conflicted with the FOREIGN KEY constraint ...", or a DELETE with the REFERENCE one.</summary>
+    private const int ForeignKeyConflict = 547;
+
     [GeneratedRegex("(?:unique index|constraint) '(?<name>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex KeyName();
+
+    [GeneratedRegex("constraint \"(?<name>[^\"]+)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex ForeignKeyName();
 }
