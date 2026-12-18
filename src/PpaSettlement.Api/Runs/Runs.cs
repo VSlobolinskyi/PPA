@@ -34,7 +34,8 @@ public sealed record RunSiteTotals(string Code, long ConsumptionWh, long PpaWh, 
 /// <summary>
 /// Reads the run through the request's <see cref="SettlementDbContext"/>, which the route's tenant scopes (rule T1), so
 /// another tenant's run is as missing as an id no run has (rule T2). Each site's totals are summed by the database, in
-/// one query grouping the run's allocations by site; nothing is added up here.
+/// one query grouping the run's allocations by site (<see cref="RunSiteSums.RunSiteSumsAsync"/>, the query the
+/// invoicing command prices); nothing is added up here.
 /// </summary>
 public sealed class RunHandler(SettlementDbContext context) : IRequestHandler<RunQuery, RunItem>
 {
@@ -46,16 +47,9 @@ public sealed class RunHandler(SettlementDbContext context) : IRequestHandler<Ru
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException(nameof(SettlementRun), request.Id);
 
-        var sites = await context.Allocations.AsNoTracking()
-            .Where(a => a.SettlementRunId == run.Id)
-            .Join(context.Sites, a => a.SiteId, s => s.Id, (a, s) => new { s.Id, s.Code, a.ConsumptionWh, a.PpaWh, a.TopUpWh })
-            .GroupBy(x => new { x.Id, x.Code })
-            .Select(g => new RunSiteTotals(
-                g.Key.Code, g.Sum(x => x.ConsumptionWh), g.Sum(x => x.PpaWh), g.Sum(x => x.TopUpWh)))
-            .ToListAsync(cancellationToken);
-        // Ordered here, ordinally, as the domain orders site codes: an ORDER BY would follow the column's
-        // case-insensitive collation.
-        sites.Sort((x, y) => string.CompareOrdinal(x.Code, y.Code));
+        var sites = (await context.RunSiteSumsAsync(run.Id, cancellationToken))
+            .Select(s => new RunSiteTotals(s.Code, s.ConsumptionWh, s.PpaWh, s.TopUpWh))
+            .ToList();
 
         return new RunItem(
             run.Id,

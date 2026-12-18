@@ -30,8 +30,9 @@ public sealed class InvoicingCommandValidator : CommandValidator<InvoicingComman
 /// invoice (one with an <c>Approval</c>) fails <see cref="CommandErrorCode.NotYetBuilt"/>: correcting an issued
 /// invoice comes with the approval rules. The month's draft, if any, is deleted with its lines and tax lines (rule I4)
 /// and its number kept, so a rebuilt draft keeps its n; with none, n is 1. Each site's month totals are summed by the
-/// database from the run's allocations and priced by the money rules (M1-M3): two lines per site, ordered by site code
-/// ordinally, and one tax line per rate.
+/// database from the run's allocations, by the query the run route shows them with
+/// (<see cref="RunSiteSums.RunSiteSumsAsync"/>), and priced by the money rules (M1-M3): two lines per site, ordered by
+/// site code ordinally, and one tax line per rate.
 /// <para>
 /// The race design. The command runs at SNAPSHOT: it reads the committed state as of its first read, takes no read
 /// locks, and so holds no other command, of its own tenant or another, even while it sums a run's allocations.
@@ -105,23 +106,9 @@ public sealed class InvoicingCommandHandler(SettlementDbContext context, TimePro
             ?? throw new InvalidOperationException(
                 $"The customer {run.CustomerId} has no contract; the reference data gives every customer one.");
 
-        // Each site's month totals, summed by the database in one query grouping the run's allocations by site, then
-        // ordered here, ordinally, as the domain orders site codes: an ORDER BY would follow the column's collation.
-        var sites = await context.Allocations.AsNoTracking()
-            .Where(a => a.SettlementRunId == request.SettlementRunId)
-            .Join(context.Sites, a => a.SiteId, s => s.Id, (a, s) => new { s.Id, s.Code, a.ConsumptionWh, a.PpaWh, a.TopUpWh })
-            .GroupBy(x => new { x.Id, x.Code })
-            .Select(g => new
-            {
-                g.Key.Id,
-                g.Key.Code,
-                ConsumptionWh = g.Sum(x => x.ConsumptionWh),
-                PpaWh = g.Sum(x => x.PpaWh),
-                TopUpWh = g.Sum(x => x.TopUpWh),
-            })
-            .ToListAsync(cancellationToken);
-        sites.Sort((x, y) => string.CompareOrdinal(x.Code, y.Code));
-        var siteOf = sites.ToDictionary(s => s.Code, s => s.Id, StringComparer.Ordinal);
+        // Each site's month totals, by the query the run route shows them with, ordered by site code ordinally.
+        var sites = await context.RunSiteSumsAsync(request.SettlementRunId, cancellationToken);
+        var siteOf = sites.ToDictionary(s => s.Code, s => s.SiteId, StringComparer.Ordinal);
 
         var priced = InvoicePricing.Price(InvoicePricing.LinesFor(
             sites.Select(s => new SiteMonthTotal(s.Code, s.ConsumptionWh, s.PpaWh, s.TopUpWh)).ToList(),
