@@ -82,16 +82,18 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
                 context,
                 async ct =>
                 {
-                    // The isolation: a command that declares IReadsOneConsistentView (the settlement command) runs at
-                    // SNAPSHOT, every other at READ COMMITTED, named here so that it does not rest on a default, even
-                    // on a connection a settlement used before. SPEC.md section 2's Settlement row: a run is "read from
-                    // one consistent view of the month's fixed ratios and readings: a reading command that commits
-                    // while the run reads is seen whole or not at all". Under READ COMMITTED a
+                    // The isolation: a command that declares IReadsOneConsistentView (the settlement and invoicing
+                    // commands) runs at SNAPSHOT, every other at READ COMMITTED, named here so that it does not rest
+                    // on a default, even on a connection a settlement used before. SPEC.md section 2's Settlement row:
+                    // a run is "read from one consistent view of the month's fixed ratios and readings: a reading
+                    // command that commits while the run reads is seen whole or not at all". Under READ COMMITTED a
                     // correction committed between the run's generation and consumption queries is seen half. At
-                    // SNAPSHOT the run reads the committed state as of its first read, so a reading committed during the
-                    // run is not seen; and it takes no read locks, so it holds no other command, of its own tenant or
-                    // another. The database must allow it (ALLOW_SNAPSHOT_ISOLATION, set by the migration
-                    // EnableSnapshotIsolation; on by default on Azure SQL Database).
+                    // SNAPSHOT the run reads the committed state as of its first read, so a reading committed during
+                    // the run is not seen; and it takes no read locks, so it holds no other command, of its own
+                    // tenant or another. The invoicing command reads a run's allocations the same way, without a
+                    // lock (its race design is on its handler). The database must allow it
+                    // (ALLOW_SNAPSHOT_ISOLATION, set by the migration EnableSnapshotIsolation; on by default on Azure
+                    // SQL Database).
                     await using var transaction = request is IReadsOneConsistentView
                         ? await context.Database.BeginTransactionAsync(IsolationLevel.Snapshot, ct)
                         : await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);

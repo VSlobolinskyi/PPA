@@ -145,9 +145,11 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
     /// <c>NotFound</c> naming the id's record, and given a tenant id of no tenant, <c>NotFound</c> naming
     /// <c>Tenant</c>; none writes a row, every table compared after all of them. Given its own tenant's ids, the
     /// settlement command finds the customer and goes on to <c>MissingReadings</c> (tenant A's November has no fixed
-    /// ratios and, here, no reading), and the invoicing and approval commands find theirs and go on to
+    /// ratios and, here, no reading), and the approval command alone finds its invoice and goes on to
     /// <c>NotYetBuilt</c>, so a lookup that finds nothing at all would fail here. The reading command, given its own
-    /// tenant's plant and sites, writes; that case is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>.
+    /// tenant's plant and sites, writes; that case is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>. So does the
+    /// invoicing command, given its own tenant's run: it would replace this test's own draft, so that case is
+    /// <c>InvoicingCommandTests.InvoiceFromRunMatchesItsAllocations</c>.
     /// </summary>
     [Fact]
     public async Task UnknownIdIsNotFound()
@@ -156,9 +158,9 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         await using var database = await TestDatabase.SeededAsync(sql, "notfound", cancel);
         var a = Seeded.Tenant("tenant-a");
         var b = Seeded.Tenant("tenant-b");
-        // The seed job writes no run or invoice, no command writes an invoice yet, and the settlement command writes a
-        // run only from a month of readings, so each tenant gets one of each here, written directly as this test's own
-        // data, for the invoicing and approval commands to look up.
+        // The seed job writes no run or invoice, the settlement command writes a run only from a month of readings,
+        // and the invoicing command an invoice only from a run, so each tenant gets one of each here, written directly
+        // as this test's own data, for the invoicing and approval commands to look up.
         var (runA, invoiceA) = await AddRunAndInvoiceAsync(database, a, cancel);
         var (runB, invoiceB) = await AddRunAndInvoiceAsync(database, b, cancel);
         await using var host = new CommandHost(database);
@@ -185,7 +187,6 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
             ("approval, no tenant", new ApprovalCommand(noTenant, invoiceA, "Approver"), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
 
             ("settlement, tenant A's customer", new SettlementCommand(a.Id, a.Customer, Month), CommandErrorCode.MissingReadings, null),
-            ("invoicing, tenant A's run", new InvoicingCommand(a.Id, runA), CommandErrorCode.NotYetBuilt, null),
             ("approval, tenant A's invoice", new ApprovalCommand(a.Id, invoiceA, "Approver"), CommandErrorCode.NotYetBuilt, null),
         };
 
@@ -293,9 +294,11 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
 
     /// <summary>
     /// The isolation level each command's transaction runs at, as the server reports it from inside the transaction:
-    /// SNAPSHOT (5) for the settlement command, which declares that it reads one consistent view, and READ COMMITTED
-    /// (2) for the reading command, which does not. Then both on one context whose connection the test keeps open, so
-    /// that both run on one session: the reading sent after the settlement still runs at READ COMMITTED.
+    /// SNAPSHOT (5) for the settlement and invoicing commands, which declare that they read one consistent view, and
+    /// READ COMMITTED (2) for the reading command, which does not. The invoicing command is given a run of no record
+    /// and answers <c>NotFound</c>; its transaction has begun all the same. Then the settlement and reading commands on
+    /// one context whose connection the test keeps open, so that both run on one session: the reading sent after the
+    /// settlement still runs at READ COMMITTED.
     /// </summary>
     [Fact]
     public async Task CommandsRunAtTheirIsolationLevel()
@@ -312,8 +315,10 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         // transaction has run all the same.
         var settlement = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, Month), cancel);
         Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingReadings, settlement.Error?.Code);
+        var invoicing = await host.SendAsync(new InvoicingCommand(a.Id, Guid.NewGuid()), cancel);
+        Assert.Equal((CommandErrorCode?)CommandErrorCode.NotFound, invoicing.Error?.Code);
 
-        Assert.Equal([ReadCommitted, Snapshot], probe.Levels);
+        Assert.Equal([ReadCommitted, Snapshot, Snapshot], probe.Levels);
 
         var kept = new IsolationProbe();
         await using var keptHost = new CommandHost(database, null, kept);

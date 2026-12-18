@@ -184,9 +184,9 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
         }
         // The invoicing command takes the month's latest run, and the approval command the month's latest invoice, as
         // the settlement and invoicing commands just before them in the chain wrote them. The invoicing command runs on
-        // the run the settlement command wrote, and answers NotYetBuilt until its rules are built. It writes no invoice,
-        // and the seed job writes none, so the approval command gets an id of no record, answers NotFound, and is still
-        // run and compared; once the invoicing command writes an invoice, the approval command runs on that.
+        // the run the settlement command wrote and writes the month's draft, so the three invoice tables are compared
+        // after a draft that wrote them. The approval command runs on that draft, and answers NotYetBuilt until its
+        // rules are built.
         if (type == typeof(InvoicingCommand))
         {
             var run = await context.SettlementRuns

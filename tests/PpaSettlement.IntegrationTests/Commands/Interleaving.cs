@@ -97,6 +97,66 @@ internal sealed class StartsAnotherCommandAfter(
 }
 
 /// <summary>
+/// Completes <see cref="Passed"/> just after the host's command closes the reader of a query <paramref name="matches"/>
+/// picks, the first time it does: the point another command waits for (<see cref="MeetsAnotherCommandAfter"/>).
+/// </summary>
+internal sealed class SignalsAfter(Func<DbCommand, bool> matches) : DbCommandInterceptor
+{
+    private readonly TaskCompletionSource _passed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once the host's command has passed the query.</summary>
+    public Task Passed => _passed.Task;
+
+    public override ValueTask<InterceptionResult> DataReaderClosingAsync(
+        DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+    {
+        if (matches(command))
+        {
+            _passed.TrySetResult();
+        }
+        return ValueTask.FromResult(result);
+    }
+}
+
+/// <summary>
+/// Once, just after the host's command closes the reader of a query <paramref name="matches"/> picks, starts
+/// <paramref name="other"/> in the background, and holds the command there until <paramref name="met"/> completes (the
+/// other command has passed the same point, which a <see cref="SignalsAfter"/> on its host reports) or
+/// <paramref name="timeout"/> passes, which the test then fails on. Then both go on at once: the held command does
+/// not wait for the other to complete.
+/// </summary>
+internal sealed class MeetsAnotherCommandAfter(
+    Func<DbCommand, bool> matches, Func<Task> other, Task met, TimeSpan timeout)
+    : DbCommandInterceptor
+{
+    private int _started;
+
+    /// <summary>The other command, once started.</summary>
+    public Task? Other { get; private set; }
+
+    /// <summary>Whether the hold ended at its timeout, the other command not at the meeting point.</summary>
+    public bool TimedOut { get; private set; }
+
+    public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+        DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+    {
+        if (matches(command) && Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+        {
+            Other = Task.Run(other);
+            try
+            {
+                await met.WaitAsync(timeout, CancellationToken.None);
+            }
+            catch (TimeoutException)
+            {
+                TimedOut = true;
+            }
+        }
+        return result;
+    }
+}
+
+/// <summary>
 /// The isolation level each transaction of a host's contexts runs at, as the server reports it
 /// (<c>sys.dm_exec_sessions.transaction_isolation_level</c>, read inside the transaction before its first command).
 /// </summary>
