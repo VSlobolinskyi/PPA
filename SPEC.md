@@ -249,7 +249,8 @@ and writes nothing, never with the database's own error.
   the lines, tax lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus);
   and `/health` and `/robots.txt`. A missing record is 404 with a problem-details body. Only the data routes read the
   database. What `/health` and `/robots.txt` answer, the header on every response, and a data route's answer while the
-  database is paused are rule R4's.
+  database is paused are rule R4's; how many data requests one client address may send, and the answer past that,
+  are rule R5's.
 - **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
   same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
   a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
@@ -312,6 +313,51 @@ and writes nothing, never with the database's own error.
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
   The retries and the 503 turn the database's wake-up minute into an answer the caller can act on.
+
+**R5. Each client address is limited on the data routes.**
+- Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
+  fixed window of 60 seconds, counted per address, and queue none. Past that, until the window ends, a data route
+  answers 429 with a problem-details body and `Retry-After` the seconds left of the window, rounded up to a whole
+  second, without reading the database; rule R4's `X-Robots-Tag` is on it, as on every response. `/health` and
+  `/robots.txt` are not limited and do not count.
+  - A request's client address, when the connection comes from a peer on the networks of App Service's front ends
+    (which terminate TLS before the app), is the rightmost `X-Forwarded-For` entry; an entry to its left, which a
+    client can write, never chooses the address a request is counted under. A request from any other peer is counted
+    under the connection's own address, and requests with no address at all share one count, limited like any other.
+- Invariant: no client address is answered more than 30 data-route requests in one window; a 429 opens no database
+  connection; `/health` and `/robots.txt` never answer 429.
+- Prevents: one anonymous caller spending the database's monthly allowance with a burst of repeated reads, and a
+  caller escaping its limit by writing its own `X-Forwarded-For`. Outside the bound:
+  - a caller under the limit still spends the allowance, up to 43,200 data requests a day from one address;
+  - many addresses each have their own 30;
+  - one data request every quarter of an hour keeps the free database from pausing, which no per-address limit stops:
+    free databases "automatically pause after 15 minutes of inactivity" (Microsoft's page, quoted in
+    `docs/deployment.md`, "The database", where the pauses measured came about 20 and 22 minutes after the last
+    request). The vCore-seconds one data request spends are not measured;
+  - the counts live in the memory of the one instance, so a restart clears them: F1 runs one, since "**Free** and
+    **Shared** sites don't support scale out" (`docs/deployment.md`, "App Service's health check");
+  - what follows each of these is the owner's e-mail at half the month's allowance (`docs/deployment.md`, the alert's
+    row of the resources table) and, once the allowance is spent, rule R4's 503.
+- Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route), `EachClientIpHasItsOwnLimit`,
+  `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` (`/health` and `/robots.txt`).
+- Source: design choice, because the live URL has no sign-in (section 11) and the database is a free tier with a
+  monthly allowance (rule R4), with ASP.NET Core's built-in rate limiter. The count is per address, not per tenant
+  key, which is public in the URL, so a caller could walk through the keys. The numbers fit the service's own
+  callers, each read one request: the deployment's smoke test of the live URL sends at most 6 data requests (5, and
+  one sent again while the database wakes), a release's read of both tenants' chains at most 20, and a person
+  following the routes a few a minute. A lower limit would make that release read wait out a window; a higher one
+  serves no reader better and lets one address spend more. Callers behind one shared address, such as an office
+  network or a mobile carrier, share its 30: a known cost. No queue, because a queued request still reads the
+  database later, so a queue delays the spend without bounding it, and holds requests in the one small instance. A
+  fixed window makes `Retry-After` exact; its cost is that one address can send up to 60 within seconds across the end
+  of one window and the start of the next. On the header: of Microsoft's App Service pages, read 2026-12-18,
+  [Configure a custom container](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container) says
+  "App Service terminates TLS at the front ends", and neither it nor
+  [Configure ASP.NET Core apps](https://learn.microsoft.com/en-us/azure/app-service/configure-language-dotnetcore)
+  says whether the front end sets `X-Forwarded-For` or appends to it. ASP.NET Core's page
+  ([Configure ASP.NET Core to work with proxy servers and load balancers](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0),
+  read 2026-12-18) says its forwarded headers middleware "processes headers in reverse order from right to left",
+  and with its default forward limit "only the rightmost value from the headers is processed".
 
 ## 3. Time
 
@@ -610,6 +656,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
 | Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex` |
+| At most 30 data requests per client address in 60 seconds, 429 past it; a client-written `X-Forwarded-For` never chooses the address; `/health` and `/robots.txt` not limited | R5 | integration | `DataRoutesAnswer429PastTheLimit`, `EachClientIpHasItsOwnLimit`, `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
 | Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |
