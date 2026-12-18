@@ -65,9 +65,9 @@ public sealed class CustomerInvoicesQueryValidator : AbstractValidator<CustomerI
 /// <summary>
 /// Reads the customer and its invoices of the month through the request's <see cref="SettlementDbContext"/>, which the
 /// route's tenant scopes (rule T1), so another tenant's customer is as missing as an id no customer has (rule T2). The
-/// customer, its invoices of the month, each one's approval time and whether an issued invoice corrects it are read in
-/// one query, sent as one SQL statement (<c>AsSingleQuery</c>); each invoice's status comes from the helper the invoice
-/// route uses. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on,
+/// customer, its invoices of the month, each one's approval time (a left join, as the invoice route reads it) and
+/// whether an issued invoice corrects it are read in one query, sent as one SQL statement (<c>AsSingleQuery</c>); the
+/// issued corrections and each invoice's status come from the helpers the invoice route uses. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on,
 /// a statement at READ COMMITTED reads one snapshot, so a draft the invoicing command rebuilds meanwhile is listed as it
 /// was before the rebuild or after it, and the chain's statuses come from one moment; a database with it off, under
 /// locking READ COMMITTED, gives no such promise. A customer with no invoice of the month answers an empty list. The
@@ -87,23 +87,22 @@ public sealed class CustomerInvoicesHandler(SettlementDbContext context)
             throw new InvalidOperationException("The month was not validated before the handler ran.");
         }
 
+        var issuedCorrections = InvoiceStatus.IssuedCorrections(context);
         var customer = await context.Customers.AsNoTracking()
             .Where(c => c.Id == request.Id)
             .Select(c => new
             {
-                Invoices = context.Invoices
-                    .Where(i => i.CustomerId == c.Id && i.BillingMonth == firstDay)
-                    .Select(i => new
+                Invoices = (
+                    from i in context.Invoices
+                    from a in context.Approvals.Where(a => a.InvoiceId == i.Id).DefaultIfEmpty()
+                    where i.CustomerId == c.Id && i.BillingMonth == firstDay
+                    select new
                     {
                         i.Id,
                         i.Number,
-                        ApprovedAtUtc = context.Approvals
-                            .Where(a => a.InvoiceId == i.Id)
-                            .Select(a => (DateTime?)a.ApprovedAtUtc)
-                            .FirstOrDefault(),
+                        ApprovedAtUtc = a == null ? (DateTime?)null : a.ApprovedAtUtc,
                         i.CorrectsInvoiceId,
-                        CorrectedByIssued = context.Invoices.Any(
-                            x => x.CorrectsInvoiceId == i.Id && context.Approvals.Any(xa => xa.InvoiceId == x.Id)),
+                        CorrectedByIssued = issuedCorrections.Any(x => x.CorrectsInvoiceId == i.Id),
                         i.SettlementRunId,
                         i.CreatedAtUtc,
                         i.TotalYen,

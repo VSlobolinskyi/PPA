@@ -237,18 +237,7 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
         Assert.NotNull(draft);
         Assert.Equal(InvoiceStatus.Draft, draft.Status);
 
-        await using (var write = invoices.Database.NewContext(invoices.A.Id))
-        {
-            write.Approvals.Add(new Approval
-            {
-                Id = Guid.NewGuid(),
-                TenantId = invoices.A.Id,
-                InvoiceId = august,
-                ApprovedBy = "approver@example.test",
-                ApprovedAtUtc = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc),
-            });
-            await write.SaveChangesAsync(cancel);
-        }
+        await invoices.ApproveAsync(august, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc), cancel);
 
         var issued = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{august}", cancel);
         Assert.NotNull(issued);

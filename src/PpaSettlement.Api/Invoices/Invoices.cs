@@ -99,14 +99,25 @@ public static class InvoiceStatus
 
     /// <summary>The issue date of an invoice approved at <paramref name="approvedAtUtc"/>: that instant's JST date.</summary>
     public static DateOnly IssueDate(DateTime approvedAtUtc) => DateOnly.FromDateTime(approvedAtUtc + Jst.Offset);
+
+    /// <summary>
+    /// The invoices that supersede the one they correct: each issued invoice (one with an <c>Approval</c>) that names
+    /// an invoice in its <c>CorrectsInvoiceId</c>. A correction still a draft is not among them. Both invoice routes
+    /// read "corrected by an issued invoice" from this one query, composed into their own, so each answer stays one
+    /// statement; the context's tenant filter scopes it as it scopes the rest.
+    /// </summary>
+    public static IQueryable<Invoice> IssuedCorrections(SettlementDbContext context) =>
+        context.Invoices.Where(x => x.CorrectsInvoiceId != null && context.Approvals.Any(a => a.InvoiceId == x.Id));
 }
 
 /// <summary>
 /// Reads the invoice through the request's <see cref="SettlementDbContext"/>, which the route's tenant scopes (rule T1),
 /// so another tenant's invoice is as missing as an id no invoice has (rule T2). The invoice, its seller and buyer, its
-/// lines, its tax lines, its approval and the issued invoice that corrects it, if any, are read in one query, sent as
-/// one SQL statement (<c>AsSingleQuery</c>); the filter scopes each of these reads, so a correction is looked for in
-/// the route's tenant only. The invoicing command deletes and rebuilds a month's draft, and the approval command issues
+/// lines, its tax lines, its approval (a left join, as the list route reads it) and the issued invoice that corrects
+/// it, if any, are read in one query, sent as one SQL statement (<c>AsSingleQuery</c>); the filter scopes each of these
+/// reads, so a correction is looked for in the route's tenant only. Rule I5 leaves an invoice at most one issued
+/// correction; where the rows held two, the one made first, then the lower number, is answered, so the answer does not
+/// depend on the database's plan. The invoicing command deletes and rebuilds a month's draft, and the approval command issues
 /// one. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on, a
 /// statement at READ COMMITTED reads one snapshot, so the answer is the draft before a rebuild or after it, never a
 /// header from one and lines from the other, and its status, issue date and correction come from the same moment; a
@@ -117,6 +128,7 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
 {
     public async Task<InvoiceItem> Handle(InvoiceQuery request, CancellationToken cancellationToken)
     {
+        var issuedCorrections = InvoiceStatus.IssuedCorrections(context);
         var invoice = await (
                 from i in context.Invoices.AsNoTracking()
                 join t in context.Tenants on i.TenantId equals t.Id
@@ -133,8 +145,10 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
                     i.TotalYen,
                     i.CorrectsInvoiceId,
                     Approval = a == null ? null : new InvoiceApproval(a.ApprovedBy, a.ApprovedAtUtc),
-                    CorrectedByInvoiceId = context.Invoices
-                        .Where(x => x.CorrectsInvoiceId == i.Id && context.Approvals.Any(xa => xa.InvoiceId == x.Id))
+                    CorrectedByInvoiceId = issuedCorrections
+                        .Where(x => x.CorrectsInvoiceId == i.Id)
+                        .OrderBy(x => x.CreatedAtUtc)
+                        .ThenBy(x => x.Number)
                         .Select(x => (Guid?)x.Id)
                         .FirstOrDefault(),
                     t.LegalName,

@@ -54,7 +54,7 @@ public sealed class CustomerInvoicesRouteTests(InvoicedMonths invoices) : IClass
 
     /// <summary>
     /// A month's correction chain, listed in the order it was made, each with its status: a June chain written as this
-    /// test's own data, I1 issued, I2 correcting I1 issued, and I3 correcting I2 a draft, made a day apart. The list
+    /// test's own data, I1 issued, I2 correcting I1 issued, and I3 correcting I2 a draft, made two days apart. The list
     /// answers I1, I2, I3, numbered <c>-1</c>, <c>-2</c>, <c>-3</c>, as <c>superseded</c>, <c>issued</c> and
     /// <c>draft</c>, with the issue dates of the first two (each approval's JST date) and none on the third, each
     /// naming the invoice it corrects.
