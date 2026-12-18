@@ -140,7 +140,9 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
 
     /// <summary>
     /// The id is the route's only: an <c>id</c> in the query string, and an <c>id</c> in a JSON body, each naming
-    /// tenant A's invoice beside an id in the path no invoice has, answer the path id's 404, not the invoice.
+    /// tenant A's invoice beside an id in the path no invoice has, answer the path id's 404, not the invoice. The body
+    /// is never read at all: a GET for the invoice carrying a body that is not JSON, though it says it is, answers the
+    /// invoice.
     /// </summary>
     [Fact]
     public async Task InvoiceIdIsReadFromTheRouteOnly()
@@ -160,8 +162,18 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
         {
             Content = new StringContent($$"""{"id":"{{real}}"}""", Encoding.UTF8, "application/json"),
         };
-        using var body = await client.SendAsync(request, cancel);
-        await MissingRecordProblem.AssertAsync(body, $"No Invoice has the id {unknownId}.", cancel);
+        using (var body = await client.SendAsync(request, cancel))
+        {
+            await MissingRecordProblem.AssertAsync(body, $"No Invoice has the id {unknownId}.", cancel);
+        }
+
+        using var malformed = new HttpRequestMessage(HttpMethod.Get, $"/t/tenant-a/invoices/{real}")
+        {
+            Content = new StringContent("{not json", Encoding.UTF8, "application/json"),
+        };
+        using var ignored = await client.SendAsync(malformed, cancel);
+        Assert.Equal(HttpStatusCode.OK, ignored.StatusCode);
+        Assert.Equal(real, (await ignored.Content.ReadFromJsonAsync<InvoiceItem>(cancel))?.Id);
     }
 
     /// <summary>An id that is not a GUID fails to bind and answers the pipeline's 400, naming the id.</summary>

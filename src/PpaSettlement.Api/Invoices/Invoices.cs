@@ -79,9 +79,11 @@ public static class InvoiceStatus
 /// Reads the invoice through the request's <see cref="SettlementDbContext"/>, which the route's tenant scopes (rule T1),
 /// so another tenant's invoice is as missing as an id no invoice has (rule T2). The invoice, its seller and buyer, its
 /// lines, its tax lines and whether it has an approval are read in one query, sent as one SQL statement
-/// (<c>AsSingleQuery</c>): the invoicing command deletes and rebuilds a month's draft, and the database reads one
-/// statement from one snapshot, so the answer is the draft before a rebuild or after it, never a header from one and
-/// lines from the other. The lines are ordered by site code ordinally after reading, as the run route orders its sites.
+/// (<c>AsSingleQuery</c>). The invoicing command deletes and rebuilds a month's draft. Under READ_COMMITTED_SNAPSHOT,
+/// which Azure SQL Database has on by default and the test database has on, a statement at READ COMMITTED reads one
+/// snapshot, so the answer is the draft before a rebuild or after it, never a header from one and lines from the other;
+/// a database with it off, under locking READ COMMITTED, could answer a header without its lines. The lines are
+/// ordered by site code ordinally after reading, as the run route orders its sites.
 /// </summary>
 public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandler<InvoiceQuery, InvoiceItem>
 {
@@ -152,5 +154,7 @@ public sealed class InvoiceEndpoint : MediatorEndpoint<InvoiceQuery, InvoiceItem
         // {key} is RouteTenancy.KeyParameter, the segment the tenant is resolved from.
         Get("/t/{key}/invoices/{id}");
         AllowAnonymous();
+        // Route values and the query string only: no JSON body and no form is read.
+        RequestBinder(new RequestBinder<InvoiceQuery>(BindingSource.RouteValues | BindingSource.QueryParams));
     }
 }

@@ -123,8 +123,8 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
     }
 
     /// <summary>
-    /// The id is the route's only: an <c>id</c> in the query string naming tenant A's run, beside an id in the path no
-    /// run has, answers the path id's 404, not the run.
+    /// The id is the route's only: an <c>id</c> in the query string, and an <c>id</c> in a JSON body, each naming
+    /// tenant A's run beside an id in the path no run has, answer the path id's 404, not the run.
     /// </summary>
     [Fact]
     public async Task RunIdIsReadFromTheRouteOnly()
@@ -135,9 +135,17 @@ public sealed class RunsRouteTests(SqlServerFixture sql, SettledRuns runs) : ICl
         var runA = runs.Each.Single(r => r.Tenant.Key == "tenant-a").Run;
         var unknownId = Guid.NewGuid();
 
-        using var response = await client.GetAsync($"/t/tenant-a/runs/{unknownId}?id={runA}", cancel);
+        using (var query = await client.GetAsync($"/t/tenant-a/runs/{unknownId}?id={runA}", cancel))
+        {
+            await MissingRecordProblem.AssertAsync(query, $"No SettlementRun has the id {unknownId}.", cancel);
+        }
 
-        await MissingRecordProblem.AssertAsync(response, $"No SettlementRun has the id {unknownId}.", cancel);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/t/tenant-a/runs/{unknownId}")
+        {
+            Content = new StringContent($$"""{"id":"{{runA}}"}""", System.Text.Encoding.UTF8, "application/json"),
+        };
+        using var body = await client.SendAsync(request, cancel);
+        await MissingRecordProblem.AssertAsync(body, $"No SettlementRun has the id {unknownId}.", cancel);
     }
 
     /// <summary>An id that is not a GUID fails to bind and answers the pipeline's 400, naming the id.</summary>
