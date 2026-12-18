@@ -346,6 +346,63 @@ jobs:
         run: |
           "$RUNNER_TEMP/efbundle" --connection "Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
 
+      # The invoice routes read in one statement and rest on READ_COMMITTED_SNAPSHOT, and the settlement and invoicing
+      # commands read at SNAPSHOT, which ALLOW_SNAPSHOT_ISOLATION allows. Azure SQL Database has READ_COMMITTED_SNAPSHOT
+      # on by default, and the migrations turn on ALLOW_SNAPSHOT_ISOLATION. This step reads both settings and prints
+      # them, so the log shows what this database has. It only reads; changing a setting is the owner's call. It signs
+      # in with the Azure CLI's Entra token for the database, masked and never printed, as the database user's script
+      # does. A value other than on (1 and 1), a failed sign-in or a failed read prints a warning naming it, never the
+      # token, the connection or an error's text, and the deployment goes on.
+      - name: Read the database's snapshot settings
+        shell: pwsh
+        continue-on-error: true
+        env:
+          SQL_FQDN: ${{ steps.infra.outputs.sql-fqdn }}
+          DATABASE: ${{ steps.infra.outputs.database }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $token) {
+            Write-Output "::warning::The snapshot settings of $($env:DATABASE) were not read: the Azure CLI gave no database token."
+            exit 0
+          }
+          Write-Output "::add-mask::$token"
+          $values = $null
+          $failure = $null
+          $connection = $null
+          try {
+            Add-Type -AssemblyName System.Data.SqlClient
+            $connection = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($env:SQL_FQDN),1433;Database=$($env:DATABASE);Encrypt=True;TrustServerCertificate=False;Connect Timeout=60")
+            $connection.AccessToken = $token
+            $connection.Open()
+            $command = $connection.CreateCommand()
+            $command.CommandText = 'SELECT is_read_committed_snapshot_on, snapshot_isolation_state FROM sys.databases WHERE name = DB_NAME()'
+            $reader = $command.ExecuteReader()
+            if ($reader.Read()) {
+              $values = @([int]$reader.GetBoolean(0), [int]$reader.GetByte(1))
+            } else {
+              $failure = 'sys.databases has no row for the database'
+            }
+            $reader.Dispose()
+          } catch {
+            $exception = $_.Exception
+            if ($exception -is [System.Management.Automation.MethodInvocationException] -and $exception.InnerException) {
+              $exception = $exception.InnerException
+            }
+            $failure = $exception.GetType().FullName
+            if ($failure -eq 'System.Data.SqlClient.SqlException') { $failure += ", SQL error $($exception.Number)" }
+          } finally {
+            if ($connection) { $connection.Dispose() }
+          }
+          if ($failure) {
+            Write-Output "::warning::The snapshot settings of $($env:DATABASE) were not read: $failure."
+            exit 0
+          }
+          Write-Output "Database $($env:DATABASE): is_read_committed_snapshot_on=$($values[0]), snapshot_isolation_state=$($values[1])"
+          if ($values[0] -ne 1 -or $values[1] -ne 1) {
+            Write-Output "::warning::Database $($env:DATABASE) has is_read_committed_snapshot_on=$($values[0]) and snapshot_isolation_state=$($values[1]), not 1 and 1: the invoice routes or the commands' SNAPSHOT reads lack the setting they rest on, and changing it is the owner's call."
+          }
+
       # The web app's managed identity becomes a database user with read and write only. The user is made from the
       # identity's client id (WITH SID ... TYPE = E), which the server does not look up in Microsoft Entra, so the
       # server needs no directory role. A second run changes nothing; a user of the app's name left by an earlier app
