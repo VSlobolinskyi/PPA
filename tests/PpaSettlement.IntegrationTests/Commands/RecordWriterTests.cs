@@ -25,8 +25,9 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// the approval), each with an input built from the rows there just before it runs, so each one finds what the one
     /// before it wrote. The reading command writes the tenant's whole month, so the settlement command after it must
     /// succeed, and its run, intervals and allocations are compared as written; the invoicing command after it must
-    /// succeed too, so its invoice, lines and tax lines are compared as written; each command's answer goes to the
-    /// test's output. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no such
+    /// succeed too, so its invoice, lines and tax lines are compared as written; and the approval command after it
+    /// must issue that draft, so its approval is compared as written; each command's answer goes to the test's
+    /// output. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no such
     /// line, and a command named as no record's writer fail too.
     /// </summary>
     [Fact]
@@ -100,7 +101,7 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
                 TestContext.Current.TestOutputHelper?.WriteLine($"{type.Name} under {tenant.Key}: {answer}");
                 // The settlement command runs on a complete month, so its writes are compared on a run that wrote them;
                 // the invoicing command on that run, so the three invoice tables are compared after a draft that wrote
-                // them.
+                // them; the approval command on that draft, so the approvals are compared after an approval it wrote.
                 if (type == typeof(SettlementCommand) && !succeeded)
                 {
                     wrong.Add($"{type.Name} under {tenant.Key}: expected to succeed on the month's readings, answered {answer}");
@@ -108,6 +109,10 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
                 if (type == typeof(InvoicingCommand) && !succeeded)
                 {
                     wrong.Add($"{type.Name} under {tenant.Key}: expected to succeed on the month's latest run, answered {answer}");
+                }
+                if (type == typeof(ApprovalCommand) && !succeeded)
+                {
+                    wrong.Add($"{type.Name} under {tenant.Key}: expected to issue the month's draft, answered {answer}");
                 }
                 Compare(before, after, writer!, $"{type.Name} under {tenant.Key} ({answer})", records, writers, wrong);
             }
@@ -192,8 +197,8 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
         // The invoicing command takes the month's latest run, and the approval command the month's latest invoice, as
         // the settlement and invoicing commands just before them in the chain wrote them. The invoicing command runs on
         // the run the settlement command wrote and writes the month's draft, so the three invoice tables are compared
-        // after a draft that wrote them. The approval command runs on that draft, and answers NotYetBuilt until its
-        // rules are built.
+        // after a draft that wrote them. The approval command runs on that draft and issues it, writing its Approval
+        // and nothing else, which the comparison after it checks.
         if (type == typeof(InvoicingCommand))
         {
             var run = await context.SettlementRuns

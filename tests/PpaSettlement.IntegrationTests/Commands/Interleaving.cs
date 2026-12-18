@@ -44,9 +44,73 @@ internal sealed class StartsAnotherCommandAfter(
     Func<DbCommand, bool> matches, Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout)
     : DbCommandInterceptor
 {
-    private int _started;
+    private readonly HoldsForAnother _hold = new(other, session, connectionString, timeout);
 
     /// <summary>Started when <see cref="Other"/> starts: the time it took, and when it was seen waiting, are read on it.</summary>
+    public Stopwatch Clock => _hold.Clock;
+
+    /// <summary>The other command, once started.</summary>
+    public Task? Other => _hold.Other;
+
+    /// <summary>When, on <see cref="Clock"/>, the other command's session was first seen waiting on a lock; none if never.</summary>
+    public TimeSpan? SeenWaiting => _hold.SeenWaiting;
+
+    /// <summary>Whether the hold ended at its timeout, the other command not completed.</summary>
+    public bool TimedOut => _hold.TimedOut;
+
+    public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+        DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+    {
+        if (matches(command))
+        {
+            await _hold.OnceAsync();
+        }
+        return result;
+    }
+}
+
+/// <summary>
+/// Once, just before the host's command commits its transaction (after every write it sends, before the commit that
+/// releases their locks), starts <paramref name="other"/> in the background and holds the commit until
+/// <paramref name="other"/> has completed, or <paramref name="timeout"/> passes, which the test then fails on.
+/// Meanwhile it polls whether the other's session (<paramref name="session"/>) is waiting on a lock, as
+/// <see cref="StartsAnotherCommandAfter"/> does.
+/// </summary>
+internal sealed class StartsAnotherCommandBeforeCommit(
+    Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout)
+    : DbTransactionInterceptor
+{
+    private readonly HoldsForAnother _hold = new(other, session, connectionString, timeout);
+
+    /// <summary>The other command, once started.</summary>
+    public Task? Other => _hold.Other;
+
+    /// <summary>When, after the other command started, its session was first seen waiting on a lock; none if never.</summary>
+    public TimeSpan? SeenWaiting => _hold.SeenWaiting;
+
+    /// <summary>Whether the hold ended at its timeout, the other command not completed.</summary>
+    public bool TimedOut => _hold.TimedOut;
+
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+        DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        await _hold.OnceAsync();
+        return result;
+    }
+}
+
+/// <summary>
+/// The hold <see cref="StartsAnotherCommandAfter"/> and <see cref="StartsAnotherCommandBeforeCommit"/> share: once,
+/// starts <paramref name="other"/> and waits for it to complete, or for <paramref name="timeout"/> to pass, polling from
+/// a connection of its own whether the other's session (<paramref name="session"/>) is waiting on a lock
+/// (<c>sys.dm_exec_requests.wait_type LIKE 'LCK%'</c>).
+/// </summary>
+internal sealed class HoldsForAnother(Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout)
+{
+    private int _started;
+
+    /// <summary>Started when <see cref="Other"/> starts.</summary>
     public Stopwatch Clock { get; } = new();
 
     /// <summary>The other command, once started.</summary>
@@ -58,16 +122,15 @@ internal sealed class StartsAnotherCommandAfter(
     /// <summary>Whether the hold ended at its timeout, the other command not completed.</summary>
     public bool TimedOut { get; private set; }
 
-    public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
-        DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+    /// <summary>The hold, the first time it is called; later calls return at once.</summary>
+    public async Task OnceAsync()
     {
-        if (matches(command) && Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
         {
             Clock.Start();
             Other = Task.Run(other);
             await PollAsync();
         }
-        return result;
     }
 
     private async Task PollAsync()

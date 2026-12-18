@@ -11,7 +11,7 @@ public sealed class WriteKeyTests
 
     /// <summary>
     /// Rule T2: a key a caller chose could be another tenant's row id, and the command's answer would tell that caller
-    /// the id exists there. So <c>WriteKey</c> has no set method on either command that carries one (an <c>init</c>
+    /// the id exists there. So <c>WriteKey</c> has no set method on any command that carries one (an <c>init</c>
     /// accessor is a set method too, so it is refused as well), and a new command's key is drawn, never empty.
     /// </summary>
     [Fact]
@@ -19,10 +19,13 @@ public sealed class WriteKeyTests
     {
         Assert.Null(typeof(ReadingCommand).GetProperty(nameof(ReadingCommand.WriteKey))!.SetMethod);
         Assert.Null(typeof(SettlementCommand).GetProperty(nameof(SettlementCommand.WriteKey))!.SetMethod);
+        Assert.Null(typeof(ApprovalCommand).GetProperty(nameof(ApprovalCommand.WriteKey))!.SetMethod);
 
         var reading = new ReadingCommand(Tenant, [new(ReadingSource.Plant, Id, new DateTime(2026, 11, 10, 3, 0, 0, DateTimeKind.Utc), 1)]);
         var settlement = new SettlementCommand(Tenant, Id, new DateOnly(2026, 11, 1));
+        var approval = new ApprovalCommand(Tenant, Id, "Approver A (synthetic)");
         Assert.NotEqual(Guid.Empty, reading.WriteKey);
         Assert.NotEqual(Guid.Empty, settlement.WriteKey);
+        Assert.NotEqual(Guid.Empty, approval.WriteKey);
     }
 }

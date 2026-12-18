@@ -23,7 +23,9 @@ public enum CommandErrorCode
     /// <summary>A month's fixed ratios are not all the sites', or do not sum to 1 (rule E3).</summary>
     InvalidRatios,
 
-    /// <summary>The run to invoice is not the customer's latest for the month (rule I5).</summary>
+    /// <summary>
+    /// The run to invoice, or the run of the draft to approve, is not the customer's latest for the month (rule I5).
+    /// </summary>
     StaleRun,
 
     /// <summary>The invoice already has an approval (rule I3).</summary>

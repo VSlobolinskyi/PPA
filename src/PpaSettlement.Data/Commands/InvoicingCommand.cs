@@ -73,12 +73,7 @@ public sealed class InvoicingCommandHandler(SettlementDbContext context, TimePro
         var month = run.BillingMonth.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
         // Rule I5: the month's latest run is the one with the greatest CreatedAtUtc; a shared greatest leaves none.
-        var runs = await context.SettlementRuns.AsNoTracking()
-            .Where(r => r.CustomerId == run.CustomerId && r.BillingMonth == run.BillingMonth)
-            .Select(r => new { r.Id, r.CreatedAtUtc })
-            .ToListAsync(cancellationToken);
-        var latest = runs.Max(r => r.CreatedAtUtc);
-        if (run.CreatedAtUtc != latest || runs.Count(r => r.CreatedAtUtc == latest) > 1)
+        if (!await context.IsMonthsLatestAsync(run.CustomerId, run.BillingMonth, run.CreatedAtUtc, cancellationToken))
         {
             return new CommandError(CommandErrorCode.StaleRun,
                 $"The settlement run {request.SettlementRunId} is not the latest run of its customer's month {month} "
