@@ -73,5 +73,7 @@ public sealed class RunEndpoint : MediatorEndpoint<RunQuery, RunItem>
         // {key} is RouteTenancy.KeyParameter, the segment the tenant is resolved from.
         Get("/t/{key}/runs/{id}");
         AllowAnonymous();
+        // Route values and the query string only: no JSON body and no form is read.
+        RequestBinder(new RequestBinder<RunQuery>(BindingSource.RouteValues | BindingSource.QueryParams));
     }
 }
