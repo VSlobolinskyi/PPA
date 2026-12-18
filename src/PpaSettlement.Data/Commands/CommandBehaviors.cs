@@ -75,7 +75,7 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(SettlementDb
             // is lost, the strategy runs the command again. The commands' convention for that: a command whose retry
             // could repeat a write carries a WriteKey, fixed when the command is built, and writes its first record
             // with that key as its id; an attempt that finds that record writes nothing and answers as the first
-            // attempt did. The reading command and the settlement command follow it. The command draws its key, and
+            // attempt did. The reading, settlement and approval commands follow it. The command draws its key, and
             // no caller sets it: the lookup runs through the tenant's filter, so a key a caller chose that is another
             // tenant's row id would pass it and fail on the insert, and the answer would tell that caller the id
             // exists in another tenant (rule T2).
@@ -194,8 +194,8 @@ internal static partial class ConcurrentWriteAnswer
     /// rebuild deleted the draft fails with error 547 on the foreign key <c>Approval.InvoiceId</c>: the answer names the
     /// <c>Invoice</c>. A rebuild that deletes the draft after the approval committed fails with 3960, answered as the
     /// invoicing command's, naming the <c>Invoice</c>. A 547 on that foreign key, the one found in the model, is
-    /// answered whichever statement raised it; a 547 on any other constraint is a bug, not a race, and goes on as
-    /// itself.
+    /// answered for the approval command's insert only; any other 547, from another command or on another
+    /// constraint, is a bug, not a race, and goes on as itself.
     /// </para>
     /// No message names a value, an id or a tenant, and none repeats the database's own text.
     /// </summary>
@@ -220,7 +220,8 @@ internal static partial class ConcurrentWriteAnswer
                 $"Another command's write took a unique key of {record} first; nothing was written. "
                 + "Sent again, the command runs on what the other wrote.");
         }
-        if (SqlErrorIn(exception, ForeignKeyConflict) is { } reference && IsTheApprovalsInvoice(reference, model))
+        if (command == typeof(ApprovalCommand)
+            && SqlErrorIn(exception, ForeignKeyConflict) is { } reference && IsTheApprovalsInvoice(reference, model))
         {
             return new CommandError(CommandErrorCode.ConcurrentWrite,
                 $"Another command's write changed the {nameof(Invoice)} record this command's write refers to first: "
