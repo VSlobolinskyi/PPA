@@ -11,9 +11,9 @@ Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` 
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
 configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
 most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
-later answers 200. A different pause
-comes if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
-ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
+later answers 200. A different pause comes if the month's free allowance runs out: the database then stays paused
+until the next calendar month, no request ends it, and the data routes answer the same 503 (`docs/deployment.md`,
+"The cold start").
 
 ## What it is, and what it is not
 
