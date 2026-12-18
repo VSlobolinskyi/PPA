@@ -6,7 +6,8 @@ public surface (section 2); today `/health`, `/robots.txt` and `/t/{key}/custome
 `tenant-b`) answer, and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the
 **data routes**: only they read the database.
 
-This page gives the resources and what each costs, the vault's demonstration value and how to check it, what the
+This page gives the resources and what each costs, the telemetry, the health check and the data routes' per-address
+limit, the vault's demonstration value and how to check it, what the
 owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements taken on the
 first deploy. The template is `infra/`
 (`AGENTS.md`, "Layout").
@@ -123,6 +124,31 @@ alerts. However, because **Free** and **Shared** sites don't support scale out, 
 automatically". Here it gives the health metric. The pings add 1,440 requests a day to the app. Its idle use, about
 1.2 CPU-seconds an hour ("F1's daily CPU quota"), was measured before the pings and the telemetry existed, so their
 cost is read with the same `CpuTime` commands after the release that adds them.
+
+**The per-address limit on the data routes.** Each client address may send the data routes at most **30 requests in
+each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Pipeline/`). Past that,
+until its window ends, a data route answers **429** with a problem-details body and `Retry-After: 60`, before the
+tenant's key is looked up or the database is read; `/health` and `/robots.txt` are neither limited nor counted.
+
+- **The address counted:** when the connection comes from App Service's front ends, a peer in `10.0.0.0/8`,
+  `172.16.0.0/12` or `192.168.0.0/16`, it is the rightmost `X-Forwarded-For` entry, its port dropped; otherwise, and
+  when that entry is missing or not an address, the connection's own. Which address the front end connects from, and
+  which entry it appends, is measured on the live app (rule R5's Source).
+- **Where the counts live:** in the memory of the app's one instance. F1 runs one, so the limit holds for the whole
+  app, and a restart (a deploy, or App Service moving the app) clears every count.
+- **Finding a 429:** the refused requests are in Application Insights' requests like any other, with result code 429.
+  In the workspace's Logs:
+
+  ```kusto
+  AppRequests | where ResultCode == "429"
+  ```
+
+  or from the command line, with the same `workspace` variable as the saved query's commands above:
+
+  ```sh
+  az monitor log-analytics query --workspace "$workspace" -o table \
+    --analytics-query 'AppRequests | where ResultCode == "429" | summarize count() by Name, bin(TimeGenerated, 1h)'
+  ```
 
 ## The vault's demonstration value
 

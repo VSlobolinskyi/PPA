@@ -151,8 +151,10 @@ public sealed class InvoiceEndpoint : MediatorEndpoint<InvoiceQuery, InvoiceItem
 {
     public override void Configure()
     {
-        // {key} is RouteTenancy.KeyParameter, the segment the tenant is resolved from.
-        Get("/t/{key}/invoices/{id}");
+        // Below /t/{key}/, the data routes' group, which applies the per-address limit; {key} is
+        // RouteTenancy.KeyParameter, the segment the tenant is resolved from.
+        Get("/invoices/{id}");
+        Group<DataRoutes>();
         AllowAnonymous();
         // Route values and the query string only: no JSON body and no form is read.
         RequestBinder(new RequestBinder<InvoiceQuery>(BindingSource.RouteValues | BindingSource.QueryParams));

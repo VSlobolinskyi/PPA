@@ -42,6 +42,9 @@ builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 // /health: liveness only, never the database (rule R4).
 builder.Services.AddHostHealth();
 
+// Each client address limited on the data routes, the address read from App Service's front ends (rule R5).
+builder.Services.AddClientAddressLimit();
+
 // Traces, metrics and logs to Application Insights, only when the platform sets its connection string.
 builder.AddTelemetry();
 
@@ -53,10 +56,16 @@ var app = builder.Build();
 // First, so every response carries X-Robots-Tag: noindex, the exception handler's and the status-code pages' included
 // (rule R4).
 app.UseNoIndex();
+// The client's address, from the front end's X-Forwarded-For, before anything reads it; it answers nothing.
+app.UseClientAddress();
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
-// Routing first, so the tenant is read from the matched route before the endpoint runs.
+// Routing first, so the tenant is read from the matched route before the endpoint runs. Between them, the
+// per-address limit of the data routes (rule R5): it reads the matched endpoint's policy, so it runs after routing,
+// and it refuses before route tenancy looks the tenant's key up and before the endpoint reads the database, so a 429
+// opens no connection.
 app.UseRouting();
+app.UseClientAddressLimit();
 app.UseRouteTenancy();
 app.UseFastEndpoints(config =>
 {
