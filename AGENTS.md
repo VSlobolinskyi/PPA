@@ -26,25 +26,33 @@ The commands and the layout of this repository, for an agent new to it. The rule
 
 ### A route's request
 
-Each property of a route's request type names its one binding source with FastEndpoints' attribute for it: a value
-from the route takes `[RouteParam]`. Without an attribute, FastEndpoints fills a property from every source that names
-it, the JSON body, the route and the query string among them, and a later source wins over an earlier one. The run
-route, `GET /t/{key}/runs/{id}`, was first written without one: `/t/tenant-a/runs/{an id no run has}?id={a real run}`
-answered 200 with the real run, the query string's `id` winning over the route's; a JSON body naming the real run did
-not change the answer. Its request, `RunQuery` in `src/PpaSettlement.Api/Runs/Runs.cs`, now marks `Id` with
-`[RouteParam]`, and `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) proves
-that a query string's `id` is not read: the route answers the path id's 404.
+The rule, for every route whose request type has properties: its endpoint reads route values and the query string
+only, and each property names its one source.
 
-A value from the query string takes `[QueryParam]`, and that alone is not enough: measured on FastEndpoints 9.0.0,
-`[QueryParam]` keeps a route value and a form out, but a JSON body still fills the property, on a GET too, whenever
-the query string does not name it (when both do, the query string wins). So a route with a query value also limits its
-endpoint's binder to route values and the query string, in its `Configure()`:
-`RequestBinder(new RequestBinder<TRequest>(BindingSource.RouteValues | BindingSource.QueryParams))`, which reads no
-body at all. The customer-invoices route, `GET /t/{key}/customers/{id}/invoices?month=yyyy-MM`, is the example:
-`CustomerInvoicesQuery` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs` marks `Id` with `[RouteParam]`
-and `Month` with `[QueryParam]`, its endpoint sets that binder, and `CustomerInvoicesReadEachFieldFromItsSource`
-(`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) proves both: a query string's `id` is not
-read, and a JSON body's `month`, with none in the query string, answers the missing month's 400.
+- In the endpoint's `Configure()`:
+  `RequestBinder(new RequestBinder<TRequest>(BindingSource.RouteValues | BindingSource.QueryParams))`, where `TRequest`
+  is the route's request type and `BindingSource` is FastEndpoints' enum. No JSON body and no form is read.
+- On the request type: a value from the path takes `[RouteParam]`, a value from the query string `[QueryParam]`.
+
+Why both. FastEndpoints otherwise fills a property from every source that names it, a later source winning. Without an
+attribute, the run route's first version answered `/t/tenant-a/runs/{an id no run has}?id={a real run}` with the real
+run: the query string's `id` overrode the route's. With `[QueryParam]` alone, a JSON body filled the property, on a GET
+too, whenever the query string did not name it. That was measured by a probe on FastEndpoints 9.0.0, not kept as a
+test; the tests below hold its outcome.
+
+A missing or malformed value answers the pipeline's 400. A value that does not convert to its property's type (an id
+that is not a GUID) fails at binding; every other check is the request's FluentValidation validator, in the same file
+as the request, which the pipeline (`Pipeline/ValidationBehavior.cs`) runs before the handler.
+
+The examples:
+- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Runs/Runs.cs`, `Id` a `[RouteParam]`.
+  `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) sends another run's id in
+  the query string, then in a JSON body, and gets the path id's 404 each time;
+- the customer-invoices route: `CustomerInvoicesQuery`, `CustomerInvoicesQueryValidator` and
+  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
+  `Month` a `[QueryParam]` that the validator requires as `yyyy-MM`. `CustomerInvoicesReadEachFieldFromItsSource`
+  (`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) gets the path id's 404 with an `id` in the
+  query string, and the missing month's 400 with the month only in a JSON body.
 
 ## Commands
 
