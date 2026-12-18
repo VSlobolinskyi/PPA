@@ -49,6 +49,17 @@ public static class MonthOfReadings
         return (run.Value, invoice.Value);
     }
 
+    /// <summary>The tenant's November drafted (<see cref="DraftAsync"/>) and issued through the approval command.</summary>
+    public static async Task<(Guid Run, Guid Invoice)> IssuedAsync(
+        TestDatabase database, Seeded.TenantIds tenant, CancellationToken cancel)
+    {
+        var draft = await DraftAsync(database, tenant, cancel);
+        await using var host = new CommandHost(database);
+        var approved = await host.SendAsync(new ApprovalCommand(tenant.Id, draft.Invoice, "Approver A (synthetic)"), cancel);
+        Assert.True(approved.Succeeded, approved.ToString());
+        return draft;
+    }
+
     /// <summary>The tenant's sites, by code.</summary>
     public static async Task<Dictionary<string, Guid>> SitesAsync(TestDatabase database, Guid tenant, CancellationToken cancel)
     {

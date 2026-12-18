@@ -193,15 +193,4 @@ public sealed class ImmutableRecordTests(SqlServerFixture sql)
             _ => await read.Approvals.AsNoTracking().SingleAsync(x => x.InvoiceId == invoice, cancel),
         };
     }
-
-    /// <summary>The tenant's November drafted (<see cref="DraftAsync"/>) and issued through the approval command.</summary>
-    private static async Task<(Guid Run, Guid Invoice)> IssuedAsync(
-        TestDatabase database, Seeded.TenantIds tenant, CancellationToken cancel)
-    {
-        var draft = await DraftAsync(database, tenant, cancel);
-        await using var host = new CommandHost(database);
-        var approved = await host.SendAsync(new ApprovalCommand(tenant.Id, draft.Invoice, "Approver A (synthetic)"), cancel);
-        Assert.True(approved.Succeeded, approved.ToString());
-        return draft;
-    }
 }
