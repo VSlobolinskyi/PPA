@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
@@ -55,10 +56,26 @@ public static class Program
         }
         catch (Exception e)
         {
-            // The message names the cause; the connection string, which holds the password, is never printed.
-            await Console.Error.WriteLineAsync($"seed: failed: {e.GetType().Name}: {e.Message}");
+            // The exception's type, and a SQL error's number, only: never a message. On Azure SQL a message can name
+            // the server, the database or the client's address, and the deployment's log is public.
+            await Console.Error.WriteLineAsync(SqlErrorIn(e) is { } sql
+                ? $"seed: failed: {e.GetType().Name} (SQL error {sql.Number})"
+                : $"seed: failed: {e.GetType().Name}");
             return 1;
         }
+    }
+
+    /// <summary>The first <see cref="SqlException"/> in <paramref name="exception"/>'s chain of inner exceptions, if any.</summary>
+    private static SqlException? SqlErrorIn(Exception exception)
+    {
+        for (Exception? e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is SqlException sql)
+            {
+                return sql;
+            }
+        }
+        return null;
     }
 
     private static void Print(SeedStep step) => Console.WriteLine(step.TenantKey is { } tenant
