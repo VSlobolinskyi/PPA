@@ -24,7 +24,8 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
     /// order, the order in which SPEC.md section 2 lists each one's first record (readings, then the run, the invoice,
     /// the approval), each with an input built from the rows there just before it runs, so each one finds what the one
     /// before it wrote. The reading command writes the tenant's whole month, so the settlement command after it must
-    /// succeed, and its run, intervals and allocations are compared as written; each command's answer goes to the
+    /// succeed, and its run, intervals and allocations are compared as written; the invoicing command after it must
+    /// succeed too, so its invoice, lines and tax lines are compared as written; each command's answer goes to the
     /// test's output. A <c>Writer:</c> line naming a writer the code does not have, a record of the model with no such
     /// line, and a command named as no record's writer fail too.
     /// </summary>
@@ -97,10 +98,16 @@ public sealed class RecordWriterTests(SqlServerFixture sql)
                 }
                 var after = await database.TableStatesAsync(cancel);
                 TestContext.Current.TestOutputHelper?.WriteLine($"{type.Name} under {tenant.Key}: {answer}");
-                // The settlement command runs on a complete month, so its writes are compared on a run that wrote them.
+                // The settlement command runs on a complete month, so its writes are compared on a run that wrote them;
+                // the invoicing command on that run, so the three invoice tables are compared after a draft that wrote
+                // them.
                 if (type == typeof(SettlementCommand) && !succeeded)
                 {
                     wrong.Add($"{type.Name} under {tenant.Key}: expected to succeed on the month's readings, answered {answer}");
+                }
+                if (type == typeof(InvoicingCommand) && !succeeded)
+                {
+                    wrong.Add($"{type.Name} under {tenant.Key}: expected to succeed on the month's latest run, answered {answer}");
                 }
                 Compare(before, after, writer!, $"{type.Name} under {tenant.Key} ({answer})", records, writers, wrong);
             }

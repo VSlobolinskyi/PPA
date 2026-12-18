@@ -274,8 +274,10 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
         await using var firstHost = new CommandHost(database, null, meet);
 
         var first = await firstHost.SendAsync(new InvoicingCommand(a.Id, run), cancel);
-        await meet.Other!;
-        var secondResult = await second!;
+        Assert.True(meet.Other is not null, $"The first command never reached its draft query; its answer: {first}");
+        await meet.Other;
+        Assert.True(second is not null, $"The second command was never sent; the first command's answer: {first}");
+        var secondResult = await second;
 
         Assert.False(meet.TimedOut, "The second command did not reach the month's draft query while the first was held.");
         var (winner, loser, won) = first.Succeeded ? (first, secondResult, "the first") : (secondResult, first, "the second");
@@ -343,8 +345,11 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
         await using var host = new CommandHost(database, Quick, hold);
 
         var invoiced = await host.SendAsync(new InvoicingCommand(a.Id, older), cancel);
-        await hold.Other!;
-        var newer = await settling!;
+        Assert.True(hold.Other is not null,
+            $"The invoicing command never reached its query for the month's runs; its answer: {invoiced}");
+        await hold.Other;
+        Assert.True(settling is not null, $"The settlement was never sent; the invoicing command's answer: {invoiced}");
+        var newer = await settling;
 
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"The settlement during the invoicing: completed while held: {(hold.TimedOut ? "no" : "yes")}; "
