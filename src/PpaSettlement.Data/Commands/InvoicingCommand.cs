@@ -28,7 +28,7 @@ public sealed class InvoicingCommandValidator : CommandValidator<InvoicingComman
 /// with the greatest <c>CreatedAtUtc</c> of the customer's month, where two or more runs sharing that instant leave
 /// none the latest (rule I5); otherwise it fails <see cref="CommandErrorCode.StaleRun"/>. A month with an issued
 /// invoice (one with an <c>Approval</c>) fails <see cref="CommandErrorCode.NotYetBuilt"/>: correcting an issued
-/// invoice comes with the approval rules. The month's draft, if any, is deleted with its lines and tax lines (rule I4)
+/// invoice (rule I5) is not built yet. The month's draft, if any, is deleted with its lines and tax lines (rule I4)
 /// and its number kept, so a rebuilt draft keeps its n; with none, n is 1. Each site's month totals are summed by the
 /// database from the run's allocations, by the query the run route shows them with
 /// (<see cref="RunSiteSums.RunSiteSumsAsync"/>), and priced by the money rules (M1-M3): two lines per site, ordered by
@@ -88,8 +88,8 @@ public sealed class InvoicingCommandHandler(SettlementDbContext context, TimePro
         if (invoices.Any(i => i.Issued))
         {
             return new CommandError(CommandErrorCode.NotYetBuilt,
-                $"The customer's month {month} has an issued invoice; correcting an issued invoice comes with the "
-                + "approval rules (SPEC.md rule I5), which are not built yet.");
+                $"The customer's month {month} has an issued invoice; correcting an issued invoice (SPEC.md rule I5) "
+                + "is not built yet.");
         }
         // Two drafts of one month are data the rules do not allow: the exception goes on to the caller.
         var draft = invoices.SingleOrDefault();

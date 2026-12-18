@@ -12,8 +12,8 @@ namespace PpaSettlement.IntegrationTests.Commands;
 /// The invoicing command on a seeded database (SPEC.md section 2, <c>Invoice</c>, <c>InvoiceLine</c>,
 /// <c>InvoiceTaxLine</c> and the Invoicing row; rules I1, I4, I5, I6, M1-M3): a month settled through the commands
 /// and invoiced into one draft priced from its run, an older or tied run refused, the month's draft rebuilt with its
-/// number, a retry and two commands at once leaving one draft, and a month with an issued invoice left to the approval
-/// rules.
+/// number, a retry and two commands at once leaving one draft, and a month with an issued invoice left to its
+/// correction.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -374,9 +374,8 @@ public sealed class InvoicingCommandTests(SqlServerFixture sql)
 
     /// <summary>
     /// A month with an issued invoice: a draft written by the command, then an <c>Approval</c> of it written directly
-    /// as the test's own data. Invoicing the month's latest run
-    /// answers <c>NotYetBuilt</c>, since correcting an issued invoice (rule I5) comes with the approval rules, and
-    /// writes nothing.
+    /// as the test's own data. Invoicing the month's latest run answers <c>NotYetBuilt</c>, since correcting an issued
+    /// invoice (rule I5) is not built yet, and writes nothing.
     /// </summary>
     [Fact]
     public async Task InvoicingAnIssuedMonthIsNotYetBuilt()
