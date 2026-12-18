@@ -8,7 +8,9 @@ Status: in progress: the domain rules, with the commands and the read routes, ar
 rules, draft invoices and their approval are built, and corrections come next. `GET /t/{key}/invoices/{id}` answers
 an invoice's status, `draft`, `issued` or `superseded` (an issued invoice that another issued invoice corrects); once
 issued, its issue date, the JST date of its approval, and the approval's who and when; and its chain, the invoice it
-corrects and the issued invoice that corrects it.
+corrects and the issued invoice that corrects it. `GET /t/{key}/customers/{id}/invoices?month=yyyy-MM` lists a
+month's chain in the order it was made, oldest first, each invoice with its status, its issue date once issued and
+the invoice it corrects.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its

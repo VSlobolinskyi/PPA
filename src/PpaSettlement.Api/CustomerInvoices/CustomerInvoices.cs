@@ -26,11 +26,20 @@ public sealed class CustomerInvoicesQuery : IRequest<IReadOnlyList<CustomerInvoi
     public string? Month { get; init; }
 }
 
-/// <summary>One invoice as the list answers it: its row's id, number, run, time made and total, and its status.</summary>
+/// <summary>
+/// One invoice as the list answers it: its row's id, number, run, time made and total, its status (draft, issued or
+/// superseded), its issue date once issued, and the invoice it corrects.
+/// </summary>
+/// <param name="IssueDate">
+/// The JST date of the approval's <c>ApprovedAtUtc</c> (rule I3), never its UTC date; <c>null</c> for a draft.
+/// </param>
+/// <param name="CorrectsInvoiceId">The issued invoice this one corrects (rule I5), or <c>null</c>.</param>
 public sealed record CustomerInvoiceItem(
     Guid Id,
     string Number,
     string Status,
+    DateOnly? IssueDate,
+    Guid? CorrectsInvoiceId,
     Guid SettlementRunId,
     DateTime CreatedAtUtc,
     decimal TotalYen);
@@ -56,13 +65,15 @@ public sealed class CustomerInvoicesQueryValidator : AbstractValidator<CustomerI
 /// <summary>
 /// Reads the customer and its invoices of the month through the request's <see cref="SettlementDbContext"/>, which the
 /// route's tenant scopes (rule T1), so another tenant's customer is as missing as an id no customer has (rule T2). The
-/// customer, its invoices of the month and whether each has an approval are read in one query, sent as one SQL
-/// statement (<c>AsSingleQuery</c>). Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the
-/// test database has on, a statement at READ COMMITTED reads one snapshot, so a draft the invoicing command rebuilds
-/// meanwhile is listed as it was before the rebuild or after it; a database with it off, under locking READ COMMITTED,
-/// gives no such promise. A customer with no invoice of the month answers an empty list. The invoices are ordered by
-/// when they were made, oldest first, after reading, and by number ordinally where two were made at the same instant:
-/// not by number alone, whose last part is an unpadded count, so ordinal order would put <c>-10</c> before <c>-2</c>.
+/// customer, its invoices of the month, each one's approval time and whether an issued invoice corrects it are read in
+/// one query, sent as one SQL statement (<c>AsSingleQuery</c>); each invoice's status comes from the helper the invoice
+/// route uses. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on,
+/// a statement at READ COMMITTED reads one snapshot, so a draft the invoicing command rebuilds meanwhile is listed as it
+/// was before the rebuild or after it, and the chain's statuses come from one moment; a database with it off, under
+/// locking READ COMMITTED, gives no such promise. A customer with no invoice of the month answers an empty list. The
+/// invoices are ordered by when they were made, oldest first, after reading, so a month's chain is listed in the order
+/// it was made, and by number ordinally where two were made at the same instant: not by number alone, whose last part
+/// is an unpadded count, so ordinal order would put <c>-10</c> before <c>-2</c>.
 /// </summary>
 public sealed class CustomerInvoicesHandler(SettlementDbContext context)
     : IRequestHandler<CustomerInvoicesQuery, IReadOnlyList<CustomerInvoiceItem>>
@@ -86,7 +97,11 @@ public sealed class CustomerInvoicesHandler(SettlementDbContext context)
                     {
                         i.Id,
                         i.Number,
-                        Approved = context.Approvals.Any(a => a.InvoiceId == i.Id),
+                        ApprovedAtUtc = context.Approvals
+                            .Where(a => a.InvoiceId == i.Id)
+                            .Select(a => (DateTime?)a.ApprovedAtUtc)
+                            .FirstOrDefault(),
+                        i.CorrectsInvoiceId,
                         CorrectedByIssued = context.Invoices.Any(
                             x => x.CorrectsInvoiceId == i.Id && context.Approvals.Any(xa => xa.InvoiceId == x.Id)),
                         i.SettlementRunId,
@@ -103,7 +118,14 @@ public sealed class CustomerInvoicesHandler(SettlementDbContext context)
             .OrderBy(i => i.CreatedAtUtc)
             .ThenBy(i => i.Number, StringComparer.Ordinal)
             .Select(i => new CustomerInvoiceItem(
-                i.Id, i.Number, InvoiceStatus.Of(i.Approved, i.CorrectedByIssued), i.SettlementRunId, i.CreatedAtUtc, i.TotalYen))
+                i.Id,
+                i.Number,
+                InvoiceStatus.Of(i.ApprovedAtUtc is not null, i.CorrectedByIssued),
+                i.ApprovedAtUtc is { } approvedAtUtc ? InvoiceStatus.IssueDate(approvedAtUtc) : null,
+                i.CorrectsInvoiceId,
+                i.SettlementRunId,
+                i.CreatedAtUtc,
+                i.TotalYen))
             .ToList();
     }
 }
