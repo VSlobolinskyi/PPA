@@ -9,9 +9,9 @@ the first migration, the tenant taken from the route with a query filter on ever
 the reference data, the read routes `/health`, `/robots.txt`, `/t/{key}/customers` and `/t/{key}/runs/{id}` (a
 settlement run's month totals per site and its surplus), and the four commands: the reading command writes readings by
 version, the settlement command settles a customer's month into one run from the readings in force, refusing a month
-with a missing reading or ratios the rules do not allow, and the invoicing and approval commands are in place and refuse
-with `NotYetBuilt` (a typed error saying their rules are not written yet). The energy rules are built; the money and
-invoice rules follow.
+with a missing reading or ratios the rules do not allow, the invoicing command writes a customer's month's draft invoice
+from its latest run, priced by the money rules, and the approval command is in place and refuses with `NotYetBuilt` (a
+typed error saying its rules are not written yet). The energy and money rules are built; approval follows.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
