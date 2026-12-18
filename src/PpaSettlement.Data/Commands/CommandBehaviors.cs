@@ -208,7 +208,7 @@ internal static partial class ConcurrentWriteAnswer
         }
         if (SqlErrorIn(exception, SnapshotUpdateConflict) is not null)
         {
-            var record = OwnRecordOf(command) is { } name ?$"the {name} record" : "a record";
+            var record = OwnRecordOf(command) is { } name ? $"the {name} record" : "a record";
             return new CommandError(CommandErrorCode.ConcurrentWrite,
                 $"Another command's write changed what this command read after it began, and this command's write of "
                 + $"{record} lost to it; nothing was written. Sent again, the command runs on what the other wrote.");
