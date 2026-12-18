@@ -316,15 +316,20 @@ and writes nothing, never with the database's own error.
 
 **R5. Each client address is limited on the data routes.**
 - Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
-  fixed window of 60 seconds, counted per address, and queue none. Past that, until the window ends, a data route
-  answers 429 with a problem-details body and `Retry-After` the seconds left of the window, rounded up to a whole
-  second, without reading the database; rule R4's `X-Robots-Tag` is on it, as on every response. `/health` and
-  `/robots.txt` are not limited and do not count.
-  - A request's client address, when the connection comes from a peer on the networks of App Service's front ends
-    (which terminate TLS before the app), is the rightmost `X-Forwarded-For` entry; an entry to its left, which a
-    client can write, never chooses the address a request is counted under. A request from any other peer is counted
-    under the connection's own address, and requests with no address at all share one count, limited like any other.
-- Invariant: no client address is answered more than 30 data-route requests in one window; a 429 opens no database
+  fixed window of 60 seconds, counted per address, and queue none. Every request to a data route counts, whatever it
+  answers. The limit is decided before the tenant's key is looked up or anything reads the database. Past it, until
+  the window ends, a data route answers 429 with a problem-details body and `Retry-After: 60`, the window's length and
+  the most a caller waits; rule R4's `X-Robots-Tag` is on it, as on every response. `/health` and `/robots.txt` are
+  not limited and do not count.
+  - App Service's front ends are the load balancers that terminate TLS before the app [APPSVC-CONTAINER],
+    [APPSVC-NET]; a peer on their networks is one in the private ranges `10.0.0.0/8`, `172.16.0.0/12` and
+    `192.168.0.0/16`, which App Service's page gives for trusting its load balancer [APPSVC-NET]. When the
+    connection comes from such a peer, a request's client address is the rightmost `X-Forwarded-For` entry, its port,
+    if it has one, dropped [ASPNET-PROXY]; an entry to its left, which a client can write, never chooses the address
+    a request is counted under. A request from such a peer whose rightmost entry is missing or not an address is
+    counted under the connection's own address, as is a request from any other peer; requests with no address at all
+    share one count, limited like any other.
+- Invariant: no client address is admitted more than 30 data-route requests in one window; a 429 opens no database
   connection; `/health` and `/robots.txt` never answer 429.
 - Prevents: one anonymous caller spending the database's monthly allowance with a burst of repeated reads, and a
   caller escaping its limit by writing its own `X-Forwarded-For`. Outside the bound:
@@ -338,26 +343,26 @@ and writes nothing, never with the database's own error.
     **Shared** sites don't support scale out" (`docs/deployment.md`, "App Service's health check");
   - what follows each of these is the owner's e-mail at half the month's allowance (`docs/deployment.md`, the alert's
     row of the resources table) and, once the allowance is spent, rule R4's 503.
-- Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route), `EachClientIpHasItsOwnLimit`,
+- Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route: the status, `Retry-After`, `X-Robots-Tag`
+  and the problem-details body), `EachClientIpHasItsOwnLimit`,
   `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` (`/health` and `/robots.txt`).
 - Source: design choice, because the live URL has no sign-in (section 11) and the database is a free tier with a
   monthly allowance (rule R4), with ASP.NET Core's built-in rate limiter. The count is per address, not per tenant
   key, which is public in the URL, so a caller could walk through the keys. The numbers fit the service's own
-  callers, each read one request: the deployment's smoke test of the live URL sends at most 6 data requests (5, and
-  one sent again while the database wakes), a release's read of both tenants' chains at most 20, and a person
-  following the routes a few a minute. A lower limit would make that release read wait out a window; a higher one
-  serves no reader better and lets one address spend more. Callers behind one shared address, such as an office
-  network or a mobile carrier, share its 30: a known cost. No queue, because a queued request still reads the
-  database later, so a queue delays the spend without bounding it, and holds requests in the one small instance. A
-  fixed window makes `Retry-After` exact; its cost is that one address can send up to 60 within seconds across the end
-  of one window and the start of the next. On the header: of Microsoft's App Service pages, read 2026-12-18,
-  [Configure a custom container](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container) says
-  "App Service terminates TLS at the front ends", and neither it nor
-  [Configure ASP.NET Core apps](https://learn.microsoft.com/en-us/azure/app-service/configure-language-dotnetcore)
-  says whether the front end sets `X-Forwarded-For` or appends to it. ASP.NET Core's page
-  ([Configure ASP.NET Core to work with proxy servers and load balancers](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0),
-  read 2026-12-18) says its forwarded headers middleware "processes headers in reverse order from right to left",
-  and with its default forward limit "only the rightmost value from the headers is processed".
+  callers, each read one request: the deployment's smoke test of the live URL sends one data request today, and at
+  most 6 once it reads the invoices too (5, and one sent again while the database wakes), a release's read of both
+  tenants' chains at most 20, and a person following the routes a few a minute. A lower limit would make that
+  release read wait out a window; a higher one serves no reader better and lets one address spend more. Callers
+  behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
+  because a queued request still reads the database later, so a queue delays the spend without bounding it, and
+  holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
+  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's whole length as its retry time
+  [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App Service's [APPSVC-NET], though
+  ASP.NET Core's page has no fixed range for App Service and says not to guess [ASPNET-PROXY]. The forwarded headers
+  middleware reads the header from right to left, the rightmost entry first [ASPNET-PROXY]. That the rightmost entry
+  is the caller's address rests on the front end setting `X-Forwarded-For` or appending to it, which Microsoft's pages
+  do not state [APPSVC-CONTAINER], [APPSVC-NET]; it is measured on the live app when the limiter's code lands, and
+  the result is recorded here.
 
 ## 3. Time
 
@@ -768,7 +773,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 ## 12. Sources
 
-Each was opened and read on 2026-12-10. Labels are cited in the rules above. English lines are the agents'
+Each was opened and read on 2026-12-10. The entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW], were
+opened and read on 2026-12-18. Labels are cited in the rules above. English lines are the agents'
 readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
 PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
 where the source breaks lines.
@@ -914,3 +920,41 @@ settlement body.
 
 - **[ELX]** In English; no reading needed.
   - Quote: "Consumption could be lost in the rounding process"
+
+**Microsoft Learn, Configure a custom container for Azure App Service** (updated 2026-12-18),
+https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container.
+
+- **[APPSVC-CONTAINER]** "Detect HTTPS session". In English; no reading needed.
+  - Quote: "App Service terminates TLS at the front ends."
+
+**Microsoft Learn, Configure ASP.NET Core apps - Azure App Service** (updated 2026-11-25),
+https://learn.microsoft.com/en-us/azure/app-service/configure-language-dotnetcore.
+
+- **[APPSVC-NET]** "Detect HTTPS session".
+  - Quote: "In App Service, TLS termination happens at the network load balancers."
+  - Quote: "Add private IP address ranges to the known networks, so that the middleware can trust the App Service load
+    balancer."
+  - Quote, the code's comment and ranges: "These three subnets encapsulate the applicable Azure subnets. At the
+    moment, it's not possible to narrow it down further." `::ffff:10.0.0.0` /104, `::ffff:192.168.0.0` /112,
+    `::ffff:172.16.0.0` /108.
+  - Reading: the ranges are the IPv4-mapped IPv6 forms of `10.0.0.0/8`, `192.168.0.0/16` and `172.16.0.0/12`.
+
+**Microsoft Learn, Configure ASP.NET Core to work with proxy servers and load balancers** (ASP.NET Core 10, updated
+2026-12-11), https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0.
+
+- **[ASPNET-PROXY]** "Forwarded headers", "Forward the scheme for Linux and non-IIS reverse proxies" and
+  "Troubleshoot". In English; no reading needed.
+  - Quote: "This parameter might contain IP addresses and, optionally, port numbers."
+  - Quote: "If there are multiple values in a given header, forwarded headers middleware processes headers in reverse
+    order from right to left. The default `ForwardLimit` is `1` (one), so only the rightmost value from the headers
+    is processed unless the value of `ForwardLimit` is increased."
+  - Quote: "Azure App Service doesn't have a universal proxy IP address or CIDR range to add to `KnownProxies` or
+    `KnownNetworks`." and "Don't guess addresses or clear both lists by default".
+
+**.NET runtime, `FixedWindowRateLimiter.cs`** (branch `release/10.0`),
+https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs.
+
+- **[RUNTIME-FW]** `CreateFailedWindowLease`.
+  - Quote: `int replenishWindow = Math.Max(replenishAmount / _options.PermitLimit, 1);` and
+    `return new FixedWindowLease(false, TimeSpan.FromTicks(_options.Window.Ticks * replenishWindow));`
+  - Reading: a refused request for one permit, with no queue, gets one whole window as its retry time.
