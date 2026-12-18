@@ -35,6 +35,17 @@ not change the answer. Its request, `RunQuery` in `src/PpaSettlement.Api/Runs/Ru
 `[RouteParam]`, and `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) proves
 that a query string's `id` is not read: the route answers the path id's 404.
 
+A value from the query string takes `[QueryParam]`, and that alone is not enough: measured on FastEndpoints 9.0.0,
+`[QueryParam]` keeps a route value and a form out, but a JSON body still fills the property, on a GET too, whenever
+the query string does not name it (when both do, the query string wins). So a route with a query value also limits its
+endpoint's binder to route values and the query string, in its `Configure()`:
+`RequestBinder(new RequestBinder<TRequest>(BindingSource.RouteValues | BindingSource.QueryParams))`, which reads no
+body at all. The customer-invoices route, `GET /t/{key}/customers/{id}/invoices?month=yyyy-MM`, is the example:
+`CustomerInvoicesQuery` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs` marks `Id` with `[RouteParam]`
+and `Month` with `[QueryParam]`, its endpoint sets that binder, and `CustomerInvoicesReadEachFieldFromItsSource`
+(`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) proves both: a query string's `id` is not
+read, and a JSON body's `month`, with none in the query string, answers the missing month's 400.
+
 ## Commands
 
 Requirements: the .NET SDK 10.0.405 or a later patch of the 10.0.4xx band (`global.json` rolls forward to the newest
