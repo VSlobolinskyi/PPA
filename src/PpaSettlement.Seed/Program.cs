@@ -1,13 +1,14 @@
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Seed;
 
 /// <summary>
-/// The seed job's console entry point: writes the reference data once, through <see cref="ReferenceDataSeed"/>, to
-/// the migrated database the environment names. Exit codes: 0 written or a tenant already there, 1 a failure, 2 no
-/// connection string.
+/// The seed job's console entry point: runs <see cref="SeedChain"/> on the migrated database the environment names,
+/// which writes the reference data once and then each tenant's chain through the four commands, and prints one line
+/// per step. Exit codes: 0 written or a tenant already there, 1 a failure, 2 no connection string.
 /// </summary>
 public static class Program
 {
@@ -35,20 +36,32 @@ public static class Program
 
         try
         {
-            // Retried while the database wakes, for about two minutes (RetryPolicy.Seed).
-            await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
-                .UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System).Options);
-            var result = await ReferenceDataSeed.RunAsync(context, cancel.Token);
-            Console.WriteLine(result == SeedResult.Written
-                ? "seed: reference data written"
-                : "seed: the database already holds a tenant; nothing written");
+            // Each command in a scope of its own, on a context retried while the database wakes, for about two
+            // minutes (RetryPolicy.Seed), so a deadlock's victim is run again by the command's own frame.
+            var services = new ServiceCollection();
+            services.AddDbContext<SettlementDbContext>(options =>
+                options.UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System));
+            services.AddSettlementCommands();
+            await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+            await SeedChain.RunAsync(provider.GetRequiredService<IServiceScopeFactory>(), Print, cancel.Token);
             return 0;
+        }
+        catch (SeedStepFailedException e)
+        {
+            await Console.Error.WriteLineAsync(
+                $"seed: {e.TenantKey} {e.Step} failed: {e.Error}; the steps before it are written");
+            return 1;
         }
         catch (Exception e)
         {
             // The message names the cause; the connection string, which holds the password, is never printed.
-            await Console.Error.WriteLineAsync($"seed: nothing written: {e.GetType().Name}: {e.Message}");
+            await Console.Error.WriteLineAsync($"seed: failed: {e.GetType().Name}: {e.Message}");
             return 1;
         }
     }
+
+    private static void Print(SeedStep step) => Console.WriteLine(step.TenantKey is { } tenant
+        ? $"seed: {tenant} {step.Step}: {step.Result}"
+        : $"seed: {step.Step}: {step.Result}");
 }

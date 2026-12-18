@@ -90,8 +90,10 @@ dotnet test PpaSettlement.slnx
 dotnet test PpaSettlement.slnx --filter Kind=<kind>
 ```
 
-The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios) to a SQL Server
-2022 database that the migrations have built, and reads its connection string from the environment variable
+The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios), then each
+tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
+corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that the migrations
+have built, and reads its connection string from the environment variable
 `ConnectionStrings__Settlement`. Its value holds a password: never commit it, print it or write it into a file.
 `AGENTS.md`, "The database and the seed job", gives the steps: setting the variables without typing a value on a
 command line, applying the migrations with `sqlcmd`, then:

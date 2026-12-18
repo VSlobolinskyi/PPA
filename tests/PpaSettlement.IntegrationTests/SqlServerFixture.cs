@@ -25,16 +25,16 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public string ConnectionString => _container.GetConnectionString();
 
     /// <summary>
-    /// The database the tests share, migrated and written by the seed job when the container starts (SPEC.md section
-    /// 2: the seed job runs at the start of each integration test fixture). A test that writes, or needs an empty
-    /// database, makes its own <see cref="TestDatabase"/> instead.
+    /// The database the tests share, migrated and written by the whole seed job when the container starts, the
+    /// reference data and each tenant's chain (SPEC.md section 2: the seed job runs at the start of each integration
+    /// test fixture). A test that writes, or needs an empty database, makes its own <see cref="TestDatabase"/> instead.
     /// </summary>
     public TestDatabase Seeded { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
-        Seeded = await TestDatabase.SeededAsync(this, "seeded", CancellationToken.None);
+        Seeded = await TestDatabase.ChainSeededAsync(this, "seeded", CancellationToken.None);
     }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
