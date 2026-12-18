@@ -255,6 +255,30 @@ public sealed class ClientAddressLimitTests(SqlServerFixture sql)
         Assert.Equal(StatusCodes.Status200OK, (await SendAsync(host, Customers, FrontEnd, "192.0.2.1", cancel)).Response.StatusCode);
     }
 
+    /// <summary>
+    /// A loopback peer, which ASP.NET Core trusts by default, is a peer like any other outside the three ranges: its
+    /// requests, in either loopback form, are counted under its own address, whatever entry each writes.
+    /// </summary>
+    [Fact]
+    public async Task LoopbackPeerIsCountedUnderItsOwnAddress()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "limit-loopback", cancel);
+        await using var factory = new WebApplicationFactory<Program>();
+        await using var host = new DatabaseActivity().Host(factory, database);
+
+        foreach (var peer in new[] { "127.0.0.1", "::1" })
+        {
+            for (var i = 0; i < ClientAddressLimit.PermitLimit; i++)
+            {
+                var admitted = await SendAsync(host, Customers, peer, $"198.51.100.{i + 1}", cancel);
+                Assert.Equal(StatusCodes.Status200OK, admitted.Response.StatusCode);
+            }
+
+            Assert.Equal(StatusCodes.Status429TooManyRequests, (await SendAsync(host, Customers, peer, "198.51.100.99", cancel)).Response.StatusCode);
+        }
+    }
+
     /// <summary>Sends the limit's 30 data requests from <paramref name="peer"/>, each answered 200.</summary>
     private static async Task SpendTheLimitAsync(
         WebApplicationFactory<Program> host, string path, string peer, CancellationToken cancel)
