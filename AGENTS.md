@@ -9,7 +9,7 @@ The commands and the layout of this repository, for an agent new to it. The rule
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules without dependencies: the JST half-hour and billing-month time model (`Time/`), the energy allocation rules of `SPEC.md` section 4 (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
 | `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
-| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route |
+| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route, each request's properties bound as "A route's request" below says |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job, a console run with `ConnectionStrings__Source` and `ConnectionStrings__Target` in its environment: it refuses unless both databases stand at its own last migration and the target holds no row, copies every table of the model in foreign-key order inside one transaction on the target (`CopyPlan.cs`: the order read from the model, each cycle of foreign keys broken at its nullable key and set in a second pass), and compares each table's row count and SHA-256 (each row's JSON hashed, the hashes joined in key order and hashed again) on both sides before and after the commit (`DatabaseMove.cs`); a retry that finds the target filled after its commit started, whose answer was lost, compares instead of refusing. Exit codes: 0 every table equal; 1 a table differs, nothing committed; 2 refused, nothing written; 3 another failure, nothing committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or found a difference |
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, anchor, model conformance |
@@ -23,6 +23,17 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
 | `tools/git-leak-scan/` | The leak scan the hooks and CI run |
 | `Directory.Packages.props` | Every package's exact version, set once |
+
+### A route's request
+
+Each property of a route's request type names its one binding source with FastEndpoints' attribute for it: a value
+from the route takes `[RouteParam]`. Without an attribute, FastEndpoints fills a property from every source that names
+it, the JSON body, the route and the query string among them, and a later source wins over an earlier one. The run
+route, `GET /t/{key}/runs/{id}`, was first written without one: `/t/tenant-a/runs/{an id no run has}?id={a real run}`
+answered 200 with the real run, the query string's `id` winning over the route's; a JSON body naming the real run did
+not change the answer. Its request, `RunQuery` in `src/PpaSettlement.Api/Runs/Runs.cs`, now marks `Id` with
+`[RouteParam]`, and `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) proves
+that a query string's `id` is not read: the route answers the path id's 404.
 
 ## Commands
 
