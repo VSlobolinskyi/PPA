@@ -4,23 +4,14 @@ A multi-tenant corporate-PPA settlement service: it allocates a solar plant's ha
 sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
 public sources, with synthetic data; not a production billing system.
 
-Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records with
-the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job writing
-the reference data, the read routes `/health`, `/robots.txt`, `/t/{key}/customers`, `/t/{key}/runs/{id}` (a
-settlement run's month totals per site and its surplus), `/t/{key}/invoices/{id}` (an invoice's seller, period, buyer,
-lines, tax lines and status) and `/t/{key}/customers/{id}/invoices?month=yyyy-MM` (a customer's invoices of a month),
-and the four commands: the reading command writes readings by
-version, the settlement command settles a customer's month into one run from the readings in force, refusing a month
-with a missing reading or ratios the rules do not allow, the invoicing command writes a customer's month's draft invoice
-from its latest run, priced by the money rules, and the approval command is in place and refuses with `NotYetBuilt` (a
-typed error saying its rules are not written yet). The energy and money rules are built; approval follows.
+Status: in progress: the domain rules, with the commands and the read routes, are in `SPEC.md`; the energy and money
+rules and draft invoices are built, and approval comes next.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
 configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
 most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
-later answers 200; v0.2.0 answered that first request 404 "No Tenant has the key ..." instead, and v0.3.0 answered it
-500 when SqlClient's 15-second connect timeout ended its connect before the 20 seconds were up. A different pause
+later answers 200. A different pause
 comes if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
 ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
 
@@ -120,10 +111,3 @@ code's formula; one pinned run per tenant whose outputs change only in a pull re
 `SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
 property, anchor, integration and model-conformance kinds; the pinned-run and isolation tests come with the rules they
 check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
-
-## Dates
-
-| Milestone | Date |
-|---|---|
-| `SPEC.md` approved | 2026-12-11 |
-| Live URL first works | 2026-12-16 |
