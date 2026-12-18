@@ -229,7 +229,10 @@ again, it runs on what the other wrote (a reading command writes its values at t
 A command chosen as the victim of a deadlock with another command's write is run again from the start, in a new
 transaction, where the program running it retries the database's transient errors (the seed job does, for about two
 minutes in all); where it is not run again (a program that does not retry, or its retries spent) it fails with
-`ConcurrentWrite` and writes nothing, never with the database's own error.
+`ConcurrentWrite` and writes nothing, never with the database's own error. An approval and an invoicing command that
+rebuilds the same draft, sent at once: the later of the two fails with `ConcurrentWrite` and writes nothing; sent
+again, an approval whose draft was rebuilt finds no such invoice (`NotFound`), and an invoicing command whose draft
+was approved corrects the issued invoice (rule I5).
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
