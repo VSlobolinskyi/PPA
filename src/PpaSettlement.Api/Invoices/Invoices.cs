@@ -18,14 +18,28 @@ public sealed class InvoiceQuery : IRequest<InvoiceItem>
 
 /// <summary>
 /// An invoice as the route answers it: its row (number, billing month as <c>yyyy-MM</c>, the run it prices, when it was
-/// made, its total), its status, the items of rule I2 a draft has (the seller, the period, the buyer; each line's
-/// description and each rate's taxable amount and tax are in its lines and tax lines), its lines ordered by site code
-/// and kind, and its tax lines by rate.
+/// made, its total), its status, its issue date and approval once issued, its place in the correction chain (the
+/// invoice it corrects, and the issued invoice that corrects it), the items of rule I2 (the seller, the period, the
+/// buyer; each line's description and each rate's taxable amount and tax are in its lines and tax lines), its lines
+/// ordered by site code and kind, and its tax lines by rate.
 /// </summary>
+/// <param name="IssueDate">
+/// The JST date of the approval's <c>ApprovedAtUtc</c> (rule I3), never its UTC date; <c>null</c> for a draft.
+/// </param>
+/// <param name="Approval">Who issued the invoice and when; <c>null</c> for a draft.</param>
+/// <param name="CorrectsInvoiceId">The issued invoice this one corrects (rule I5), or <c>null</c>.</param>
+/// <param name="CorrectedByInvoiceId">
+/// The issued invoice that corrects this one, which makes it superseded, or <c>null</c>: a correction still a draft is
+/// not counted.
+/// </param>
 public sealed record InvoiceItem(
     Guid Id,
     string Number,
     string Status,
+    DateOnly? IssueDate,
+    InvoiceApproval? Approval,
+    Guid? CorrectsInvoiceId,
+    Guid? CorrectedByInvoiceId,
     string BillingMonth,
     Guid SettlementRunId,
     DateTime CreatedAtUtc,
@@ -35,6 +49,9 @@ public sealed record InvoiceItem(
     InvoiceBuyer Buyer,
     IReadOnlyList<InvoiceLineItem> Lines,
     IReadOnlyList<InvoiceTaxLineItem> TaxLines);
+
+/// <summary>An issued invoice's approval: the approver's name as given, and the instant, in UTC (rule I3).</summary>
+public sealed record InvoiceApproval(string ApprovedBy, DateTime ApprovedAtUtc);
 
 /// <summary>The seller: the route's tenant's legal name and registration number (rule I2, item 1).</summary>
 public sealed record InvoiceSeller(string LegalName, string RegistrationNumber);
@@ -63,7 +80,7 @@ public sealed record InvoiceTaxLineItem(int TaxRatePercent, decimal TaxableAmoun
 
 /// <summary>
 /// An invoice's status, derived, never stored (SPEC.md section 2, <c>Invoice</c>): draft without an <c>Approval</c>,
-/// issued with one. The status an issued invoice has once another corrects it comes with the approval command.
+/// issued with one, superseded when another issued invoice corrects it. Both invoice routes derive it here.
 /// </summary>
 public static class InvoiceStatus
 {
@@ -71,19 +88,30 @@ public static class InvoiceStatus
 
     public const string Issued = "issued";
 
-    /// <summary>The status of an invoice that has, or has not, an approval.</summary>
-    public static string Of(bool approved) => approved ? Issued : Draft;
+    public const string Superseded = "superseded";
+
+    /// <summary>
+    /// The status of an invoice that has, or has not, an approval, and that an issued invoice does, or does not,
+    /// correct. A correction still a draft leaves the invoice it corrects issued.
+    /// </summary>
+    public static string Of(bool approved, bool correctedByIssued) =>
+        !approved ? Draft : correctedByIssued ? Superseded : Issued;
+
+    /// <summary>The issue date of an invoice approved at <paramref name="approvedAtUtc"/>: that instant's JST date.</summary>
+    public static DateOnly IssueDate(DateTime approvedAtUtc) => DateOnly.FromDateTime(approvedAtUtc + Jst.Offset);
 }
 
 /// <summary>
 /// Reads the invoice through the request's <see cref="SettlementDbContext"/>, which the route's tenant scopes (rule T1),
 /// so another tenant's invoice is as missing as an id no invoice has (rule T2). The invoice, its seller and buyer, its
-/// lines, its tax lines and whether it has an approval are read in one query, sent as one SQL statement
-/// (<c>AsSingleQuery</c>). The invoicing command deletes and rebuilds a month's draft. Under READ_COMMITTED_SNAPSHOT,
-/// which Azure SQL Database has on by default and the test database has on, a statement at READ COMMITTED reads one
-/// snapshot, so the answer is the draft before a rebuild or after it, never a header from one and lines from the other;
-/// a database with it off, under locking READ COMMITTED, could answer a header without its lines. The lines are
-/// ordered by site code ordinally after reading, as the run route orders its sites.
+/// lines, its tax lines, its approval and the issued invoice that corrects it, if any, are read in one query, sent as
+/// one SQL statement (<c>AsSingleQuery</c>); the filter scopes each of these reads, so a correction is looked for in
+/// the route's tenant only. The invoicing command deletes and rebuilds a month's draft, and the approval command issues
+/// one. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on, a
+/// statement at READ COMMITTED reads one snapshot, so the answer is the draft before a rebuild or after it, never a
+/// header from one and lines from the other, and its status, issue date and correction come from the same moment; a
+/// database with it off, under locking READ COMMITTED, could answer a header without its lines. The lines are ordered
+/// by site code ordinally after reading, as the run route orders its sites.
 /// </summary>
 public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandler<InvoiceQuery, InvoiceItem>
 {
@@ -93,6 +121,7 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
                 from i in context.Invoices.AsNoTracking()
                 join t in context.Tenants on i.TenantId equals t.Id
                 join c in context.Customers on i.CustomerId equals c.Id
+                from a in context.Approvals.Where(a => a.InvoiceId == i.Id).DefaultIfEmpty()
                 where i.Id == request.Id
                 select new
                 {
@@ -102,7 +131,12 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
                     i.SettlementRunId,
                     i.CreatedAtUtc,
                     i.TotalYen,
-                    Approved = context.Approvals.Any(a => a.InvoiceId == i.Id),
+                    i.CorrectsInvoiceId,
+                    Approval = a == null ? null : new InvoiceApproval(a.ApprovedBy, a.ApprovedAtUtc),
+                    CorrectedByInvoiceId = context.Invoices
+                        .Where(x => x.CorrectsInvoiceId == i.Id && context.Approvals.Any(xa => xa.InvoiceId == x.Id))
+                        .Select(x => (Guid?)x.Id)
+                        .FirstOrDefault(),
                     t.LegalName,
                     t.RegistrationNumber,
                     BuyerName = c.Name,
@@ -125,7 +159,11 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
         return new InvoiceItem(
             invoice.Id,
             invoice.Number,
-            InvoiceStatus.Of(invoice.Approved),
+            InvoiceStatus.Of(invoice.Approval is not null, invoice.CorrectedByInvoiceId is not null),
+            invoice.Approval is { } approval ? InvoiceStatus.IssueDate(approval.ApprovedAtUtc) : null,
+            invoice.Approval,
+            invoice.CorrectsInvoiceId,
+            invoice.CorrectedByInvoiceId,
             invoice.BillingMonth.ToString("yyyy-MM", CultureInfo.InvariantCulture),
             invoice.SettlementRunId,
             invoice.CreatedAtUtc,
@@ -144,8 +182,9 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
 }
 
 /// <summary>
-/// <c>GET /t/{key}/invoices/{id}</c>: 200 with the invoice's items, lines, tax lines and status; 404 for a key no
-/// tenant has, and for an id no invoice of the route's tenant has; 400 for an id that is not a GUID.
+/// <c>GET /t/{key}/invoices/{id}</c>: 200 with the invoice's items, lines, tax lines, status, issue date, approval and
+/// correction chain; 404 for a key no tenant has, and for an id no invoice of the route's tenant has; 400 for an id
+/// that is not a GUID.
 /// </summary>
 public sealed class InvoiceEndpoint : MediatorEndpoint<InvoiceQuery, InvoiceItem>
 {

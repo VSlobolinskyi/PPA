@@ -16,9 +16,10 @@ namespace PpaSettlement.IntegrationTests;
 
 /// <summary>
 /// <c>GET /t/{key}/invoices/{id}</c> on a database where each tenant's November is settled and invoiced (SPEC.md
-/// section 2, the public deployment and <c>Invoice</c>; rules I2, T1, T2): a draft's items, lines and tax lines match
-/// its rows, its status follows its approval, another tenant's invoice is missing as an unknown id is, the id is the
-/// route's only, and an id that is not a GUID is refused.
+/// section 2, the public deployment and <c>Invoice</c>; rules I2, I3, I5, T1, T2): a draft's items, lines and tax lines
+/// match its rows, its status follows its approval, an issued invoice shows its items, its issue date in JST and its
+/// approval, a correction chain answers each invoice's status and links, another tenant's invoice is missing as an
+/// unknown id is, the id is the route's only, and an id that is not a GUID is refused.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -27,8 +28,8 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
     /// <summary>The properties an invoice's answer has, in the order the API writes them.</summary>
     private static readonly string[] InvoiceProperties =
     [
-        "id", "number", "status", "billingMonth", "settlementRunId", "createdAtUtc", "totalYen",
-        "seller", "period", "buyer", "lines", "taxLines",
+        "id", "number", "status", "issueDate", "approval", "correctsInvoiceId", "correctedByInvoiceId",
+        "billingMonth", "settlementRunId", "createdAtUtc", "totalYen", "seller", "period", "buyer", "lines", "taxLines",
     ];
 
     private static readonly string[] LineProperties =
@@ -40,7 +41,7 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
     /// Rule I2's draft half: tenant A's November, written, settled and invoiced through the commands, answers 200 as a
     /// draft with the seller's legal name and registration number, the billing month as a period, the buyer's name,
     /// and the lines, tax lines and total equal to the rows this test reads itself from the three invoice tables. None
-    /// of the six items is empty. The issue date, which only an issued invoice has, is the approval's.
+    /// of the six items is empty. A draft has no issue date and no approval, and corrects and is corrected by none.
     /// </summary>
     [Fact]
     public async Task DraftInvoiceShowsItsItems()
@@ -76,6 +77,10 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
             (expected.Id, expected.Number, "2026-11", expected.SettlementRunId, expected.CreatedAtUtc, expected.TotalYen),
             (answered.Id, answered.Number, answered.BillingMonth, answered.SettlementRunId, answered.CreatedAtUtc, answered.TotalYen));
         Assert.Equal(InvoiceStatus.Draft, answered.Status);
+        Assert.Null(answered.IssueDate);
+        Assert.Null(answered.Approval);
+        Assert.Null(answered.CorrectsInvoiceId);
+        Assert.Null(answered.CorrectedByInvoiceId);
         Assert.Equal(new InvoiceSeller("Example Retail A (synthetic)", "T0000000000001"), answered.Seller);
         Assert.Equal(new InvoicePeriod(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)), answered.Period);
         Assert.Equal(new InvoiceBuyer("Sample Buyer A (synthetic)"), answered.Buyer);
@@ -249,6 +254,146 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
         Assert.NotNull(issued);
         Assert.Equal(InvoiceStatus.Issued, issued.Status);
     }
+
+    /// <summary>
+    /// Rule I2: an issued invoice shows the six items. Tenant A's November on this test's own database, written,
+    /// settled, invoiced and approved through the commands, answers 200 as <c>issued</c>, with its issue date, the
+    /// approval as its row holds it, and none of the six items empty: the seller's name and registration number, the
+    /// period, each line's description, each rate's taxable amount and tax, and the buyer's name.
+    /// </summary>
+    [Fact]
+    public async Task IssuedInvoiceHasQualifiedItems()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "inv_issued", cancel);
+        var a = invoices.A;
+        var (_, invoice) = await MonthOfReadings.DraftAsync(database, a, cancel);
+        await using (var commands = new CommandHost(database))
+        {
+            var approved = await commands.SendAsync(new ApprovalCommand(a.Id, invoice, InvoicedMonths.Approver), cancel);
+            Assert.True(approved.Succeeded, approved.ToString());
+        }
+        Approval row;
+        await using (var read = database.NewContext(a.Id))
+        {
+            row = await read.Approvals.AsNoTracking().SingleAsync(x => x.InvoiceId == invoice, cancel);
+        }
+        await using var host = new SeededHost(database.ConnectionString);
+        using var client = host.CreateClient();
+
+        var answered = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{invoice}", cancel);
+
+        Assert.NotNull(answered);
+        Assert.Equal(InvoiceStatus.Issued, answered.Status);
+        Assert.Equal(new InvoiceApproval(InvoicedMonths.Approver, row.ApprovedAtUtc), answered.Approval);
+        Assert.Equal(DateOnly.FromDateTime(row.ApprovedAtUtc.AddHours(9)), answered.IssueDate);
+        Assert.Null(answered.CorrectsInvoiceId);
+        Assert.Null(answered.CorrectedByInvoiceId);
+
+        Assert.False(string.IsNullOrWhiteSpace(answered.Seller.LegalName));
+        Assert.False(string.IsNullOrWhiteSpace(answered.Seller.RegistrationNumber));
+        Assert.Equal(new InvoicePeriod(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)), answered.Period);
+        Assert.Equal(6, answered.Lines.Count);
+        Assert.All(answered.Lines, l => Assert.False(string.IsNullOrWhiteSpace(l.Description)));
+        Assert.NotEmpty(answered.TaxLines);
+        Assert.All(answered.TaxLines, t => Assert.True(t.TaxableAmountYen > 0 && t.TaxYen > 0 && t.TaxRatePercent > 0));
+        Assert.False(string.IsNullOrWhiteSpace(answered.Buyer.Name));
+    }
+
+    /// <summary>
+    /// Rule I3: "the issue date shown is the JST date of <c>ApprovedAtUtc</c>". An approval written as this test's
+    /// own data at 2026-12-01T15:30:00Z, which is 2026-12-02T00:30 in JST, answers the issue date 2026-12-02, not the
+    /// UTC date 2026-12-01, and the approval's instant as written, in UTC. The invoice is a May draft of its own.
+    /// </summary>
+    [Fact]
+    public async Task IssueDateIsTheApprovalsJstDate()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(invoices.Database.ConnectionString);
+        using var client = host.CreateClient();
+        var may = await invoices.WriteInvoiceAsync(new DateOnly(2026, 5, 1), cancel);
+        var approvedAt = new DateTime(2026, 12, 1, 15, 30, 0, DateTimeKind.Utc);
+        await invoices.ApproveAsync(may, approvedAt, cancel);
+
+        using var response = await client.GetAsync($"/t/tenant-a/invoices/{may}", cancel);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel)))
+        {
+            Assert.Equal("2026-12-02", body.RootElement.GetProperty("issueDate").GetString());
+            var approval = body.RootElement.GetProperty("approval");
+            Assert.Equal(["approvedBy", "approvedAtUtc"], approval.EnumerateObject().Select(p => p.Name));
+            Assert.Equal("2026-12-01T15:30:00Z", approval.GetProperty("approvedAtUtc").GetString());
+        }
+        var answered = await response.Content.ReadFromJsonAsync<InvoiceItem>(cancel);
+        Assert.NotNull(answered);
+        Assert.Equal(InvoiceStatus.Issued, answered.Status);
+        Assert.Equal(new DateOnly(2026, 12, 2), answered.IssueDate);
+        Assert.Equal(new InvoiceApproval(InvoicedMonths.Approver, approvedAt), answered.Approval);
+        Assert.Equal(DateTimeKind.Utc, answered.Approval!.ApprovedAtUtc.Kind);
+    }
+
+    /// <summary>
+    /// Section 2's <c>Invoice</c>: "superseded when another issued invoice corrects it". A June chain written as this
+    /// test's own data: I1 issued, then I2, correcting I1, issued. I1 answers <c>superseded</c>, naming I2 as the
+    /// invoice that corrects it; I2 answers <c>issued</c>, naming I1 as the invoice it corrects, and corrected by none.
+    /// </summary>
+    [Fact]
+    public async Task SupersededInvoiceNamesItsCorrection()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(invoices.Database.ConnectionString);
+        using var client = host.CreateClient();
+        var june = new DateOnly(2026, 6, 1);
+        var first = await invoices.WriteInvoiceAsync(june, 1, null, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), cancel);
+        await invoices.ApproveAsync(first, new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc), cancel);
+        var second = await invoices.WriteInvoiceAsync(june, 2, first, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), cancel);
+        await invoices.ApproveAsync(second, new DateTime(2026, 12, 2, 1, 0, 0, DateTimeKind.Utc), cancel);
+
+        var one = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{first}", cancel);
+        var two = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{second}", cancel);
+
+        Assert.NotNull(one);
+        Assert.NotNull(two);
+        Assert.Equal(InvoiceStatus.Superseded, one.Status);
+        Assert.Null(one.CorrectsInvoiceId);
+        Assert.Equal(second, one.CorrectedByInvoiceId);
+        Assert.Equal(InvoiceStatus.Issued, two.Status);
+        Assert.Equal(first, two.CorrectsInvoiceId);
+        Assert.Null(two.CorrectedByInvoiceId);
+        Assert.Equal(new DateOnly(2026, 12, 1), one.IssueDate);
+        Assert.Equal(new DateOnly(2026, 12, 2), two.IssueDate);
+    }
+
+    /// <summary>
+    /// A correction still a draft supersedes nothing: section 2 counts only "another issued invoice". A July chain
+    /// written as this test's own data: I1 issued, and I2, correcting I1, a draft. I1 answers <c>issued</c>, corrected
+    /// by none; I2 answers <c>draft</c>, naming I1 as the invoice it corrects, with no issue date and no approval.
+    /// </summary>
+    [Fact]
+    public async Task DraftCorrectionLeavesTheCurrentIssued()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(invoices.Database.ConnectionString);
+        using var client = host.CreateClient();
+        var july = new DateOnly(2026, 7, 1);
+        var first = await invoices.WriteInvoiceAsync(july, 1, null, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), cancel);
+        await invoices.ApproveAsync(first, new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc), cancel);
+        var second = await invoices.WriteInvoiceAsync(july, 2, first, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), cancel);
+
+        var one = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{first}", cancel);
+        var two = await client.GetFromJsonAsync<InvoiceItem>($"/t/tenant-a/invoices/{second}", cancel);
+
+        Assert.NotNull(one);
+        Assert.NotNull(two);
+        Assert.Equal(InvoiceStatus.Issued, one.Status);
+        Assert.Null(one.CorrectedByInvoiceId);
+        Assert.Equal(InvoiceStatus.Draft, two.Status);
+        Assert.Equal(first, two.CorrectsInvoiceId);
+        Assert.Null(two.CorrectedByInvoiceId);
+        Assert.Null(two.IssueDate);
+        Assert.Null(two.Approval);
+    }
 }
 
 /// <summary>The pipeline's 400 body, as the API answers input that fails to bind or to validate.</summary>
@@ -329,13 +474,26 @@ public sealed class InvoicedMonths(SqlServerFixture sql) : IAsyncLifetime
         }
     }
 
+    /// <summary>The approver's name the tests give, synthetic.</summary>
+    public const string Approver = "Approver A (synthetic)";
+
+    /// <summary>
+    /// A draft of tenant A's customer for <paramref name="month"/>, written directly as test data: the month's first
+    /// invoice, made 2026-12-01T00:00Z, correcting none.
+    /// </summary>
+    public Task<Guid> WriteInvoiceAsync(DateOnly month, CancellationToken cancel) =>
+        WriteInvoiceAsync(month, 1, null, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), cancel);
+
     /// <summary>
     /// A draft of tenant A's customer for <paramref name="month"/>, written directly as test data: the invoice, one PPA
-    /// line of site S01 and its tax line at 10%, its number naming the month. It names tenant A's November run as the
-    /// run it prices, since a run of its own month would need that month's readings: the routes never compare an
-    /// invoice's month with its run's.
+    /// line of site S01 and its tax line at 10%, its number naming the month and ending in <paramref name="n"/>, made
+    /// at <paramref name="createdAtUtc"/> and correcting <paramref name="correctsInvoiceId"/>, if any, as a link of a
+    /// correction chain the invoicing command would write. It names tenant A's November run as the run it prices,
+    /// since a run of its own month would need that month's readings: the routes never compare an invoice's month with
+    /// its run's.
     /// </summary>
-    public async Task<Guid> WriteInvoiceAsync(DateOnly month, CancellationToken cancel)
+    public async Task<Guid> WriteInvoiceAsync(
+        DateOnly month, int n, Guid? correctsInvoiceId, DateTime createdAtUtc, CancellationToken cancel)
     {
         var sites = await MonthOfReadings.SitesAsync(Database, A.Id, cancel);
         var label = month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
@@ -346,8 +504,10 @@ public sealed class InvoicedMonths(SqlServerFixture sql) : IAsyncLifetime
             CustomerId = A.Customer,
             SettlementRunId = NovemberRunA,
             BillingMonth = month,
-            Number = $"tenant-a-{month.ToString("yyyyMM", CultureInfo.InvariantCulture)}-C01-1",
-            CreatedAtUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
+            Number = string.Create(
+                CultureInfo.InvariantCulture, $"tenant-a-{month.ToString("yyyyMM", CultureInfo.InvariantCulture)}-C01-{n}"),
+            CorrectsInvoiceId = correctsInvoiceId,
+            CreatedAtUtc = createdAtUtc,
             TotalYen = 1_100m,
         };
         await using var write = Database.NewContext(A.Id);
@@ -376,6 +536,24 @@ public sealed class InvoicedMonths(SqlServerFixture sql) : IAsyncLifetime
         });
         await write.SaveChangesAsync(cancel);
         return invoice.Id;
+    }
+
+    /// <summary>
+    /// Issues tenant A's invoice <paramref name="invoice"/> by an <c>Approval</c> written directly as test data, by
+    /// <see cref="Approver"/> at <paramref name="approvedAtUtc"/>, as the approval command would write it.
+    /// </summary>
+    public async Task ApproveAsync(Guid invoice, DateTime approvedAtUtc, CancellationToken cancel)
+    {
+        await using var write = Database.NewContext(A.Id);
+        write.Approvals.Add(new Approval
+        {
+            Id = Guid.NewGuid(),
+            TenantId = A.Id,
+            InvoiceId = invoice,
+            ApprovedBy = Approver,
+            ApprovedAtUtc = approvedAtUtc,
+        });
+        await write.SaveChangesAsync(cancel);
     }
 
     /// <summary>

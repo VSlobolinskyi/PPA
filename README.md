@@ -5,7 +5,10 @@ sites, prices it, adds Japanese consumption tax and issues immutable invoices. A
 public sources, with synthetic data; not a production billing system.
 
 Status: in progress: the domain rules, with the commands and the read routes, are in `SPEC.md`; the energy and money
-rules, draft invoices and their approval are built, and corrections come next.
+rules, draft invoices and their approval are built, and corrections come next. `GET /t/{key}/invoices/{id}` answers
+an invoice's status, `draft`, `issued` or `superseded` (an issued invoice that another issued invoice corrects); once
+issued, its issue date, the JST date of its approval, and the approval's who and when; and its chain, the invoice it
+corrects and the issued invoice that corrects it.
 
 Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
 `/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its

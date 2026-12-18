@@ -87,6 +87,8 @@ public sealed class CustomerInvoicesHandler(SettlementDbContext context)
                         i.Id,
                         i.Number,
                         Approved = context.Approvals.Any(a => a.InvoiceId == i.Id),
+                        CorrectedByIssued = context.Invoices.Any(
+                            x => x.CorrectsInvoiceId == i.Id && context.Approvals.Any(xa => xa.InvoiceId == x.Id)),
                         i.SettlementRunId,
                         i.CreatedAtUtc,
                         i.TotalYen,
@@ -101,7 +103,7 @@ public sealed class CustomerInvoicesHandler(SettlementDbContext context)
             .OrderBy(i => i.CreatedAtUtc)
             .ThenBy(i => i.Number, StringComparer.Ordinal)
             .Select(i => new CustomerInvoiceItem(
-                i.Id, i.Number, InvoiceStatus.Of(i.Approved), i.SettlementRunId, i.CreatedAtUtc, i.TotalYen))
+                i.Id, i.Number, InvoiceStatus.Of(i.Approved, i.CorrectedByIssued), i.SettlementRunId, i.CreatedAtUtc, i.TotalYen))
             .ToList();
     }
 }
