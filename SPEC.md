@@ -222,21 +222,25 @@ Writer: the approval command. Unique: `InvoiceId`. Never updated or deleted.
 The reference data (tenants, customers, plants, contracts, sites, fixed ratios) is written only by the seed job or a
 scenario. Every other record is written through one of four commands. Each takes the tenant first, runs in one
 database transaction, and either succeeds with the result named below or fails with a typed error (a code such as
-`NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun` or `AlreadyApproved`, and a message naming the cause) and
-writes nothing. A command whose write loses a unique key to another command's write committed meanwhile (two reading
-commands taking one `Version`) fails with `ConcurrentWrite`, naming the record, and writes nothing; sent again, it
-runs on what the other wrote (a reading command writes its values at the next `Version` above the other's). A command
-chosen as the victim of a deadlock with another command's write is run again from the start, in a new transaction,
-where the program running it retries the database's transient errors (the seed job does, for about two minutes in
-all); where it is not run again (a program that does not retry, or its retries spent) it fails with `ConcurrentWrite`
-and writes nothing, never with the database's own error.
+`NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun`, `AlreadyApproved` or `InvalidInput`, and a message naming
+the cause) and writes nothing. A command whose write loses a unique key to another command's write committed meanwhile
+(two reading commands taking one `Version`) fails with `ConcurrentWrite`, naming the record, and writes nothing; sent
+again, it runs on what the other wrote (a reading command writes its values at the next `Version` above the other's).
+A command chosen as the victim of a deadlock with another command's write is run again from the start, in a new
+transaction, where the program running it retries the database's transient errors (the seed job does, for about two
+minutes in all); where it is not run again (a program that does not retry, or its retries spent) it fails with
+`ConcurrentWrite` and writes nothing, never with the database's own error. An approval and an invoicing command that
+rebuilds the same draft, sent at once, meet at the approval's reference to that draft: the one whose write comes
+second fails with `ConcurrentWrite`, naming the invoice, and writes nothing, and where the two deadlock instead, the
+victim is run again or fails as the sentence before says. Sent again, an approval whose draft was rebuilt finds no
+such invoice (`NotFound`), and an invoicing command whose draft was approved corrects the issued invoice (rule I5).
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
 | Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version`; a command that names one half-hour of one plant or site more than once is refused as invalid input and writes nothing | the count written |
 | Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations, read from one consistent view of the month's fixed ratios and readings: a reading command that commits while the run reads is seen whole or not at all | the run's id |
 | Invoicing | a settlement run, which must be the customer's latest for the month (else `StaleRun`) | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
-| Approval | an invoice, the approver's name | one `Approval` | the approval's id |
+| Approval | the approver's name, 1 to 200 characters and not only white space (else `InvalidInput`); an invoice of the tenant (else `NotFound`), still a draft (else `AlreadyApproved`), whose run is its customer's month's latest when the approval reads it (else `StaleRun`) | one `Approval` | the approval's id |
 
 - **The seed job** is a console entry point. It runs once against an empty database, at deployment and at the start
   of each integration test fixture. It writes the reference data (tenants, customers, plants, contracts, sites, fixed
@@ -548,10 +552,17 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **I3. Approval issues the invoice.**
 - Rule: the approval command takes an invoice id and the approver's name, writes one `Approval` with the current UTC
   time, and so issues the invoice. The issue date shown is the JST date of `ApprovedAtUtc`. Approving an invoice that
-  already has an approval fails and writes nothing.
+  already has an approval fails and writes nothing. The approver's name is
+  1 to 200 characters and not only white space; another fails with `InvalidInput` and writes nothing. Approving a
+  draft whose run is not its customer's month's latest run when the approval reads it (rule I5; a run tied for the
+  latest is not it) fails with `StaleRun` and writes nothing; a run committed after that read is not seen, and makes
+  the issued invoice one to correct (rule I5). The checks run in this order, and the first that fails answers: the
+  name (`InvalidInput`), the invoice in the tenant (`NotFound`), its approval (`AlreadyApproved`), its run
+  (`StaleRun`).
 - Invariant: every issued invoice has exactly one approval, naming who and when.
 - Prevents: an invoice sent with no record of who approved it.
-- Test: integration `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`.
+- Test: integration `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`; unit
+  `ApprovalInputRefused`.
 - Source: design choice, following the approval step billing teams run before an invoice goes out, with the name and
   time kept as its audit record.
 
@@ -650,7 +661,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Incomplete data writes nothing | H3 | integration | `RunWithMissingReadingWritesNothing` |
 | One current invoice per customer and month | I1 | integration | `OneCurrentInvoicePerCustomerMonth` |
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
-| One approval, who and when | I3 | integration | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused` |
+| One approval, who and when | I3 | integration, unit | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`, `ApprovalInputRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
 | Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
