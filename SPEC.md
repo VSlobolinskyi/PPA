@@ -53,6 +53,9 @@ Every record has `Id` (`Guid`), and every record but `Tenant` carries `TenantId`
 the other fields, with the C# property names. Each record has one writer, named under its heading (rule R2), and its
 unique keys. Column precision: Wh as `bigint`; ratios `decimal(7,6)`; unit prices in yen per kWh `decimal(9,4)`;
 amounts in yen `decimal(18,0)`. Calculations in between use C# `decimal` and are not rounded until the rule says so.
+A reference, a field that holds another record's `Id`, names that record together with the row's own `TenantId`, so
+each record a reference names has (`TenantId`, `Id`) among its unique keys (rule T1); a contract's designated site is
+named together with the contract's own `Id`, so `Site` also has (`ContractId`, `Id`).
 
 ### Tenant
 Writer: the seed job. Unique: `Key`. A retailer using the service.
@@ -64,7 +67,7 @@ Writer: the seed job. Unique: `Key`. A retailer using the service.
 | `RegistrationNumber` | `string` | The seller's registration number, `T` and 13 digits (synthetic, rule I7) |
 
 ### Customer
-Writer: the seed job. Unique: (`TenantId`, `Code`). The corporate buyer.
+Writer: the seed job. Unique: (`TenantId`, `Code`); (`TenantId`, `Id`). The corporate buyer.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -72,15 +75,16 @@ Writer: the seed job. Unique: (`TenantId`, `Code`). The corporate buyer.
 | `Name` | `string` | The buyer's name on the invoice (synthetic) |
 
 ### Plant
-Writer: the seed job. Unique: (`TenantId`, `Code`). The generating plant whose output the contract sells.
+Writer: the seed job. Unique: (`TenantId`, `Code`); (`TenantId`, `Id`). The generating plant whose output the
+contract sells.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `Code` | `string` | Stable code |
 
 ### Contract
-Writer: the seed job. Unique: `CustomerId`. One per customer: one plant, the customer's sites, the prices and the
-allocation configuration.
+Writer: the seed job. Unique: `CustomerId`; (`TenantId`, `Id`). One per customer: one plant, the customer's sites,
+the prices and the allocation configuration.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -90,10 +94,11 @@ allocation configuration.
 | `TopUpUnitPriceYenPerKwh` | `decimal` | Tax-exclusive flat price of top-up supply (rule E7) |
 | `TaxRatePercent` | `int` | The consumption tax rate of both lines, 10 in all seed data |
 | `RemainderMode` | `RemainderMode` | `LargestRemainder` or `DesignatedSite` (rule E4) |
-| `RemainderSiteId` | `Guid?` | The designated site; set exactly when the mode is `DesignatedSite` |
+| `RemainderSiteId` | `Guid?` | The designated site, one of this contract's own sites; set exactly when the mode is `DesignatedSite` |
 
 ### Site
-Writer: the seed job. Unique: (`ContractId`, `Code`). A supply point of the customer, covered by the contract.
+Writer: the seed job. Unique: (`ContractId`, `Code`); (`TenantId`, `Id`); (`ContractId`, `Id`), which a contract's
+designated site names. A supply point of the customer, covered by the contract.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -134,7 +139,7 @@ half-hour; versions as for `GenerationReading`.
 | `EnergyWh` | `long` | Whole Wh, 0 or more |
 
 ### SettlementRun
-Writer: the settlement command. Unique: none beyond `Id` (several runs per month by design). One computation of one
+Writer: the settlement command. Unique: (`TenantId`, `Id`) (several runs per month by design). One computation of one
 customer's month, from the readings in force when it ran. Never updated; a new run is a new row.
 
 | Field | Type | Meaning |
@@ -170,8 +175,8 @@ half-hour.
 | `TopUpWh` | `long` | `ConsumptionWh - PpaWh` |
 
 ### Invoice
-Writer: the invoicing command. Unique: (`TenantId`, `Number`). Written once; while it has no approval, the same command
-may delete it to rebuild it (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued**
+Writer: the invoicing command. Unique: (`TenantId`, `Number`); (`TenantId`, `Id`); `CorrectsInvoiceId`, where it is
+set (rule I5). Written once; while it has no approval, the same command may delete it to rebuild it (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued**
 with one, **superseded** when another issued invoice corrects it.
 
 | Field | Type | Meaning |
