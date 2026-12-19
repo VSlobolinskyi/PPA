@@ -2,6 +2,27 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.5.0 (2026-12-19)
+
+### Features
+
+- feat(data): key every reference by its tenant; one correction an invoice
+
+### Fixes
+
+- fix(data): cap each connect attempt and retry a connect the cap ends
+
+### Tests
+
+- test(api): cross-tenant leak test over the routes and commands
+- test(data): configuration, not tenant, decides settlement and invoices
+- test(data): guard that a settlement's write leaves other tenants free
+
+### Documentation
+
+- docs(docs): the database refuses cross-tenant rows and a branched chain
+- docs(docs): cap each connect attempt, record R5's live header reading
+
 ## v0.4.0 (2026-12-19)
 
 ### Features
