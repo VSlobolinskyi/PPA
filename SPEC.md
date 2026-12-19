@@ -360,13 +360,16 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
   because a queued request still reads the database later, so a queue delays the spend without bounding it, and
   holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
-  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's whole length as its retry time
-  [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App Service's [APPSVC-NET], though
-  ASP.NET Core's page has no fixed range for App Service and says not to guess [ASPNET-PROXY]. The forwarded headers
-  middleware reads the header from right to left, the rightmost entry first [ASPNET-PROXY]. That the rightmost entry
-  is the caller's address rests on the front end setting `X-Forwarded-For` or appending to it, which Microsoft's pages
-  do not state [APPSVC-CONTAINER], [APPSVC-NET]; it is measured on the live app when the limiter's code lands, and
-  the result is recorded here.
+  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's
+  whole length as its retry time [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App
+  Service's [APPSVC-NET], though ASP.NET Core's page has no fixed range for App Service and says not to guess
+  [ASPNET-PROXY]. The forwarded headers middleware reads the header from right to left, the rightmost entry first
+  [ASPNET-PROXY]. That the rightmost entry is the caller's address rests on the front end setting `X-Forwarded-For` or
+  appending to it, which Microsoft's pages do not state [APPSVC-CONTAINER], [APPSVC-NET]. Measured on the live app on
+  2026-12-19, 15:04:23 to 15:04:33 UTC: 31 GETs to `/t/tenant-a/customers` from one address, each with a different
+  client-written `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st
+  429 with `Retry-After: 60`, so a client-written entry does not choose the count. Not shown: whether the front end's
+  peer falls inside the three ranges above; if it does not, every caller shares one count.
 
 ## 3. Time
 
