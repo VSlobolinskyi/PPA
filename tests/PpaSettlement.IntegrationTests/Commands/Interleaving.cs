@@ -74,12 +74,16 @@ internal sealed class StartsAnotherCommandAfter(
 /// releases their locks), starts <paramref name="other"/> in the background and holds the commit until
 /// <paramref name="other"/> has completed, or <paramref name="timeout"/> passes, which the test then fails on.
 /// Meanwhile it polls whether the other's session (<paramref name="session"/>) is waiting on a lock, as
-/// <see cref="StartsAnotherCommandAfter"/> does.
+/// <see cref="StartsAnotherCommandAfter"/> does. With <paramref name="first"/>, that runs on the held transaction
+/// before the other command starts: what the held command has taken is read there, before anything else can change it.
 /// </summary>
 internal sealed class StartsAnotherCommandBeforeCommit(
-    Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout)
+    Func<Task> other, SessionOf session, string connectionString, TimeSpan timeout,
+    Func<DbTransaction, Task>? first = null)
     : DbTransactionInterceptor
 {
+    private int _first;
+
     private readonly HoldsForAnother _hold = new(other, session, connectionString, timeout);
 
     /// <summary>The other command, once started.</summary>
@@ -95,6 +99,10 @@ internal sealed class StartsAnotherCommandBeforeCommit(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        if (first is not null && Interlocked.CompareExchange(ref _first, 1, 0) == 0)
+        {
+            await first(transaction);
+        }
         await _hold.OnceAsync();
         return result;
     }

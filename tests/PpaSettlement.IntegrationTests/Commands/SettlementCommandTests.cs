@@ -1,3 +1,5 @@
+using System.Globalization;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core.Time;
 using PpaSettlement.Data;
@@ -366,6 +368,124 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
         Assert.True(runA.Succeeded, runA.ToString());
         Assert.True(settledB.Succeeded, settledB.ToString());
         Assert.Equal((1, 1), (host.TransactionsStarted, tenantB.TransactionsStarted));
+    }
+
+    /// <summary>
+    /// The lock scope of a settlement's write: tenant A's run is held after all its writes, just before its commit,
+    /// while it holds every lock its inserts took. Its session's locks are read there from <c>sys.dm_tran_locks</c>,
+    /// counted by resource type and mode, and written to the test's output. A write of thousands of rows can make SQL
+    /// Server escalate its row locks to a lock on the whole table, which would hold every other tenant's write to that
+    /// table until this one commits: no lock on <c>Allocations</c> or <c>SettlementIntervals</c> as a whole is more than
+    /// the intent lock (<c>IX</c>) every insert takes. Then tenant B's whole settlement runs on a host of its own while
+    /// A is held, and completes, never seen waiting on a lock.
+    /// </summary>
+    [Fact]
+    public async Task SettlementWriteLeavesOtherTenantsFree()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "settle_locks", cancel);
+        var a = Seeded.Tenant("tenant-a");
+        var b = Seeded.Tenant("tenant-b");
+        await using (var readings = new CommandHost(database))
+        {
+            await WriteMonthAsync(readings, a, await SitesAsync(database, a.Id, cancel), 1_000, [400, 700, 200], cancel);
+            await WriteMonthAsync(readings, b, await SitesAsync(database, b.Id, cancel), 1_001, [600, 250, 400], cancel);
+        }
+        var session = new SessionOf();
+        await using var tenantB = new CommandHost(database, Quick, session);
+        Task<CommandResult<Guid>>? runB = null;
+        var held = new List<(string Type, string Mode, string? Table, int Count)>();
+        var hold = new StartsAnotherCommandBeforeCommit(
+            () => runB = tenantB.SendAsync(new SettlementCommand(b.Id, b.Customer, November.FirstDay), CancellationToken.None),
+            session, database.ConnectionString, PollTimeout,
+            first: async transaction =>
+            {
+                await using var query = transaction.Connection!.CreateCommand();
+                query.Transaction = transaction;
+                query.CommandText = """
+                    SELECT l.resource_type, l.request_mode, t.name, COUNT(*)
+                    FROM sys.dm_tran_locks AS l
+                    LEFT JOIN sys.tables AS t ON l.resource_type = 'OBJECT' AND t.object_id = l.resource_associated_entity_id
+                    WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
+                    GROUP BY l.resource_type, l.request_mode, t.name
+                    """;
+                await using var reader = await query.ExecuteReaderAsync(CancellationToken.None);
+                while (await reader.ReadAsync(CancellationToken.None))
+                {
+                    held.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetInt32(3)));
+                }
+            });
+        await using var host = new CommandHost(database, Quick, hold);
+
+        var runA = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
+        await hold.Other!;
+        var settledB = await runB!;
+
+        var output = TestContext.Current.TestOutputHelper;
+        foreach (var type in held.GroupBy(l => l.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            output?.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"Tenant A's locks before its commit, {type.Key}: {type.Sum(l => l.Count)} ({string.Join(", ", type.GroupBy(l => l.Mode).OrderBy(g => g.Key, StringComparer.Ordinal).Select(m => $"{m.Key} {m.Sum(l => l.Count)}"))})."));
+        }
+        var tables = held.Where(l => l.Type == "OBJECT" && l.Table is "Allocations" or "SettlementIntervals").ToList();
+        output?.WriteLine("Tenant A's locks on a whole table it wrote: "
+            + (tables.Count == 0 ? "none" : string.Join(", ", tables.Select(l => $"{l.Table} {l.Mode}"))) + ".");
+        output?.WriteLine($"Tenant B's settlement during tenant A's held commit: seen waiting on a lock: {(hold.SeenWaiting is null ? "no" : "yes")}.");
+        Assert.Contains(held, l => l.Type == "KEY" && l.Mode == "X");
+        Assert.All(tables, l => Assert.Equal("IX", l.Mode));
+        Assert.False(hold.TimedOut, "Tenant B's settlement did not complete while tenant A's commit was held.");
+        Assert.Null(hold.SeenWaiting);
+        Assert.True(runA.Succeeded, runA.ToString());
+        Assert.True(settledB.Succeeded, settledB.ToString());
+    }
+
+    /// <summary>
+    /// Every constraint stays checked and trusted after the commands' writes: tenant A's month written through the
+    /// reading command and settled, on SQL Server as the API configures it. Then the database's foreign keys
+    /// (<c>sys.foreign_keys</c>) and check constraints (<c>sys.check_constraints</c>) are read: there is at least one of
+    /// each, and none is disabled (<c>is_disabled</c>) or no longer trusted (<c>is_not_trusted</c>), which a write
+    /// past a constraint's check leaves it. The count read, by kind and by table, is written to the test's output.
+    /// </summary>
+    [Fact]
+    public async Task ConstraintsStayTrustedAfterTheWrites()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "settle_trusted", cancel);
+        await using var host = new CommandHost(database, Quick);
+        var a = Seeded.Tenant("tenant-a");
+        await WriteMonthAsync(host, a, await SitesAsync(database, a.Id, cancel), 1_000, [400, 700, 200], cancel);
+        var run = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
+        Assert.True(run.Succeeded, run.ToString());
+
+        var constraints = new List<(string Kind, string Name, string Table, bool NotTrusted, bool Disabled)>();
+        await using (var connection = new SqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync(cancel);
+            await using var query = connection.CreateCommand();
+            query.CommandText = """
+                SELECT 'foreign key', name, OBJECT_NAME(parent_object_id), is_not_trusted, is_disabled FROM sys.foreign_keys
+                UNION ALL
+                SELECT 'check constraint', name, OBJECT_NAME(parent_object_id), is_not_trusted, is_disabled FROM sys.check_constraints
+                """;
+            await using var reader = await query.ExecuteReaderAsync(cancel);
+            while (await reader.ReadAsync(cancel))
+            {
+                constraints.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetBoolean(4)));
+            }
+        }
+
+        var output = TestContext.Current.TestOutputHelper;
+        foreach (var kind in constraints.GroupBy(c => c.Kind).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            output?.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"Constraints read, {kind.Key}: {kind.Count()} ({string.Join(", ", kind.GroupBy(c => c.Table).OrderBy(g => g.Key, StringComparer.Ordinal).Select(t => $"{t.Key} {t.Count()}"))})."));
+        }
+        var broken = constraints.Where(c => c.NotTrusted || c.Disabled).ToList();
+        output?.WriteLine("Not trusted or disabled: "
+            + (broken.Count == 0 ? "none" : string.Join(", ", broken.Select(c => $"{c.Name} ({(c.Disabled ? "disabled" : "not trusted")})"))) + ".");
+        Assert.Contains(constraints, c => c.Kind == "foreign key");
+        Assert.Contains(constraints, c => c.Kind == "check constraint");
+        Assert.Empty(broken);
     }
 
     /// <summary>The command's <c>InvalidRatios</c> message, after checking it names the month and every site and wrote nothing.</summary>
