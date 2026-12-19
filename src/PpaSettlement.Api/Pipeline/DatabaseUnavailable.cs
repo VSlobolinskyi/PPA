@@ -28,8 +28,8 @@ public static class DatabaseUnavailable
 
     /// <summary>
     /// Whether <paramref name="exception"/> is the database not answering: the retrying execution strategy, which
-    /// every context of the API runs under, ran out of tries or of time, the wake-up error (40613) or an attempt cut
-    /// at the budget's end inside it.
+    /// every context of the API runs under, ran out of tries or of time, the wake-up error (40613), a connect the
+    /// attempt's cap ended before the connection opened, or an attempt cut at the budget's end inside it.
     /// </summary>
     public static bool Is(Exception exception) => exception is RetryLimitExceededException;
 

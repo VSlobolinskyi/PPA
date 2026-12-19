@@ -88,7 +88,8 @@ public sealed class WakeUpTests
     /// connection opens, the strategy retries it, and the request answers R4's 503 once the retries run out, never
     /// 500. The load ends as the database not answering too. The connection string is the one the API builds, the
     /// pool's blocking period at <c>Auto</c>, which is on for the loopback: the retries after the first are handed its
-    /// stored -2 without a new connect, and are retried the same way.
+    /// stored -2 without a new connect, and are retried the same way, so they may run out before the budget does. The
+    /// request answers after at least the cap's one second and in under 8 seconds.
     /// </summary>
     [Fact]
     public async Task ConnectHeldOnTheTenantsLoadAnswers503()
@@ -115,7 +116,8 @@ public sealed class WakeUpTests
     /// <summary>
     /// A data route's own query meets a database that holds the connect, the tenants already known (the directory reads
     /// them from no database here): as on the tenants' load, the one-second cap ends the real connect before the
-    /// connection opens, the strategy retries it within the budget, and the route answers R4's 503, never 500.
+    /// connection opens, the strategy retries it within the budget, and the route answers R4's 503, never 500, after at
+    /// least the cap's one second and in under 8 seconds.
     /// </summary>
     [Fact]
     public async Task ConnectHeldOnTheRouteQueryAnswers503()
@@ -297,8 +299,8 @@ public sealed class WakeUpTests
 
     /// <summary>
     /// The API on <paramref name="silent"/>, under a three-second budget whose connect cap is one second, so each
-    /// connect ends at the cap and is retried, and the request ends by the budget's three seconds. The setting's own
-    /// connect timeout is 15 seconds, SqlClient's default, which the policy's cap replaces.
+    /// connect ends at the cap and is retried, until the retries or the budget's three seconds run out. The setting's
+    /// own connect timeout is 15 seconds, SqlClient's default, which the policy's cap replaces.
     /// </summary>
     private static WebApplicationFactory<Program> OnSilentServer(
         ApiHost api, SilentServer silent, Action<IServiceCollection>? configure = null) =>

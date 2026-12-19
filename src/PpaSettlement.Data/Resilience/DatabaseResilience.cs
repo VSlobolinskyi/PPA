@@ -103,10 +103,13 @@ public static class DatabaseDeadline
 /// Core's rule and fails the operation as itself.
 /// </para>
 /// <para>
-/// SqlClient's pool makes a later open wait while an earlier, abandoned connect still runs on the pool's thread (it
-/// ends only at the connect timeout), so the cap is also the longest a later open waits behind a held connect. Three
-/// programs run under this strategy: the API (<see cref="RetryPolicy.Api"/>), and the seed job and the database move's
-/// copy job (<see cref="RetryPolicy.Seed"/>).
+/// SqlClient's pool makes one connect at a time, on its own thread, and an abandoned connect keeps running there until
+/// the connect timeout ends it: a later open waits behind every connect queued ahead of it, up to the cap for each
+/// (measured against a server that never answers, at the API's 8 seconds: four opens on one pool ended at 8, 16, 24
+/// and 32 seconds). The budget's cut still ends each operation at its budget, and each such failure is a -2 raised by
+/// the open, retried while time is left and the database not answering once none is. Three programs run under this
+/// strategy: the API (<see cref="RetryPolicy.Api"/>), and the seed job and the database move's copy job
+/// (<see cref="RetryPolicy.Seed"/>).
 /// </para>
 /// </summary>
 public sealed class WakeUpRetryingExecutionStrategy(
