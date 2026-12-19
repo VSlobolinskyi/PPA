@@ -27,6 +27,7 @@ public sealed class AttemptCutTests(SqlServerFixture sql)
         await using var database = await TestDatabase.MigratedAsync(sql, "attempt_cut", cancel);
         var policy = new RetryPolicy(
             Budget: TimeSpan.FromSeconds(2),
+            ConnectCap: TimeSpan.FromSeconds(8),
             Delays: [TimeSpan.FromMilliseconds(100)],
             MaxRetryCount: 10,
             MinimumAttempt: TimeSpan.FromMilliseconds(500));
@@ -61,6 +62,7 @@ public sealed class AttemptCutTests(SqlServerFixture sql)
         await using var database = await TestDatabase.MigratedAsync(sql, "attempt_save", cancel);
         var policy = new RetryPolicy(
             Budget: TimeSpan.FromSeconds(2),
+            ConnectCap: TimeSpan.FromSeconds(8),
             Delays: [TimeSpan.FromMilliseconds(100)],
             MaxRetryCount: 10,
             MinimumAttempt: TimeSpan.FromMilliseconds(500));

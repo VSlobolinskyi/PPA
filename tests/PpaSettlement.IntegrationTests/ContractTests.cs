@@ -11,8 +11,8 @@ public sealed class ContractTests(SqlServerFixture sql)
 {
     /// <summary>
     /// SPEC.md section 2: a contract's <c>RemainderSiteId</c> is set exactly when its mode is <c>DesignatedSite</c>.
-    /// The database refuses a designated-site contract with no site and a largest-remainder contract with one, and
-    /// takes a designated-site contract with its site.
+    /// The database refuses a designated-site contract with no site and a largest-remainder contract with one of its
+    /// own sites, and takes a designated-site contract with its site.
     /// </summary>
     [Fact]
     public async Task RemainderSiteSetExactlyWhenDesignated()
@@ -36,8 +36,19 @@ public sealed class ContractTests(SqlServerFixture sql)
             await context.SaveChangesAsync(cancel);
         }
 
-        await AssertRefusedAsync(database, NewContract(tenant, customers[1], plant, RemainderMode.DesignatedSite, null), cancel);
-        await AssertRefusedAsync(database, NewContract(tenant, customers[2], plant, RemainderMode.LargestRemainder, site.Id), cancel);
+        await AssertRefusedAsync(database, context =>
+        {
+            context.Contracts.Add(NewContract(tenant, customers[1], plant, RemainderMode.DesignatedSite, null));
+            return Task.CompletedTask;
+        }, cancel);
+        // The largest-remainder contract with a site is the stored contract given its own site, so only the check
+        // constraint is broken: a new contract naming a site would name another contract's site, which the foreign key
+        // to the contract's own sites refuses too.
+        await AssertRefusedAsync(database, async context =>
+        {
+            var stored = await context.Contracts.SingleAsync(c => c.Id == contract.Id, cancel);
+            stored.RemainderSiteId = site.Id;
+        }, cancel, tenant.Id);
 
         await using (var context = database.NewContext(tenant.Id))
         {
@@ -66,10 +77,11 @@ public sealed class ContractTests(SqlServerFixture sql)
         RemainderSiteId = site,
     };
 
-    private static async Task AssertRefusedAsync(TestDatabase database, Contract contract, CancellationToken cancel)
+    private static async Task AssertRefusedAsync(
+        TestDatabase database, Func<SettlementDbContext, Task> write, CancellationToken cancel, Guid? tenant = null)
     {
-        await using var context = database.NewContext();
-        context.Contracts.Add(contract);
+        await using var context = database.NewContext(tenant);
+        await write(context);
 
         var refused = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(cancel));
 
