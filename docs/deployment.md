@@ -387,10 +387,11 @@ password. In order:
 3. Builds the migrations bundle and the seed job from the locked restore, with `dotnet-ef` checked against its pinned
    SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
-5. Reads the SQL server's databases and the one the app's connection setting names (only that name is read, never the
-   setting), then previews `infra/` with what-if and creates or updates it, keeping every free-tier database, the app
-   on its database, and the image the app runs now, so a deploy after a database move stays on the moved-to database
-   and the app does not move to the new image before the migrations. The template declares the database the setting
+5. Reads the SQL server's databases and the one the app's connection setting names (only the database's name is taken
+   from the setting, and the setting itself is never printed), then previews `infra/` with what-if and creates or
+   updates it, keeping every free-tier database, the app on its database, and the image the app runs now, so a deploy
+   after a database move stays on the moved-to database and the app does not move to the new image before the
+   migrations. The template declares the database the setting
    names even when the server lacks it, so a deploy creates that database, empty, on the free tier ("The cheaper way
    back" points the setting at a new name for this). The first deploy, with no server yet, names
    `sqldb-ppa`. The one exception is the first deploy: no app exists yet, so this step
@@ -406,8 +407,10 @@ password. In order:
    the web app's managed identity a database user with read and write only, and runs the seed job. On an empty
    database the seed writes the reference data once, then each tenant's chain through the four commands, the reading,
    settlement, invoicing and approval commands, each sent on its own: a month of readings, its run, invoice and
-   approval, then one corrected reading and the correction's run, invoice and approval. It prints one line per step,
-   `seed: reference data: written`, then, for `tenant-a` and then `tenant-b`:
+   approval, then one corrected reading and the correction's run, invoice and approval. The seed job sends them to the
+   commands' own handlers, run inside its own process with their validators and transactions; no route of the app
+   takes them, so the API stays read-only. It prints one line per step, `seed: reference data: written`, then
+   `tenant-a`'s eight lines:
 
    ```
    seed: tenant-a readings: <count> written
@@ -420,8 +423,9 @@ password. In order:
    seed: tenant-a approval of the correction: approval <id>
    ```
 
-   On a database that holds a tenant it writes nothing and prints `seed: reference data: the database already holds
-   a tenant; nothing written, and the chain not written`.
+   Then `tenant-b`'s eight lines follow, the same with its key. On a database that holds a tenant it writes nothing
+   and prints `seed: reference data: the database already holds a tenant; nothing written, and the chain not
+   written`.
 8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
    `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
    at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
@@ -709,8 +713,9 @@ A seed that fails part way (`seed: <tenant> <step> failed: ...; the steps before
 fails) leaves a database that holds a tenant without its whole chain, and the seed writes nothing on a database that
 holds a tenant, so a second deploy does not finish it. Never run the deploy again on that database: the seed would
 write nothing, and the smoke test's walk, which reads `tenant-a` only, could pass while `tenant-b`'s chain is
-incomplete. Start again on another fresh database: the same two steps, with another new name. Once the app's setting
-names the new one, the half-seeded database is deleted with `retire`.
+incomplete. Every push to `main` deploys, so point the app's setting at another fresh name before the next push to
+`main`, and merge nothing to `main` until then. Then start again on that database: the same two steps. Once the
+app's setting names the new one, the half-seeded database is deleted with `retire`.
 
 ### What a move costs
 
@@ -740,9 +745,9 @@ sql=$(az sql server list --resource-group rg-ppa --query "[0].name" -o tsv)
 ```
 
 Times are UTC. A metric's minute stamp comes one to two minutes after the request it counts, as measured on this
-app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the three requests
-the first deploy's smoke test sent, before it walked the seeded chain, from 11:36:10 to 11:36:39, in the minute
-stamped 11:37.
+app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the first deploy's
+smoke test, which then sent three requests and walked no chain (the walk came later), from 11:36:10 to 11:36:39, in
+the minute stamped 11:37.
 
 ### F1's daily CPU quota
 
