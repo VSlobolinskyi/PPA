@@ -585,11 +585,20 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
   The month's latest run is the one with the greatest `CreatedAtUtc`; when two or more runs share it, none is the
   latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
+  At most one invoice corrects any one invoice: the database refuses a second invoice, draft or issued, whose
+  `CorrectsInvoiceId` names an invoice that another invoice already names, so the chain cannot branch, whatever
+  writes it while the database checks its keys. The database holds no more of the chain than that: it does not
+  refuse a cycle, or a correction naming another customer's or another month's invoice of its own tenant (one naming
+  another tenant's invoice is refused by rule T1). The commands hold those: the invoicing command writes each new
+  invoice naming the current invoice of its own customer and month, an invoice already written, and no command
+  changes `CorrectsInvoiceId` once it is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
   each new invoice's `CorrectsInvoiceId` names the invoice current at that moment, never a superseded one);
-  `StaleRunRefused`.
+  `StaleRunRefused`; `SecondCorrectionOfOneInvoiceIsRefused` (a second invoice naming an invoice that another invoice
+  already names, written outside the commands, is refused by the database, the table's rows unchanged, and the
+  invoicing command's own corrections still pass).
 - Source: a seller who finds an error must issue a corrected qualified invoice [NTA-32], for example a document that
   restates all items with the error corrected [NTA-33]. The other accepted forms are not modelled (section 11).
 
@@ -616,12 +625,23 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **T1. Every query is scoped to the tenant in the URL.**
 - Rule: the tenant is resolved from the route segment `/t/{key}/`. Every tenant-owned record carries `TenantId`, and
   every query on one is filtered by the resolved tenant (an EF Core global query filter). The commands take the
-  tenant as their first input, are filtered the same way, and write only that tenant's rows.
-- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's.
-- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data.
-- Test: isolation `CrossTenantLeak` (below).
+  tenant as their first input, are filtered the same way, and write only that tenant's rows. The database holds part
+  of that line on its own, since the query filter does not filter writes: no row joins two tenants' rows. A
+  reference is a field of section 2 that holds another record's `Id`; a row's own `TenantId` is not one, since
+  `Tenant` is not a tenant-owned record. Each reference names the other record by its `Id` together with the row's
+  own `TenantId`, so a row of one tenant that names a row of another is refused when it is written, whichever code
+  writes it, while the database checks its keys; and the designated site a contract names is one of that contract's
+  own sites, so a contract naming another contract's site is refused the same way.
+- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's; the database
+  holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's,
+  while it checks its keys.
+- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data; a write outside the
+  commands, or a command's mistake, joining one tenant's rows to another's: the query filter does not filter writes.
+- Test: isolation `CrossTenantLeak` (below); integration `ReferenceAcrossTenantsIsRefused` (for each reference, a row
+  written outside the commands under tenant A that names tenant B's record, and a contract naming a site of another
+  contract of its own tenant as its designated site, each refused by the database, the table's rows unchanged).
 - Source: design choice, following the common shared-database pattern: a tenant column on every row and a filter on
-  every query.
+  every query, and the tenant's id in every reference, so the database refuses what the filter does not see.
 
 **T2. Another tenant's record is not found.**
 - Rule: asking tenant A's routes for a record id that belongs to tenant B returns 404, the same response as for an id
@@ -663,10 +683,11 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
 | One approval, who and when | I3 | integration, unit | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`, `ApprovalInputRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
-| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
+| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused`, `SecondCorrectionOfOneInvoiceIsRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
 | Synthetic registration numbers | I7 | unit | `SeedRegistrationNumbersAreSynthetic` |
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
+| No row names another tenant's row; a contract's designated site is one of its own sites | T1 | integration | `ReferenceAcrossTenantsIsRefused` |
 | Configuration, not tenant, decides results | T3 | integration | `ConfigurationNotTenantDecidesResult` |
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
