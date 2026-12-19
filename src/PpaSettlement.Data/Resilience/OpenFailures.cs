@@ -59,10 +59,11 @@ public static class OpenFailures
 
     /// <summary>
     /// Whether <paramref name="sql"/> is SqlClient's answer to a sign-in token fetch (<c>Active Directory Managed
-    /// Identity</c>, <c>Active Directory Default</c>) that was cancelled, which at SqlClient 6.1.7 only the connect
-    /// timeout does. Its provider cancels the fetch at the connect timeout
-    /// (<c>ActiveDirectoryAuthenticationProvider.cs:185-188</c>, <c>cts.CancelAfter(parameters.ConnectionTimeout *
-    /// 1000)</c>). Azure.Identity passes the cancellation on as itself, or, from a <c>DefaultAzureCredential</c> whose
+    /// Identity</c>, <c>Active Directory Default</c>) that was cancelled, a cancellation which SqlClient's own provider
+    /// raises only at the connect timeout (Azure.Core and Azure.Identity may raise their own inside the fetch, which
+    /// this takes the same way). At SqlClient 6.1.7 the provider cancels the fetch at the connect timeout, counted from
+    /// the fetch's start (<c>ActiveDirectoryAuthenticationProvider.cs:185-188</c>,
+    /// <c>cts.CancelAfter(parameters.ConnectionTimeout * 1000)</c>). Azure.Identity passes the cancellation on as itself, or, from a <c>DefaultAzureCredential</c> whose
     /// source is already chosen, inside an <c>AuthenticationFailedException</c>. SqlClient's
     /// <c>GetFedAuthToken</c> then wraps it (<c>SqlInternalConnectionTds.cs:2729-2745</c>): one error, numbered 0, of
     /// class <see cref="TokenFetchErrorClass"/>, naming <see cref="TokenFetchProcedure"/>, with the cancellation

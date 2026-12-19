@@ -95,6 +95,8 @@ public static class DatabaseDeadline
 /// Each attempt's connect is also capped by the policy's <see cref="RetryPolicy.ConnectCap"/>, below the budget: the
 /// connection string <see cref="DatabaseResilienceExtensions"/> builds sets SqlClient's connect timeout to it, so a
 /// connect the database holds without answering ends at the cap, or at the budget's cut when less time is left. A
+/// sign-in token fetch inside the connect has its own timer of the cap, started when the fetch starts, so a connect
+/// whose fetch starts late can run past the cap, up to about twice it; the budget's cut still ends the operation. A
 /// connect the cap ends fails with SqlClient's timeout (error -2), which is not among EF Core's transient errors, since
 /// a timed-out command "can be thrown even if the operation completed successfully"
 /// (<c>SqlServerTransientExceptionDetector</c>). A connect that never opened ran nothing, so the strategy retries it:

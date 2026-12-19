@@ -860,7 +860,9 @@ budget's cut ended a connect the database held; but one held connect then spent 
 made later opens wait behind it. Each attempt's connect is now capped below the budget instead, at 8 seconds for the
 API, whatever the setting holds, and a connect the cap ends before the connection opens is retried within the budget,
 since nothing ran on it; a -2 on an open connection, a command's, is still not retried. A connect held on a half-open
-gateway path so ends in time for a fresh attempt. The pool makes one connect at a time, so an open queued behind held
+gateway path so ends in time for a fresh attempt. The sign-in token fetch inside a connect has its own timer of the
+cap, started when the fetch starts, so a connect whose fetch starts late can run past the cap, up to about twice it;
+the budget's cut still ends the request at 20 seconds with the 503. The pool makes one connect at a time, so an open queued behind held
 connects waits up to the cap for each one ahead of it (8, 16, 24 and 32 seconds for four opens on one pool, measured
 against a server that never answers); the budget's cut still ends each request at 20 seconds with the 503. A data
 route's own database operations are retried on the wake-up error, and on a connect the cap ended, within one
