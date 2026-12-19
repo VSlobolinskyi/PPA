@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PpaSettlement.Api.Pipeline;
@@ -82,10 +83,13 @@ public sealed class WakeUpTests
 
     /// <summary>
     /// The tenants' load meets a database that holds the connect and never answers (a real SqlClient connect to
-    /// <see cref="SilentServer"/>), on a connection string whose own connect timeout, one second, is shorter than the
-    /// budget, as SqlClient's 15-second default is shorter than the API's 20 seconds. The connect timeout is set from
-    /// the policy, so the budget's cut ends the connect, not SqlClient's own timeout (error -2, which the retries do
-    /// not know), and the request answers R4's 503, never 500. The load ends as the database not answering too.
+    /// <see cref="SilentServer"/>), under a policy whose connect cap, one second, is below its three-second budget, as
+    /// the API's 8 seconds are below its 20. The cap ends the connect with SqlClient's timeout (error -2) before the
+    /// connection opens, the strategy retries it, and the request answers R4's 503 once the retries run out, never
+    /// 500. The load ends as the database not answering too. The connection string is the one the API builds, the
+    /// pool's blocking period at <c>Auto</c>, which is on for the loopback: the retries after the first are handed its
+    /// stored -2 without a new connect, and are retried the same way, so they may run out before the budget does. The
+    /// request answers after at least the cap's one second and in under 8 seconds.
     /// </summary>
     [Fact]
     public async Task ConnectHeldOnTheTenantsLoadAnswers503()
@@ -102,7 +106,7 @@ public sealed class WakeUpTests
 
         await AssertUnavailableAsync(response, cancel);
         Assert.True(silent.Connections >= 1, "no connect reached the server");
-        Assert.True(took >= TimeSpan.FromSeconds(2.5) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
+        Assert.True(took >= TimeSpan.FromSeconds(1) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
         Assert.True(
             await api.Log.WaitForAsync(e => e.Message.StartsWith(
                 "The tenants' load failed (RetryLimitExceededException, ", StringComparison.Ordinal), cancel),
@@ -111,8 +115,9 @@ public sealed class WakeUpTests
 
     /// <summary>
     /// A data route's own query meets a database that holds the connect, the tenants already known (the directory reads
-    /// them from no database here): as on the tenants' load, the budget's cut ends the real connect, not the
-    /// connection string's one-second timeout, and the route answers R4's 503, never 500.
+    /// them from no database here): as on the tenants' load, the one-second cap ends the real connect before the
+    /// connection opens, the strategy retries it within the budget, and the route answers R4's 503, never 500, after at
+    /// least the cap's one second and in under 8 seconds.
     /// </summary>
     [Fact]
     public async Task ConnectHeldOnTheRouteQueryAnswers503()
@@ -132,25 +137,26 @@ public sealed class WakeUpTests
 
         await AssertUnavailableAsync(response, cancel);
         Assert.True(silent.Connections >= 1, "no connect reached the server");
-        Assert.True(took >= TimeSpan.FromSeconds(2.5) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
+        Assert.True(took >= TimeSpan.FromSeconds(1) && took < TimeSpan.FromSeconds(8), $"the request took {took}");
         Assert.Contains(api.Log.Entries, e => e.Message.StartsWith(
             "The database did not answer within the retry budget on GET /t/tenant-a/customers", StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// The connection string every context is built on has SqlClient's connect timeout beyond each policy's budget, the
-    /// API's and the seed job's (which the database move's copy job uses too), whatever the operator's string sets:
-    /// none, as the deployed setting names none, so SqlClient's default of 15 seconds is what the policy replaces; a
-    /// shorter one; or a longer one. The policy's value wins, as its <c>ConnectRetryCount=0</c> does.
+    /// The connection string every context is built on has SqlClient's connect timeout at the policy's connect cap,
+    /// below its budget: R4's 8 seconds for the API, 15 for the seed job (which the database move's copy job uses too),
+    /// whatever the operator's string sets: none, as the deployed setting names none, so SqlClient's default of 15
+    /// seconds is what the policy replaces; a shorter one; or a longer one. The policy's value wins, as its
+    /// <c>ConnectRetryCount=0</c> does.
     /// </summary>
     [Theory]
-    [InlineData(nameof(RetryPolicy.Api), "", 15)]
-    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=1", 1)]
-    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=600", 600)]
-    [InlineData(nameof(RetryPolicy.Seed), "", 15)]
-    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=1", 1)]
-    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=600", 600)]
-    public void ConnectTimeoutOutlastsTheBudget(string policyName, string operatorSetting, int operatorTimeout)
+    [InlineData(nameof(RetryPolicy.Api), "", 15, 8)]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=1", 1, 8)]
+    [InlineData(nameof(RetryPolicy.Api), ";Connect Timeout=600", 600, 8)]
+    [InlineData(nameof(RetryPolicy.Seed), "", 15, 15)]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=1", 1, 15)]
+    [InlineData(nameof(RetryPolicy.Seed), ";Connect Timeout=600", 600, 15)]
+    public void ConnectTimeoutIsThePolicyCap(string policyName, string operatorSetting, int operatorTimeout, int cap)
     {
         var policy = policyName == nameof(RetryPolicy.Api) ? RetryPolicy.Api : RetryPolicy.Seed;
         var setting = "Server=database.invalid;Database=PpaSettlement" + operatorSetting;
@@ -161,10 +167,151 @@ public sealed class WakeUpTests
 
         var built = new SqlConnectionStringBuilder(context.Database.GetConnectionString());
 
-        Assert.True(TimeSpan.FromSeconds(built.ConnectTimeout) > policy.Budget,
-            $"Connect Timeout {built.ConnectTimeout} s does not outlast the {policy.Budget} budget");
+        Assert.Equal(cap, built.ConnectTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(cap), policy.ConnectCap);
+        Assert.True(policy.ConnectCap < policy.Budget,
+            $"the cap {policy.ConnectCap} is not below the {policy.Budget} budget");
         Assert.Equal(DatabaseResilienceExtensions.ConnectTimeoutSeconds(policy), built.ConnectTimeout);
         Assert.Equal(0, built.ConnectRetryCount);
+    }
+
+    /// <summary>
+    /// A connect cap SqlClient's connect timeout cannot hold is refused as the context is built: none (0, which
+    /// SqlClient reads as no limit at all), one under a second, and one with a fraction of a second, which the whole
+    /// seconds would round.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    [InlineData(1500)]
+    public void ConnectCapSqlClientCannotHoldIsRefused(int capMilliseconds)
+    {
+        var policy = RetryPolicy.Api with { ConnectCap = TimeSpan.FromMilliseconds(capMilliseconds) };
+
+        var refused = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new DbContextOptionsBuilder<SettlementDbContext>()
+                .UseSettlementSqlServer("Server=database.invalid;Database=PpaSettlement", policy, TimeProvider.System));
+
+        Assert.Equal("policy", refused.ParamName);
+    }
+
+    /// <summary>
+    /// Rule R4's capped connect, on a real SqlClient connect to <see cref="SilentServer"/>, which holds each one
+    /// without answering: under a test policy of a four-second budget and a one-second cap in place of the 20 and the
+    /// 8, on the real clock, since SqlClient's connect timeout runs on it. Each connect ends at the cap with
+    /// SqlClient's timeout (-2) before the connection opens and is tried again with a new connect, and the work fails
+    /// as the retries run out with the budget, <see cref="RetryLimitExceededException"/>, which
+    /// <see cref="DatabaseUnavailable.Is"/> takes for the database not answering, so a data route answers it 503;
+    /// never as the -2 itself, which the problem handler would answer 500. The pool's blocking period is off
+    /// (<c>NeverBlock</c>), as SqlClient's <c>Auto</c> leaves it for the deployed Azure SQL host: on the loopback,
+    /// <c>Auto</c> would hand each retry the first connect's stored failure, and the server would see one connect.
+    /// </summary>
+    [Fact]
+    public async Task CappedConnectIsRetriedWithinTheBudget()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var silent = new SilentServer();
+        var policy = new RetryPolicy(
+            Budget: TimeSpan.FromSeconds(4),
+            ConnectCap: TimeSpan.FromSeconds(1),
+            Delays: [TimeSpan.FromMilliseconds(100)],
+            MaxRetryCount: 10,
+            MinimumAttempt: TimeSpan.FromMilliseconds(500));
+        var setting = new SqlConnectionStringBuilder(silent.ConnectionString(15))
+        {
+            PoolBlockingPeriod = PoolBlockingPeriod.NeverBlock,
+        }.ConnectionString;
+        await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(setting, policy, TimeProvider.System)
+            .Options);
+
+        var started = Stopwatch.StartNew();
+        var failed = await Record.ExceptionAsync(() => context.Tenants.ToListAsync(cancel));
+        var took = started.Elapsed;
+
+        var limit = Assert.IsType<RetryLimitExceededException>(failed);
+        Assert.True(DatabaseUnavailable.Is(limit), "the failure is not what a data route answers 503");
+        Assert.IsType<TimeoutException>(limit.InnerException);
+        Assert.True(silent.Connections >= 2, $"the server saw {silent.Connections} connect(s), not a fresh one");
+        Assert.True(took >= TimeSpan.FromSeconds(3.5) && took < TimeSpan.FromSeconds(8), $"the work took {took}");
+    }
+
+    /// <summary>
+    /// Rule R4's cap on a sign-in token fetch (<c>Active Directory Managed Identity</c> on the deployed API, <c>Active
+    /// Directory Default</c> in the jobs). SqlClient's provider cancels a fetch that outlasts the connect timeout, now
+    /// the cap. SqlClient 6.1.7 reports that as one error numbered 0, of class 20, naming the procedure
+    /// <c>AcquireToken</c>, with the cancellation inside; <c>GetFedAuthToken</c> builds it in
+    /// <c>SqlInternalConnectionTds.cs:2729-2745</c>. A token fetch needs a server that answers the TLS pre-login and the
+    /// login, which no server of these tests does, so an interceptor in this test stands in for SqlClient's own throw:
+    /// it throws that shape where the connection opens. EF Core reports the interceptor's throw to
+    /// <c>ConnectionFailed</c>, as it reports SqlClient's, so the open's failure is marked; this test's take-out (the
+    /// recognition removed, the test failing with the <see cref="SqlException"/>) is the evidence that the marking
+    /// happens. The open is tried again until the two-second budget runs out, and the work fails as
+    /// <see cref="RetryLimitExceededException"/>, which <see cref="DatabaseUnavailable.Is"/> takes for the database
+    /// not answering (503), never as the error itself (500). The cancellation is found inside directly (Managed
+    /// Identity), or one exception further in, as Azure.Identity's <c>AuthenticationFailedException</c> carries it
+    /// from a <c>DefaultAzureCredential</c> whose source is chosen (another exception stands in for it here, since two
+    /// referenced assemblies define that name). Two shapes keep their type after one try: the same error with no
+    /// cancellation inside, a token fetch that failed otherwise; and MSAL's own failure, of class 11 with no inner
+    /// exception (<c>AdapterUtil.cs:456-479</c>).
+    /// </summary>
+    [Fact]
+    public async Task CappedTokenFetchIsRetriedWithinTheBudget()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var policy = new RetryPolicy(
+            Budget: TimeSpan.FromSeconds(2),
+            ConnectCap: TimeSpan.FromSeconds(1),
+            Delays: [TimeSpan.FromMilliseconds(100)],
+            MaxRetryCount: 10,
+            MinimumAttempt: TimeSpan.FromMilliseconds(500));
+
+        Exception[] cancellations =
+        [
+            new TaskCanceledException(),
+            new InvalidOperationException("The token request failed.", new TaskCanceledException()),
+        ];
+        foreach (var cancellation in cancellations)
+        {
+            var cancelled = new FailingOpen(() => TokenFetchFailure(OpenFailures.TokenFetchErrorClass, cancellation));
+
+            var failed = await Record.ExceptionAsync(() => QueryAsync(policy, cancelled, cancel));
+
+            var limit = Assert.IsType<RetryLimitExceededException>(failed);
+            Assert.True(DatabaseUnavailable.Is(limit), "the failure is not what a data route answers 503");
+            Assert.IsType<TimeoutException>(limit.InnerException);
+            Assert.True(cancelled.Thrown >= 2, $"the open was tried {cancelled.Thrown} time(s), not again");
+        }
+
+        (byte ErrorClass, Exception? Inner)[] others =
+        [
+            (OpenFailures.TokenFetchErrorClass, new InvalidOperationException("No identity is available.")),
+            (11, null),
+        ];
+        foreach (var (errorClass, inner) in others)
+        {
+            var other = new FailingOpen(() => TokenFetchFailure(errorClass, inner));
+
+            var failed = await Record.ExceptionAsync(() => QueryAsync(policy, other, cancel));
+
+            Assert.IsType<SqlException>(failed);
+            Assert.Equal(1, other.Thrown);
+        }
+    }
+
+    /// <summary>The token fetch's failure in the shape SqlClient 6.1.7 builds it, of the given class.</summary>
+    private static SqlException TokenFetchFailure(byte errorClass, Exception? inner) =>
+        SqlErrors.Create(0, 0, errorClass, WakeUpError.Server, inner?.Message ?? "The token fetch failed.",
+            OpenFailures.TokenFetchProcedure, inner);
+
+    /// <summary>A query on a context under <paramref name="policy"/>, every open failing through <paramref name="open"/>.</summary>
+    private static async Task QueryAsync(RetryPolicy policy, FailingOpen open, CancellationToken cancel)
+    {
+        await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(ApiHost.UnreachableDatabase, policy, TimeProvider.System)
+            .AddInterceptors(open)
+            .Options);
+        await context.Tenants.ToListAsync(cancel);
     }
 
     /// <summary>
@@ -177,6 +324,7 @@ public sealed class WakeUpTests
         var cancel = TestContext.Current.CancellationToken;
         var policy = new RetryPolicy(
             Budget: TimeSpan.FromSeconds(2),
+            ConnectCap: TimeSpan.FromSeconds(8),
             Delays: [TimeSpan.FromMilliseconds(100)],
             MaxRetryCount: 10,
             MinimumAttempt: TimeSpan.FromMilliseconds(500));
@@ -210,6 +358,7 @@ public sealed class WakeUpTests
         var cancel = TestContext.Current.CancellationToken;
         var policy = new RetryPolicy(
             Budget: TimeSpan.FromSeconds(1),
+            ConnectCap: TimeSpan.FromSeconds(8),
             Delays: [TimeSpan.FromMilliseconds(100)],
             MaxRetryCount: 10,
             MinimumAttempt: TimeSpan.FromMilliseconds(500));
@@ -227,18 +376,19 @@ public sealed class WakeUpTests
     }
 
     /// <summary>
-    /// The API on <paramref name="silent"/>, its connection string's own connect timeout one second, under a
-    /// three-second budget, so a connect SqlClient's own timeout ended would fail at one second and a connect the
-    /// budget's cut ends would fail at three.
+    /// The API on <paramref name="silent"/>, under a three-second budget whose connect cap is one second, so each
+    /// connect ends at the cap and is retried, until the retries or the budget's three seconds run out. The setting's
+    /// own connect timeout is 15 seconds, SqlClient's default, which the policy's cap replaces.
     /// </summary>
     private static WebApplicationFactory<Program> OnSilentServer(
         ApiHost api, SilentServer silent, Action<IServiceCollection>? configure = null) =>
         api.WithWebHostBuilder(builder => builder
-            .UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", silent.ConnectionString(1))
+            .UseSetting($"ConnectionStrings:{Program.ConnectionStringName}", silent.ConnectionString(15))
             .ConfigureTestServices(services =>
             {
                 services.AddSingleton(new RetryPolicy(
                     Budget: TimeSpan.FromSeconds(3),
+                    ConnectCap: TimeSpan.FromSeconds(1),
                     Delays: [TimeSpan.FromMilliseconds(100)],
                     MaxRetryCount: 10,
                     MinimumAttempt: TimeSpan.FromMilliseconds(500)));
@@ -268,6 +418,26 @@ public sealed class WakeUpTests
             services.AddSingleton(clock);
             services.ConfigureDbContext<SettlementDbContext>(options => options.AddInterceptors(fault));
         }));
+
+    /// <summary>
+    /// An open that fails, after a short wait, with the exception <paramref name="failure"/> makes, thrown where EF Core
+    /// opens the connection, so EF Core reports it to its interceptors' <c>ConnectionFailed</c> as SqlClient's own.
+    /// </summary>
+    private sealed class FailingOpen(Func<Exception> failure) : DbConnectionInterceptor
+    {
+        private int _thrown;
+
+        public int Thrown => Volatile.Read(ref _thrown);
+
+        public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+            Interlocked.Increment(ref _thrown);
+            throw failure();
+        }
+    }
 
     /// <summary>A connect that never answers: it waits until its try is cancelled.</summary>
     private sealed class HangingOpen : DbConnectionInterceptor
