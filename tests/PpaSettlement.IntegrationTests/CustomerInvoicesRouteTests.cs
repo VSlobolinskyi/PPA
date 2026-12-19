@@ -11,8 +11,9 @@ namespace PpaSettlement.IntegrationTests;
 /// <summary>
 /// <c>GET /t/{key}/customers/{id}/invoices?month=yyyy-MM</c> on a database where each tenant's November is settled and
 /// invoiced, and tenant A's customer has a September invoice too (SPEC.md section 2, the public deployment; rules H2,
-/// T1, T2): the month's invoices match their rows, a month with none lists none, another tenant's customer is missing
-/// as an unknown id is, the id is the route's only, and the month is the query string's only and must be a month.
+/// T1, T2): the month's invoices match their rows, a month's correction chain is listed in the order made with each
+/// invoice's status, a month with none lists none, another tenant's customer is missing as an unknown id is, the id is
+/// the route's only, and the month is the query string's only and must be a month.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -20,7 +21,7 @@ public sealed class CustomerInvoicesRouteTests(InvoicedMonths invoices) : IClass
 {
     /// <summary>The properties a listed invoice has, in the order the API writes them.</summary>
     private static readonly string[] ItemProperties =
-        ["id", "number", "status", "settlementRunId", "createdAtUtc", "totalYen"];
+        ["id", "number", "status", "issueDate", "correctsInvoiceId", "settlementRunId", "createdAtUtc", "totalYen"];
 
     /// <summary>
     /// Tenant A's November, written, settled and invoiced through the commands, lists one invoice for
@@ -46,8 +47,42 @@ public sealed class CustomerInvoicesRouteTests(InvoicedMonths invoices) : IClass
         Assert.NotNull(answered);
         var item = Assert.Single(answered);
         Assert.Equal(
-            new CustomerInvoiceItem(row.Id, row.Number, InvoiceStatus.Draft, row.SettlementRunId, row.CreatedAtUtc, row.TotalYen),
+            new CustomerInvoiceItem(
+                row.Id, row.Number, InvoiceStatus.Draft, null, null, row.SettlementRunId, row.CreatedAtUtc, row.TotalYen),
             item);
+    }
+
+    /// <summary>
+    /// A month's correction chain, listed in the order it was made, each with its status: a June chain written as this
+    /// test's own data, I1 issued, I2 correcting I1 issued, and I3 correcting I2 a draft, made two days apart. The list
+    /// answers I1, I2, I3, numbered <c>-1</c>, <c>-2</c>, <c>-3</c>, as <c>superseded</c>, <c>issued</c> and
+    /// <c>draft</c>, with the issue dates of the first two (each approval's JST date) and none on the third, each
+    /// naming the invoice it corrects.
+    /// </summary>
+    [Fact]
+    public async Task CustomerInvoicesListTheChainInOrder()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(invoices.Database.ConnectionString);
+        using var client = host.CreateClient();
+        var june = new DateOnly(2026, 6, 1);
+        var first = await invoices.WriteInvoiceAsync(june, 1, null, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), cancel);
+        await invoices.ApproveAsync(first, new DateTime(2026, 12, 1, 16, 0, 0, DateTimeKind.Utc), cancel);
+        var second = await invoices.WriteInvoiceAsync(june, 2, first, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc), cancel);
+        await invoices.ApproveAsync(second, new DateTime(2026, 12, 3, 1, 0, 0, DateTimeKind.Utc), cancel);
+        var third = await invoices.WriteInvoiceAsync(june, 3, second, new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc), cancel);
+
+        var listed = await client.GetFromJsonAsync<List<CustomerInvoiceItem>>(
+            $"/t/tenant-a/customers/{invoices.A.Customer}/invoices?month=2026-06", cancel);
+
+        Assert.NotNull(listed);
+        Assert.Equal([first, second, third], listed.Select(i => i.Id));
+        Assert.Equal(
+            ["tenant-a-202606-C01-1", "tenant-a-202606-C01-2", "tenant-a-202606-C01-3"], listed.Select(i => i.Number));
+        Assert.Equal(
+            [InvoiceStatus.Superseded, InvoiceStatus.Issued, InvoiceStatus.Draft], listed.Select(i => i.Status));
+        Assert.Equal([new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 3), null], listed.Select(i => i.IssueDate));
+        Assert.Equal([null, first, second], listed.Select(i => i.CorrectsInvoiceId));
     }
 
     /// <summary>
