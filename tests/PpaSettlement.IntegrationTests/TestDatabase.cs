@@ -130,7 +130,17 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Each table of the model with its row count and the checksum of its rows, read with plain SQL, so no tenant
     /// filter applies: two equal results mean no row was inserted, updated or deleted between them.
     /// </summary>
-    public async Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel)
+    public Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel) => StatesAsync(null, cancel);
+
+    /// <summary>
+    /// <see cref="TableStatesAsync"/> over <paramref name="tenant"/>'s rows only: each tenant-owned table's rows whose
+    /// <c>TenantId</c> it is, and the tenant's own <c>Tenants</c> row. Two equal results mean no row of the tenant was
+    /// inserted, updated or deleted between them.
+    /// </summary>
+    public Task<Dictionary<string, TableState>> TenantTableStatesAsync(Guid tenant, CancellationToken cancel) =>
+        StatesAsync(tenant, cancel);
+
+    private async Task<Dictionary<string, TableState>> StatesAsync(Guid? tenant, CancellationToken cancel)
     {
         await using var context = NewContext();
         var connection = context.Database.GetDbConnection();
@@ -139,13 +149,23 @@ public sealed class TestDatabase : IAsyncDisposable
         var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
         var tables = context.Model.GetEntityTypes()
             .Where(e => e.GetTableName() is not null)
-            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
-            .Distinct();
-        foreach (var (schema, name) in tables)
+            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!, Entity: e))
+            .DistinctBy(t => (t.Schema, t.Name));
+        foreach (var (schema, name, entity) in tables)
         {
             await using var command = connection.CreateCommand();
             // The names come from the model, not from input, bracketed as QUOTENAME would.
             command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {Bracket(schema)}.{Bracket(name)}";
+            if (tenant is { } id)
+            {
+                // A tenant-owned table by its TenantId, the Tenants table by its key, the tenant's id.
+                var owner = entity.FindProperty(nameof(Customer.TenantId)) ?? entity.FindPrimaryKey()!.Properties.Single();
+                command.CommandText += $" WHERE {Bracket(owner.GetColumnName())} = @tenant";
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "@tenant";
+                parameter.Value = id;
+                command.Parameters.Add(parameter);
+            }
             await using var reader = await command.ExecuteReaderAsync(cancel);
             await reader.ReadAsync(cancel);
             states[name] = new TableState(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
