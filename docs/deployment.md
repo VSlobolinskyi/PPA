@@ -390,7 +390,9 @@ password. In order:
 5. Reads the SQL server's databases and the one the app's connection setting names (only that name is read, never the
    setting), then previews `infra/` with what-if and creates or updates it, keeping every free-tier database, the app
    on its database, and the image the app runs now, so a deploy after a database move stays on the moved-to database
-   and the app does not move to the new image before the migrations. The first deploy, with no server yet, names
+   and the app does not move to the new image before the migrations. The template declares the database the setting
+   names even when the server lacks it, so a deploy creates that database, empty, on the free tier ("The cheaper way
+   back" points the setting at a new name for this). The first deploy, with no server yet, names
    `sqldb-ppa`. The one exception is the first deploy: no app exists yet, so this step
    creates it set to the new image before the migrations. On the first deploy the container did not start then, but
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
@@ -402,9 +404,24 @@ password. In order:
    read at SNAPSHOT, which `snapshot_isolation_state` 1 allows (a migration sets it). A value other than 1 and 1, or a
    read that fails, prints a warning and the deploy goes on: changing the setting is the owner's call. Then it makes
    the web app's managed identity a database user with read and write only, and runs the seed job. On an empty
-   database the seed writes the reference data once, then each tenant's chain through the four commands: a month of
-   readings, its run, invoice and approval, then one corrected reading and the correction's run, invoice and approval.
-   On a database that holds a tenant it writes nothing.
+   database the seed writes the reference data once, then each tenant's chain through the four commands, the reading,
+   settlement, invoicing and approval commands, each sent on its own: a month of readings, its run, invoice and
+   approval, then one corrected reading and the correction's run, invoice and approval. It prints one line per step,
+   `seed: reference data: written`, then, for `tenant-a` and then `tenant-b`:
+
+   ```
+   seed: tenant-a readings: <count> written
+   seed: tenant-a settlement: run <id>
+   seed: tenant-a invoicing: invoice <id>
+   seed: tenant-a approval: approval <id>
+   seed: tenant-a corrected reading: 1 written
+   seed: tenant-a settlement of the correction: run <id>
+   seed: tenant-a invoicing of the correction: invoice <id>
+   seed: tenant-a approval of the correction: approval <id>
+   ```
+
+   On a database that holds a tenant it writes nothing and prints `seed: reference data: the database already holds
+   a tenant; nothing written, and the chain not written`.
 8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
    `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
    at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
@@ -420,13 +437,18 @@ password. In order:
    path answers 404 with `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. Then
    it walks `tenant-a`'s seeded chain from its first customer: the customer's invoices of 2026-11 answer 200 with two,
    one `superseded` and one `issued` that corrects it; the issued invoice answers 200 with its lines; the run it names
-   answers 200. The log's last line names the three ids it read: `the chain of 2026-11 walked: invoice <id>
-   superseded by issued invoice <id>, its run <id>.` Any other answer fails the step with an error line naming the
-   path and the status, never the body. The script sends 4 data requests in all, none sent again, under the
-   per-address limit's 30 in 60 seconds. The host it checks is the web app's, read from the deployment's outputs, so a copy checks its own. The
-   step waits up to ten minutes for the new image's `/health`; its comment's "a free plan's cold start can take
-   minutes" is that bound's reason, not a measurement. Measured, the first `/health` waited 22 seconds ("The cold
-   start").
+   answers 200. The log's last line names the three ids it read:
+
+   ```
+   the chain of 2026-11 walked: invoice <superseded id> superseded by issued invoice <issued id>, its run <run id>.
+   ```
+
+   Any other answer fails the step with an error line naming the path and the status, never the body. The walk reads
+   `tenant-a` only: `tenant-b`'s chain is written by the same seed run, and is not read here. The script sends 4 data
+   requests in all, none sent again, under the per-address limit's 30 in 60 seconds. The host it checks is the web
+   app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the new
+   image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's reason, not a
+   measurement. Measured, the first `/health` waited 22 seconds ("The cold start").
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
@@ -603,8 +625,9 @@ log, given here in quotes.
 8. **The smoke test,** the deploy's script (step 9 of "What a deploy runs"), on the new database: `/health` answers 200
    within ten minutes of the start, a missing path answers 404 as a problem document, `/t/tenant-a/customers` answers
    200 with a JSON array (`smoke: /t/tenant-a/customers answered 200 with 1 customer(s), the app on database <new
-   database>`), and the walk of the seeded chain answers as on a deploy (`smoke: the chain of 2026-11 walked: ...,
-   the app on database <new database>`). A failure leaves the app on the new database: switch back (below).
+   database>`), and the walk of the seeded chain answers as on a deploy. Its last line is the deploy's, with `smoke: `
+   before it and `, the app on database <new database>` in place of its final period. A failure leaves the app on the
+   new database: switch back (below).
 9. **The firewall rule** is removed last, whatever happened before.
 
 ### The way back before retiring
@@ -684,8 +707,10 @@ database the app used before stays, for `retire`.
 
 A seed that fails part way (`seed: <tenant> <step> failed: ...; the steps before it are written`, and the deploy
 fails) leaves a database that holds a tenant without its whole chain, and the seed writes nothing on a database that
-holds a tenant, so a second deploy does not finish it. Start again on another fresh database: the same two steps,
-with another new name. Once the app's setting names the new one, the half-seeded database is deleted with `retire`.
+holds a tenant, so a second deploy does not finish it. Never run the deploy again on that database: the seed would
+write nothing, and the smoke test's walk, which reads `tenant-a` only, could pass while `tenant-b`'s chain is
+incomplete. Start again on another fresh database: the same two steps, with another new name. Once the app's setting
+names the new one, the half-seeded database is deleted with `retire`.
 
 ### What a move costs
 
@@ -715,8 +740,9 @@ sql=$(az sql server list --resource-group rg-ppa --query "[0].name" -o tsv)
 ```
 
 Times are UTC. A metric's minute stamp comes one to two minutes after the request it counts, as measured on this
-app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the smoke test's three
-requests, sent from 11:36:10 to 11:36:39, in the minute stamped 11:37.
+app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the three requests
+the first deploy's smoke test sent, before it walked the seeded chain, from 11:36:10 to 11:36:39, in the minute
+stamped 11:37.
 
 ### F1's daily CPU quota
 
