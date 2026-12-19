@@ -8,7 +8,7 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | Path | What it holds |
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules without dependencies: the JST half-hour and billing-month time model (`Time/`), the energy allocation rules of `SPEC.md` section 4 (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
+| `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`) and the seed's chain through the commands (`SeedChain.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
 | `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route, each request's properties bound as "A route's request" below says |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job, a console run with `ConnectionStrings__Source` and `ConnectionStrings__Target` in its environment: it refuses unless both databases stand at its own last migration and the target holds no row, copies every table of the model in foreign-key order inside one transaction on the target (`CopyPlan.cs`: the order read from the model, each cycle of foreign keys broken at its nullable key and set in a second pass), and compares each table's row count and SHA-256 (each row's JSON hashed, the hashes joined in key order and hashed again) on both sides before and after the commit (`DatabaseMove.cs`); a retry that finds the target filled after its commit started, whose answer was lost, compares instead of refusing. Exit codes: 0 every table equal; 1 a table differs, nothing committed; 2 refused, nothing written; 3 another failure, nothing committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or found a difference |
@@ -111,9 +111,11 @@ its opening paragraph.
 
 ### The database and the seed job
 
-The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios) to a SQL Server
-2022 database that starts empty: step 2 creates it with no tables, and the migrations build them. On a database that
-already holds a tenant it writes nothing. The migrations are applied the way CI applies them: one idempotent script, written
+The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios), then each
+tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
+corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that starts empty:
+step 2 creates it with no tables, and the migrations build them. On a database that already holds a tenant it writes
+nothing. The migrations are applied the way CI applies them: one idempotent script, written
 without a connection, applied with `sqlcmd`. No password goes on a command line.
 
 Requirements: `sqlcmd`, the ODBC one from Microsoft's Command Line Utilities for SQL Server (version 16 or later; on
@@ -180,8 +182,12 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
 
    In PowerShell, the second line is `Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__Settlement`.
 
-   The seed job exits 0 when it wrote the data or the database already holds a tenant, 1 on a failure (its message
-   names the cause, never the connection string), and 2 when `ConnectionStrings__Settlement` is not set.
+   The seed job prints one line per step (the tenant, the command, and the id or count it wrote). It exits 0 when it
+   wrote the data or the database already holds a tenant, 1 on a failure, and 2 when `ConnectionStrings__Settlement`
+   is not set. A command's failure names the step and its typed error, and the seed's lock refused names the lock and
+   its answer; any other failure names the exception's type and a SQL error's number, never its message or the
+   connection string. Each command commits on its own, so a chain that fails part way leaves its earlier steps
+   written, and a later run on that database writes nothing: the way out is a new empty database.
 
 ### The leak scan
 

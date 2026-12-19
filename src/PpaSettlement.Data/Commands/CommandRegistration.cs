@@ -13,8 +13,8 @@ public static class CommandRegistration
     /// (<see cref="CommandTransactionBehavior{TRequest,TResponse}"/>). The caller registers
     /// <see cref="SettlementDbContext"/>, scoped, and sends each command in a scope of its own. The behaviours apply
     /// to every <see cref="ISettlementCommand"/> the container has a handler for. It registers
-    /// <see cref="TimeProvider.System"/> when the caller has no <see cref="TimeProvider"/>. Today the integration
-    /// tests call it; no route does (rule R1).
+    /// <see cref="TimeProvider.System"/> when the caller has no <see cref="TimeProvider"/>. The seed job and the
+    /// integration tests call it; no route does (rule R1).
     /// </summary>
     public static IServiceCollection AddSettlementCommands(this IServiceCollection services)
     {
