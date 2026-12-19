@@ -2,6 +2,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.IntegrationTests.Commands;
 
 namespace PpaSettlement.IntegrationTests;
 
@@ -63,8 +64,29 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
-    /// A new database with every migration applied and the seed job's reference data written; dropped, as in
+    /// A new database with every migration applied and the whole seed written, as the seed job writes it: the
+    /// reference data and each tenant's chain (<see cref="SeedChain"/>), its commands on the seed's retrying context.
+    /// The shared database (<see cref="SqlServerFixture.Seeded"/>) is this one. Dropped, as in
     /// <see cref="MigratedAsync"/>, when the seeding fails.
+    /// </summary>
+    public static async Task<TestDatabase> ChainSeededAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
+    {
+        var database = await MigratedAsync(sql, purpose, cancel);
+        await DroppedOnFailureAsync(database, async () =>
+        {
+            await using var host = new CommandHost(database, RetryPolicy.Seed);
+            if (await SeedChain.RunAsync(host.Scopes, onStep: null, cancel) != SeedResult.Written)
+            {
+                throw new InvalidOperationException($"The seed job wrote nothing to the new database {database.Name}");
+            }
+        });
+        return database;
+    }
+
+    /// <summary>
+    /// A new database with every migration applied and the seed job's reference data alone written, with no chain:
+    /// a test's own database, on which its scenario sends its own commands. Dropped, as in <see cref="MigratedAsync"/>,
+    /// when the seeding fails.
     /// </summary>
     public static async Task<TestDatabase> SeededAsync(SqlServerFixture sql, string purpose, CancellationToken cancel)
     {

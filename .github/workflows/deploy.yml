@@ -416,8 +416,9 @@ jobs:
           APP_NAME: ${{ steps.infra.outputs.app-name }}
         run: ./.github/scripts/database-user.ps1
 
-      # The seed job writes the reference data once, on an empty database, under its database lock; on a database
-      # that holds a tenant it writes nothing.
+      # The seed job writes the reference data once, on an empty database, under its database lock, then each tenant's
+      # chain through the four commands (readings, run, invoice, approval, and one correction); on a database that
+      # holds a tenant it writes nothing.
       - name: Run the seed job
         env:
           AZURE_TOKEN_CREDENTIALS: AzureCliCredential

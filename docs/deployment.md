@@ -387,7 +387,9 @@ password. In order:
    the smoke test.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
-   seed job, which writes the reference data once, on an empty database.
+   seed job, which writes the reference data once, on an empty database, then each tenant's chain through the four
+   commands: a month of readings, its run, invoice and approval, then one corrected reading and the correction's run,
+   invoice and approval.
 8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
    `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
    at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
@@ -642,8 +644,8 @@ Its limits, from Microsoft's pages read 2026-12-16:
   az sql db show --resource-group rg-ppa --server sql-ppa-<suffix> --name <restored database> --query "{sku: sku.name, maxSizeBytes: maxSizeBytes, useFreeLimit: useFreeLimit, autoPauseDelay: autoPauseDelay}" -o table
   ```
 
-**The cheaper way back** needs no backup: the data is synthetic, and the seed job writes the reference data on an
-empty database. A `move` cannot give it, since it copies the app's database rather than seeding a new one; it is a
+**The cheaper way back** needs no backup: the data is synthetic, and the seed job writes the reference data and each
+tenant's chain on an empty database. A `move` cannot give it, since it copies the app's database rather than seeding a new one; it is a
 deploy of a new database plus the seed, in two steps. The owner points the app's connection setting at a new name
 (the app then fails its data routes until the deploy ends), then dispatches a deploy, which creates that database on
 the free tier, applies the migrations, makes the app's user and runs the seed job:

@@ -159,9 +159,9 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         await using var database = await TestDatabase.SeededAsync(sql, "notfound", cancel);
         var a = Seeded.Tenant("tenant-a");
         var b = Seeded.Tenant("tenant-b");
-        // The seed job writes no run or invoice, the settlement command writes a run only from a month of readings,
-        // and the invoicing command an invoice only from a run, so each tenant gets one of each here, written directly
-        // as this test's own data, for the invoicing and approval commands to look up.
+        // This test's database holds the reference data alone, the settlement command writes a run only from a month
+        // of readings, and the invoicing command an invoice only from a run, so each tenant gets one of each here,
+        // written directly as this test's own data, for the invoicing and approval commands to look up.
         var (runA, invoiceA) = await AddRunAndInvoiceAsync(database, a, cancel);
         var (runB, invoiceB) = await AddRunAndInvoiceAsync(database, b, cancel);
         await using var host = new CommandHost(database);
