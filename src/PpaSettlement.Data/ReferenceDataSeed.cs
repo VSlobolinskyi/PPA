@@ -41,7 +41,8 @@ public static class ReferenceDataSeed
     /// <summary>
     /// Writes the reference data, once, in one transaction, on a migrated database that holds no tenant; on one that
     /// already holds a tenant it writes nothing and says so. The seed job's console and the integration tests' fixture
-    /// both run it; nothing else writes reference data (rule R2). A run waits at most
+    /// both run it; nothing else but a test's scenario (<see cref="ScenarioLoader"/>) writes reference data (rule R2).
+    /// A run waits at most
     /// <see cref="DefaultLockTimeout"/> for another run to finish.
     /// </summary>
     public static Task<SeedResult> RunAsync(SettlementDbContext context, CancellationToken cancellationToken) =>
@@ -76,8 +77,21 @@ public static class ReferenceDataSeed
         {
             return SeedResult.TenantExists;
         }
-        var data = Build();
+        await WriteAsync(context, Build(), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return SeedResult.Written;
+    }
 
+    /// <summary>
+    /// Writes <paramref name="data"/>'s rows on <paramref name="context"/>, inside the caller's transaction: the one
+    /// writer of reference rows, which the seed runs after its lock and its empty-database check and a scenario
+    /// (<see cref="ScenarioLoader"/>) runs without either. Each contract keeps the remainder mode and designated site
+    /// it was built with; while the rows are written its objects carry another mode for a moment, so a retried attempt
+    /// builds its rows again rather than reuse them.
+    /// </summary>
+    internal static async Task WriteAsync(
+        SettlementDbContext context, ReferenceData data, CancellationToken cancellationToken)
+    {
         // A contract names its designated site and a site names its contract, a cycle no single save can order. The
         // contracts go in first with no designated site, so as LargestRemainder, the one mode the database takes
         // without a site (CK_Contracts_RemainderSite); then the sites; then each contract's mode and site together.
@@ -103,9 +117,6 @@ public static class ReferenceDataSeed
             contract.RemainderSiteId = site;
         }
         await context.SaveChangesAsync(cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-        return SeedResult.Written;
     }
 
     /// <summary>
