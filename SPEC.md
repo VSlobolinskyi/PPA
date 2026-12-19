@@ -299,9 +299,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
     seconds on the SQL Server errors EF Core counts as transient, the database's wake-up error among them (error
     40613, "Database ... is not currently available", which a paused database returns while it resumes), and on a
     connect the 8 seconds end before the connection opens, the same retries for all. The database takes about a
-    minute to wake, so a request does not wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457) and the header
-    `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name. A command still
-    running when the 20 seconds end is cut, and the request answers the same 503.
+    minute to wake, so a request does not wait it out; the caller retries. When the retries run out, it answers 503
+    with a problem-details body (RFC 9457) and the header `Retry-After: 30`, never 500; the body holds no exception
+    message, stack trace or server name. A command still running when the 20 seconds end is cut, and the request
+    answers the same 503.
   - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
     of the next calendar month, and the data routes answer the same 503. The service cannot tell a waking database
     from a spent one, so the 503's body always says both: the database is waking, which takes about a minute, and if
