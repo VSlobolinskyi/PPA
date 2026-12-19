@@ -120,6 +120,7 @@ pinned run (the seed job's full chain, its outputs pinned in a file); integratio
 isolation (the cross-tenant test); model conformance (`SPEC.md`'s records against the EF Core model). The CI test
 report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
 code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
-`SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
-property, anchor, pinned-run, integration and model-conformance kinds; the isolation test comes with the rules it
-checks. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
+`SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of all seven
+kinds. The isolation test, `CrossTenantLeak`, sends each tenant's data routes and commands every customer, invoice,
+run, plant and site id of the other tenant on the seed job's whole chain, and expects the answers an id that does not
+exist gets, and no changed row. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.

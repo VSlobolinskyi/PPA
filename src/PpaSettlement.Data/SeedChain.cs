@@ -5,16 +5,21 @@ using PpaSettlement.Data.Commands;
 
 namespace PpaSettlement.Data;
 
-/// <summary>One step of the seed job done: the tenant it was for (none for the reference data), the step and its result.</summary>
+/// <summary>
+/// One step of the seed job done: the tenant it was for (none for the reference data), the step and its result. For a
+/// scenario's chain (<see cref="ScenarioLoader"/>), <see cref="TenantKey"/> holds the scenario's name.
+/// </summary>
 public sealed record SeedStep(string? TenantKey, string Step, string Result);
 
 /// <summary>
 /// A step of the seed's chain failed with its command's typed error. The steps before it are committed, each by its own
-/// command; the database then holds a tenant, so a later seed run on it writes nothing (SPEC.md section 2).
+/// command; the database then holds a tenant, so a later seed run on it writes nothing (SPEC.md section 2). A
+/// scenario's chain (<see cref="ScenarioLoader"/>) fails with it too.
 /// </summary>
 public sealed class SeedStepFailedException(string tenantKey, string step, CommandError error)
     : Exception($"The seed's step {step} for {tenantKey} failed: {error}")
 {
+    /// <summary>The key of the tenant whose chain failed; for a scenario's chain, the scenario's name.</summary>
     public string TenantKey { get; } = tenantKey;
 
     public string Step { get; } = step;
@@ -142,39 +147,65 @@ public static class SeedChain
     }
 
     /// <summary>One tenant's chain, each command sent on its own, in order.</summary>
-    private static async Task RunTenantAsync(IServiceScopeFactory scopes, ReferenceData data, Tenant tenant,
+    private static Task RunTenantAsync(IServiceScopeFactory scopes, ReferenceData data, Tenant tenant,
         Action<SeedStep>? onStep, CancellationToken cancellationToken)
     {
-        var customer = data.Customers.Single(c => c.TenantId == tenant.Id);
-        var plant = data.Plants.Single(p => p.TenantId == tenant.Id);
-        var sites = data.Sites.Where(s => s.TenantId == tenant.Id).OrderBy(s => s.Code, StringComparer.Ordinal).ToList();
+        var (customer, plant, sites) = TenantRows(data, tenant.Id);
+        var corrected = sites.Single(s => s.Code == CorrectedSiteCode);
+        return RunChainAsync(scopes, tenant.Id, tenant.Key, customer.Id, plant.Id, sites.Select(s => s.Id).ToList(),
+            corrected.Id, onStep, cancellationToken);
+    }
+
+    /// <summary>
+    /// A tenant's customer, plant and sites in <paramref name="data"/>, the sites in the order of their codes
+    /// (ordinal): the rows its chain is sent for.
+    /// </summary>
+    internal static (Customer Customer, Plant Plant, List<Site> Sites) TenantRows(ReferenceData data, Guid tenantId)
+    {
+        var customer = data.Customers.Single(c => c.TenantId == tenantId);
+        var plant = data.Plants.Single(p => p.TenantId == tenantId);
+        var sites = data.Sites.Where(s => s.TenantId == tenantId).OrderBy(s => s.Code, StringComparer.Ordinal).ToList();
+        return (customer, plant, sites);
+    }
+
+    /// <summary>
+    /// The chain for one customer under <paramref name="tenantId"/>, each command sent on its own, in order: a month of
+    /// readings, its settlement, invoice and approval, then the corrected reading of <paramref name="correctedSiteId"/>
+    /// and the correction's run, invoice and approval (rule I5). <paramref name="siteIds"/> are the customer's sites in
+    /// the order of their seeded codes, the first read as S01's consumption. Both the seed and a scenario
+    /// (<see cref="ScenarioLoader"/>) send it; <paramref name="label"/> names the run in each step reported and in a
+    /// failure: the tenant's key for the seed, the scenario's name for a scenario.
+    /// </summary>
+    internal static async Task RunChainAsync(IServiceScopeFactory scopes, Guid tenantId, string label, Guid customerId,
+        Guid plantId, IReadOnlyList<Guid> siteIds, Guid correctedSiteId, Action<SeedStep>? onStep,
+        CancellationToken cancellationToken)
+    {
         var month = BillingMonth.FromFirstDay(ReferenceDataSeed.BillingMonth);
 
         var values = month.HalfHours()
-            .SelectMany(start => sites
-                .Select((site, i) => new ReadingValue(ReadingSource.Site, site.Id, start, ConsumptionWh(i, start)))
-                .Prepend(new ReadingValue(ReadingSource.Plant, plant.Id, start, GenerationWh(start))))
+            .SelectMany(start => siteIds
+                .Select((site, i) => new ReadingValue(ReadingSource.Site, site, start, ConsumptionWh(i, start)))
+                .Prepend(new ReadingValue(ReadingSource.Plant, plantId, start, GenerationWh(start))))
             .ToList();
-        await SendAsync(scopes, tenant.Key, "readings", new ReadingCommand(tenant.Id, values),
+        await SendAsync(scopes, label, "readings", new ReadingCommand(tenantId, values),
             count => $"{count} written", onStep, cancellationToken);
-        var run = await SendAsync(scopes, tenant.Key, "settlement",
-            new SettlementCommand(tenant.Id, customer.Id, month.FirstDay), id => $"run {id}", onStep, cancellationToken);
-        var invoice = await SendAsync(scopes, tenant.Key, "invoicing", new InvoicingCommand(tenant.Id, run),
+        var run = await SendAsync(scopes, label, "settlement",
+            new SettlementCommand(tenantId, customerId, month.FirstDay), id => $"run {id}", onStep, cancellationToken);
+        var invoice = await SendAsync(scopes, label, "invoicing", new InvoicingCommand(tenantId, run),
             id => $"invoice {id}", onStep, cancellationToken);
-        await SendAsync(scopes, tenant.Key, "approval", new ApprovalCommand(tenant.Id, invoice, Approver),
+        await SendAsync(scopes, label, "approval", new ApprovalCommand(tenantId, invoice, Approver),
             id => $"approval {id}", onStep, cancellationToken);
 
         // Rule I5: the corrected value, a new version, then the month settled again, its correction and its approval.
-        var corrected = sites.Single(s => s.Code == CorrectedSiteCode);
-        await SendAsync(scopes, tenant.Key, "corrected reading",
-            new ReadingCommand(tenant.Id, [new ReadingValue(ReadingSource.Site, corrected.Id, CorrectedIntervalUtc, CorrectedWh)]),
+        await SendAsync(scopes, label, "corrected reading",
+            new ReadingCommand(tenantId, [new ReadingValue(ReadingSource.Site, correctedSiteId, CorrectedIntervalUtc, CorrectedWh)]),
             count => $"{count} written", onStep, cancellationToken);
-        var correctionRun = await SendAsync(scopes, tenant.Key, "settlement of the correction",
-            new SettlementCommand(tenant.Id, customer.Id, month.FirstDay), id => $"run {id}", onStep, cancellationToken);
-        var correction = await SendAsync(scopes, tenant.Key, "invoicing of the correction",
-            new InvoicingCommand(tenant.Id, correctionRun), id => $"invoice {id}", onStep, cancellationToken);
-        await SendAsync(scopes, tenant.Key, "approval of the correction",
-            new ApprovalCommand(tenant.Id, correction, Approver), id => $"approval {id}", onStep, cancellationToken);
+        var correctionRun = await SendAsync(scopes, label, "settlement of the correction",
+            new SettlementCommand(tenantId, customerId, month.FirstDay), id => $"run {id}", onStep, cancellationToken);
+        var correction = await SendAsync(scopes, label, "invoicing of the correction",
+            new InvoicingCommand(tenantId, correctionRun), id => $"invoice {id}", onStep, cancellationToken);
+        await SendAsync(scopes, label, "approval of the correction",
+            new ApprovalCommand(tenantId, correction, Approver), id => $"approval {id}", onStep, cancellationToken);
     }
 
     /// <summary>Sends one command in a scope of its own; its typed error ends the seed, naming the step.</summary>
