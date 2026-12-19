@@ -585,11 +585,16 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
   The month's latest run is the one with the greatest `CreatedAtUtc`; when two or more runs share it, none is the
   latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
+  At most one invoice corrects any one invoice: the database refuses a second invoice, draft or issued, whose
+  `CorrectsInvoiceId` names an invoice that another invoice already names, so the chain cannot branch, whatever
+  writes it.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
   each new invoice's `CorrectsInvoiceId` names the invoice current at that moment, never a superseded one);
-  `StaleRunRefused`.
+  `StaleRunRefused`; `SecondCorrectionOfOneInvoiceIsRefused` (a second invoice naming an invoice that another invoice
+  already names, written outside the commands, is refused by the database, the table's rows unchanged, and the
+  invoicing command's own corrections still pass).
 - Source: a seller who finds an error must issue a corrected qualified invoice [NTA-32], for example a document that
   restates all items with the error corrected [NTA-33]. The other accepted forms are not modelled (section 11).
 
@@ -672,7 +677,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
 | One approval, who and when | I3 | integration, unit | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`, `ApprovalInputRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
-| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
+| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused`, `SecondCorrectionOfOneInvoiceIsRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
 | Synthetic registration numbers | I7 | unit | `SeedRegistrationNumbersAreSynthetic` |
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
