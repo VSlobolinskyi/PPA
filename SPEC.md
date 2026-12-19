@@ -292,12 +292,17 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   - `GET /robots.txt` answers `text/plain` with `User-agent: *` and `Disallow: /`, and reads no database.
   - Every response carries the header `X-Robots-Tag: noindex`, problem responses and the framework's own 404, 405 and
     500 answers included.
-  - A data route that meets the database's wake-up error (error 40613, "Database ... is not currently available",
-    which a paused database returns while it resumes) retries within the request, for at most 20 seconds in all. Each
-    attempt's connect and command timeouts are cut to the time left of the 20 seconds, so the bound holds (SqlClient's
-    default connect timeout alone is 15 seconds). The database takes about a minute to wake, so a request does not
-    wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457)
-    and the header `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name.
+  - A data route's database work takes at most 20 seconds in all, its attempts and the waits between them included.
+    Each attempt's connect is cut to the time left of the 20 seconds or to 8 seconds, whichever is less, and its
+    command to the time left, so the bound holds (SqlClient's default connect timeout alone is 15 seconds) and a
+    connect the database holds without answering ends in time for a fresh attempt. The route retries within the 20
+    seconds on the SQL Server errors EF Core counts as transient, the database's wake-up error among them (error
+    40613, "Database ... is not currently available", which a paused database returns while it resumes), and on a
+    connect the 8 seconds end before the connection opens, the same retries for all. The database takes about a
+    minute to wake, so a request does not wait it out; the caller retries. When the retries run out, it answers 503
+    with a problem-details body (RFC 9457) and the header `Retry-After: 30`, never 500; the body holds no exception
+    message, stack trace or server name. A command still running when the 20 seconds end is cut, and the request
+    answers the same 503.
   - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
     of the next calendar month, and the data routes answer the same 503. The service cannot tell a waking database
     from a spent one, so the 503's body always says both: the database is waking, which takes about a minute, and if
@@ -309,14 +314,21 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   entering a search index; a visitor after idle meeting a server error, or an error body that shows the code's
   internals.
 - Test: unit `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503` (the wake-up error injected and the clock
-  controlled, because a SQL Server container never returns that error); integration
+  controlled, because a SQL Server container never returns that error), `CappedConnectIsRetriedWithinTheBudget` (a
+  server that accepts a connect and never answers, under a test policy whose limits are a few seconds in place of the
+  20 and the 8, on the real clock, since SqlClient's connect timeout runs on it: the connect ends at its limit and is
+  tried again, and the work fails as the retries run out, which a data route answers 503, never 500); integration
   `RobotsTxtAndUnknownPathReadNoDatabase` (`/robots.txt`, and `GET /anything` answering 404, each with no database
-  connection), `EveryResponseIsNoindex`.
+  connection), `EveryResponseIsNoindex`, `LaterAttemptGetsAFreshConnect` (the first connect held without an answer,
+  a later one answered by the test database: the data route answers 200 within the 20 seconds).
 - Source: design choice, because the database is a free tier that pauses after idle and has a monthly allowance, and
   the live URL is for people, who reach it from a link, not for crawlers. `robots.txt` keeps compliant crawlers off
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
-  The retries and the 503 turn the database's wake-up minute into an answer the caller can act on.
+  The retries and the 503 turn the database's wake-up minute into an answer the caller can act on. The connect's 8
+  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the data
+  requests the live app answered took 2.45 to 3.37 seconds in all, the network included (`docs/deployment.md`, "The
+  database", its two tables), so a connect not open in 8 seconds is held, not slow.
 
 **R5. Each client address is limited on the data routes.**
 - Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
@@ -360,13 +372,18 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
   because a queued request still reads the database later, so a queue delays the spend without bounding it, and
   holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
-  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's whole length as its retry time
-  [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App Service's [APPSVC-NET], though
-  ASP.NET Core's page has no fixed range for App Service and says not to guess [ASPNET-PROXY]. The forwarded headers
-  middleware reads the header from right to left, the rightmost entry first [ASPNET-PROXY]. That the rightmost entry
-  is the caller's address rests on the front end setting `X-Forwarded-For` or appending to it, which Microsoft's pages
-  do not state [APPSVC-CONTAINER], [APPSVC-NET]; it is measured on the live app when the limiter's code lands, and
-  the result is recorded here.
+  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's
+  whole length as its retry time [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App
+  Service's [APPSVC-NET], though ASP.NET Core's page has no fixed range for App Service and says not to guess
+  [ASPNET-PROXY]. The forwarded headers middleware reads the header from right to left, the rightmost entry first
+  [ASPNET-PROXY]. That the rightmost entry is the caller's address rests on the front end setting `X-Forwarded-For` or
+  appending to it, which Microsoft's pages do not state [APPSVC-CONTAINER], [APPSVC-NET]. Measured on the live app on
+  2026-12-19, 15:04:23 to 15:04:33 UTC: 31 GETs to `/t/tenant-a/customers` from one address, each with a different
+  client-written `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st
+  429 with `Retry-After: 60`, so a client-written entry does not choose the count. Not shown: whether the front end's
+  peer falls inside the three ranges above. If it does not, every caller sent through the same front end shares one
+  count, so one caller's 30 in a window answer the others 429 until the window ends; this reading looks the same
+  either way, since one address's 31st request is refused in both cases.
 
 ## 3. Time
 
@@ -585,11 +602,20 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
   The month's latest run is the one with the greatest `CreatedAtUtc`; when two or more runs share it, none is the
   latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
+  At most one invoice corrects any one invoice: the database refuses a second invoice, draft or issued, whose
+  `CorrectsInvoiceId` names an invoice that another invoice already names, so the chain cannot branch, whatever
+  writes it while the database checks its keys. The database holds no more of the chain than that: it does not
+  refuse a cycle, or a correction naming another customer's or another month's invoice of its own tenant (one naming
+  another tenant's invoice is refused by rule T1). The commands hold those: the invoicing command writes each new
+  invoice naming the current invoice of its own customer and month, an invoice already written, and no command
+  changes `CorrectsInvoiceId` once it is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
   each new invoice's `CorrectsInvoiceId` names the invoice current at that moment, never a superseded one);
-  `StaleRunRefused`.
+  `StaleRunRefused`; `SecondCorrectionOfOneInvoiceIsRefused` (a second invoice naming an invoice that another invoice
+  already names, written outside the commands, is refused by the database, the table's rows unchanged, and the
+  invoicing command's own corrections still pass).
 - Source: a seller who finds an error must issue a corrected qualified invoice [NTA-32], for example a document that
   restates all items with the error corrected [NTA-33]. The other accepted forms are not modelled (section 11).
 
@@ -616,12 +642,23 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **T1. Every query is scoped to the tenant in the URL.**
 - Rule: the tenant is resolved from the route segment `/t/{key}/`. Every tenant-owned record carries `TenantId`, and
   every query on one is filtered by the resolved tenant (an EF Core global query filter). The commands take the
-  tenant as their first input, are filtered the same way, and write only that tenant's rows.
-- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's.
-- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data.
-- Test: isolation `CrossTenantLeak` (below).
+  tenant as their first input, are filtered the same way, and write only that tenant's rows. The database holds part
+  of that line on its own, since the query filter does not filter writes: no row joins two tenants' rows. A
+  reference is a field of section 2 that holds another record's `Id`; a row's own `TenantId` is not one, since
+  `Tenant` is not a tenant-owned record. Each reference names the other record by its `Id` together with the row's
+  own `TenantId`, so a row of one tenant that names a row of another is refused when it is written, whichever code
+  writes it, while the database checks its keys; and the designated site a contract names is one of that contract's
+  own sites, so a contract naming another contract's site is refused the same way.
+- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's; the database
+  holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's,
+  while it checks its keys.
+- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data; a write outside the
+  commands, or a command's mistake, joining one tenant's rows to another's: the query filter does not filter writes.
+- Test: isolation `CrossTenantLeak` (below); integration `ReferenceAcrossTenantsIsRefused` (for each reference, a row
+  written outside the commands under tenant A that names tenant B's record, and a contract naming a site of another
+  contract of its own tenant as its designated site, each refused by the database, the table's rows unchanged).
 - Source: design choice, following the common shared-database pattern: a tenant column on every row and a filter on
-  every query.
+  every query, and the tenant's id in every reference, so the database refuses what the filter does not see.
 
 **T2. Another tenant's record is not found.**
 - Rule: asking tenant A's routes for a record id that belongs to tenant B returns 404, the same response as for an id
@@ -663,15 +700,16 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
 | One approval, who and when | I3 | integration, unit | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`, `ApprovalInputRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
-| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
+| Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused`, `SecondCorrectionOfOneInvoiceIsRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
 | Synthetic registration numbers | I7 | unit | `SeedRegistrationNumbersAreSynthetic` |
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
+| No row names another tenant's row; a contract's designated site is one of its own sites | T1 | integration | `ReferenceAcrossTenantsIsRefused` |
 | Configuration, not tenant, decides results | T3 | integration | `ConfigurationNotTenantDecidesResult` |
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
-| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex` |
+| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `CappedConnectIsRetriedWithinTheBudget`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex`, `LaterAttemptGetsAFreshConnect` |
 | At most 30 data requests per client address in 60 seconds, 429 past it; a client-written `X-Forwarded-For` never chooses the address; `/health` and `/robots.txt` not limited | R5 | integration | `DataRoutesAnswer429PastTheLimit`, `EachClientIpHasItsOwnLimit`, `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
