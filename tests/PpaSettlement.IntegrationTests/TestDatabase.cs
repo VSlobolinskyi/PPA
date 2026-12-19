@@ -153,6 +153,48 @@ public sealed class TestDatabase : IAsyncDisposable
         return states;
     }
 
+    /// <summary>
+    /// The <c>Id</c> of every row whose <c>TenantId</c> is <paramref name="tenant"/>, for each record of the model that
+    /// carries one, read with plain SQL, so no tenant filter applies: what a tenant owns, as the tables hold it.
+    /// </summary>
+    public async Task<Dictionary<Type, List<Guid>>> TenantRowIdsAsync(Guid tenant, CancellationToken cancel)
+    {
+        await using var context = NewContext();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync(cancel);
+        var ids = new Dictionary<Type, List<Guid>>();
+        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
+        foreach (var entity in context.Model.GetEntityTypes())
+        {
+            if (entity.GetTableName() is not { } table
+                || entity.FindProperty(nameof(Customer.TenantId)) is not { } tenantId
+                || tenantId.ClrType != typeof(Guid)
+                || entity.FindProperty(nameof(Customer.Id)) is not { } id)
+            {
+                continue;
+            }
+            await using var command = connection.CreateCommand();
+            // The names come from the model, not from input, bracketed as QUOTENAME would; the tenant is a parameter.
+            command.CommandText =
+                $"SELECT {Bracket(id.GetColumnName())} FROM {Bracket(entity.GetSchema() ?? defaultSchema)}.{Bracket(table)} " +
+                $"WHERE {Bracket(tenantId.GetColumnName())} = @tenant";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@tenant";
+            parameter.Value = tenant;
+            command.Parameters.Add(parameter);
+            var rows = new List<Guid>();
+            await using (var reader = await command.ExecuteReaderAsync(cancel))
+            {
+                while (await reader.ReadAsync(cancel))
+                {
+                    rows.Add(reader.GetGuid(0));
+                }
+            }
+            ids[entity.ClrType] = rows;
+        }
+        return ids;
+    }
+
     private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
 
     public async ValueTask DisposeAsync()
