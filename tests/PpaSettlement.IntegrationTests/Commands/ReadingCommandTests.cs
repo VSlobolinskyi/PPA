@@ -22,6 +22,7 @@ public sealed class ReadingCommandTests(SqlServerFixture sql)
     /// <summary>Three retries, 50 ms apart, well inside a 30-second budget.</summary>
     private static readonly RetryPolicy Quick = new(
         Budget: TimeSpan.FromSeconds(30),
+        ConnectCap: TimeSpan.FromSeconds(8),
         Delays: [TimeSpan.FromMilliseconds(50)],
         MaxRetryCount: 3,
         MinimumAttempt: TimeSpan.FromMilliseconds(100));

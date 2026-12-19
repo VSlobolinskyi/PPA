@@ -54,7 +54,33 @@ public static class SqlErrors
         return (SqlException)create.Invoke(null, [errors, "17.0.0"])!;
     }
 
-    private static SqlError NewError(int number, byte errorClass, string server, string message)
+    /// <summary>
+    /// A <see cref="SqlException"/> holding one error of the given number, state, class and procedure, with
+    /// <paramref name="inner"/> inside, through the factory SqlClient uses for an error raised on the client with its
+    /// cause attached (the overload taking a connection id and an inner exception).
+    /// </summary>
+    public static SqlException Create(
+        int number, byte state, byte errorClass, string server, string message, string procedure, Exception? inner)
+    {
+        var error = NewError(number, errorClass, server, message, state, procedure);
+        var errors = (SqlErrorCollection)Activator.CreateInstance(typeof(SqlErrorCollection), nonPublic: true)!;
+        typeof(SqlErrorCollection).GetMethod("Add", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(errors, [error]);
+        Type[] leading = [typeof(SqlErrorCollection), typeof(string), typeof(Guid), typeof(Exception)];
+        var create = typeof(SqlException)
+            .GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Where(m => m.Name == "CreateException"
+                && m.GetParameters().Take(leading.Length).Select(p => p.ParameterType).SequenceEqual(leading))
+            .OrderBy(m => m.GetParameters().Length)
+            .First();
+        object?[] leadingValues = [errors, "17.0.0", Guid.Empty, inner];
+        var arguments = create.GetParameters()
+            .Select((p, i) => i < leading.Length ? leadingValues[i] : Neutral(p))
+            .ToArray();
+        return (SqlException)create.Invoke(null, arguments)!;
+    }
+
+    private static SqlError NewError(
+        int number, byte errorClass, string server, string message, byte state = 1, string procedure = "")
     {
         // The leading parameters every version's constructor has: number, state, class, server, message, procedure,
         // line. The rest (a Win32 code, an inner exception, a batch index) take their neutral values.
@@ -64,7 +90,7 @@ public static class SqlErrors
             .Where(c => c.GetParameters().Take(leading.Length).Select(p => p.ParameterType).SequenceEqual(leading))
             .OrderBy(c => c.GetParameters().Length)
             .First();
-        object?[] leadingValues = [number, (byte)1, errorClass, server, message, "", 0];
+        object?[] leadingValues = [number, state, errorClass, server, message, procedure, 0];
         var arguments = constructor.GetParameters()
             .Select((p, i) => i < leading.Length ? leadingValues[i] : Neutral(p))
             .ToArray();
