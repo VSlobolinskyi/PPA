@@ -291,6 +291,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CorrectsInvoiceId")
+                        .IsUnique()
+                        .HasFilter("[CorrectsInvoiceId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "CorrectsInvoiceId");
 
                     b.HasIndex("TenantId", "CustomerId");

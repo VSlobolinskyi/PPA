@@ -6,16 +6,22 @@ namespace PpaSettlement.Testing;
 public sealed record SpecField(string Name, string Type);
 
 /// <summary>
+/// A unique key as SPEC.md section 2 states it: the field names it holds, in its order, and whether it holds only
+/// where its field is set ("`CorrectsInvoiceId`, where it is set"), so rows with the field empty do not collide.
+/// </summary>
+public sealed record SpecUniqueKey(IReadOnlyList<string> Fields, bool WhereSet);
+
+/// <summary>
 /// A record of SPEC.md section 2: its writer as its <c>Writer:</c> line names it ("the seed job", "the reading
-/// command"), its fields (<c>Id</c> and <c>TenantId</c> included), its unique keys, each the field names it holds, in
-/// the order the <c>Unique:</c> line gives them (none when the section says none beyond <c>Id</c>), and, by field name,
-/// the column type the precision sentence gives.
+/// command"), its fields (<c>Id</c> and <c>TenantId</c> included), its unique keys, in the order the <c>Unique:</c>
+/// line gives them (none when the section says none beyond <c>Id</c>), and, by field name, the column type the
+/// precision sentence gives.
 /// </summary>
 public sealed record SpecRecord(
     string Name,
     string Writer,
     IReadOnlyList<SpecField> Fields,
-    IReadOnlyList<IReadOnlyList<string>> UniqueKeys,
+    IReadOnlyList<SpecUniqueKey> UniqueKeys,
     IReadOnlyDictionary<string, string> ColumnTypes);
 
 /// <summary>
@@ -113,10 +119,12 @@ public static partial class SpecSection2
         {
             throw new InvalidDataException($"SPEC.md section 2, {name}: no \"Unique:\" line this test can read");
         }
-        IReadOnlyList<IReadOnlyList<string>> keys = unique.Groups["none"].Success
+        IReadOnlyList<SpecUniqueKey> keys = unique.Groups["none"].Success
             ? []
             : unique.Groups["key"].Captures
-                .Select(c => (IReadOnlyList<string>)Backticked().Matches(c.Value).Select(m => m.Groups[1].Value).ToList())
+                .Select(c => new SpecUniqueKey(
+                    Backticked().Matches(c.Value).Select(m => m.Groups[1].Value).ToList(),
+                    c.Value.EndsWith(WhereSet, StringComparison.Ordinal)))
                 .ToList();
 
         var columnTypes = new Dictionary<string, string>();
@@ -183,11 +191,16 @@ public static partial class SpecSection2
     [GeneratedRegex(@"Writer: (?<writer>[^.,]+)[.,]")]
     private static partial Regex WriterLine();
 
+    /// <summary>The words after a key that holds only where its field is set.</summary>
+    private const string WhereSet = ", where it is set";
+
     /// <summary>
     /// "Unique: none beyond `Id`", or one key or several separated by "; ", each a field (`CustomerId`) or a
-    /// parenthesised list of fields ((`TenantId`, `Code`)): "Unique: (`ContractId`, `Code`); (`TenantId`, `Id`)".
+    /// parenthesised list of fields ((`TenantId`, `Code`)), and either followed by ", where it is set" when the key
+    /// holds only where its field is set: "Unique: (`TenantId`, `Number`); (`TenantId`, `Id`); `CorrectsInvoiceId`,
+    /// where it is set".
     /// </summary>
-    [GeneratedRegex(@"Unique: (?:(?<none>none beyond `Id`)|(?<key>`\w+`|\((?:`\w+`(?:, )?)+\))(?:; (?<key>`\w+`|\((?:`\w+`(?:, )?)+\)))*)")]
+    [GeneratedRegex(@"Unique: (?:(?<none>none beyond `Id`)|(?<key>(?:`\w+`|\((?:`\w+`(?:, )?)+\))(?:, where it is set)?)(?:; (?<key>(?:`\w+`|\((?:`\w+`(?:, )?)+\))(?:, where it is set)?))*)")]
     private static partial Regex UniqueLine();
 
     [GeneratedRegex(@"`(\w+)`")]

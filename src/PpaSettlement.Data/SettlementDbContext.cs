@@ -293,6 +293,10 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.TotalYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            // Rule I5: at most one invoice corrects any one invoice, so the chain cannot branch. An invoice's id is
+            // unique across tenants, and the key to the corrected invoice keeps it within the tenant, so the column
+            // alone is the key; only where it is set, since most invoices correct nothing.
+            e.HasIndex(x => x.CorrectsInvoiceId).IsUnique();
             References<Invoice, Tenant>(e, x => x.TenantId);
             ReferencesInTenant<Invoice, Customer>(e, x => new { x.TenantId, x.CustomerId });
             ReferencesInTenant<Invoice, SettlementRun>(e, x => new { x.TenantId, x.SettlementRunId });

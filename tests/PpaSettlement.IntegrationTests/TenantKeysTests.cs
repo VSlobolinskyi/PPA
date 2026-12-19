@@ -9,7 +9,7 @@ namespace PpaSettlement.IntegrationTests;
 /// <summary>
 /// SPEC.md rule T1's second layer: each reference between tenant-owned records names the row's own tenant with the
 /// id, so the database refuses a row of tenant A that names tenant B's row, whatever code writes it, and a contract
-/// whose designated site is another contract's.
+/// whose designated site is another contract's; and rule I5's: the database refuses a second invoice correcting one.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -45,6 +45,42 @@ public sealed class TenantKeysTests(TenantKeysChain chain) : IClassFixture<Tenan
             Assert.Contains($"constraint \"{constraint}\"", error.Message, StringComparison.Ordinal);
             TestContext.Current.TestOutputHelper?.WriteLine(
                 $"{reference}: refused with {error.Number} on {constraint}; its row avoids {@case.Avoids}.");
+        }
+
+        Assert.Equal(before, await database.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// SPEC.md rule I5: at most one invoice corrects any one invoice. A second invoice of tenant A naming as its
+    /// <c>CorrectsInvoiceId</c> the invoice that tenant A's seeded correction already names, written outside the
+    /// commands with a new number, is refused with SQL Server's error 2601 naming the unique index on
+    /// <c>CorrectsInvoiceId</c> as the model holds it; the tables are unchanged.
+    /// </summary>
+    [Fact]
+    public async Task SecondCorrectionOfOneInvoiceIsRefused()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var database = chain.Database;
+        Guid corrected;
+        await using (var read = database.NewContext(chain.A.Id))
+        {
+            corrected = await read.Invoices.Where(i => i.CorrectsInvoiceId != null)
+                .Select(i => i.CorrectsInvoiceId!.Value).SingleAsync(cancel);
+        }
+        var before = await database.TableStatesAsync(cancel);
+
+        await using (var context = database.NewContext(chain.A.Id))
+        {
+            context.Invoices.Add(NewInvoice(chain, chain.A.Customer, chain.RunA, corrected));
+            var refused = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(cancel));
+
+            var index = context.Model.FindEntityType(typeof(Invoice))!.GetIndexes()
+                .Single(i => i.Properties.Select(p => p.Name).SequenceEqual([nameof(Invoice.CorrectsInvoiceId)]))
+                .GetDatabaseName();
+            var error = Assert.IsType<SqlException>(refused.InnerException);
+            Assert.Equal(2601, error.Number);
+            Assert.Contains($"unique index '{index}'", error.Message, StringComparison.Ordinal);
+            TestContext.Current.TestOutputHelper?.WriteLine($"A second correction of one invoice: refused with {error.Number} on {index}.");
         }
 
         Assert.Equal(before, await database.TableStatesAsync(cancel));

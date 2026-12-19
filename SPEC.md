@@ -174,8 +174,8 @@ half-hour.
 | `TopUpWh` | `long` | `ConsumptionWh - PpaWh` |
 
 ### Invoice
-Writer: the invoicing command. Unique: (`TenantId`, `Number`); (`TenantId`, `Id`). Written once; while it has no
-approval, the same command may delete it to rebuild it (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued**
+Writer: the invoicing command. Unique: (`TenantId`, `Number`); (`TenantId`, `Id`); `CorrectsInvoiceId`, where it is
+set (rule I5). Written once; while it has no approval, the same command may delete it to rebuild it (rule I4). Its status is derived, never stored: **draft** without an `Approval`, **issued**
 with one, **superseded** when another issued invoice corrects it.
 
 | Field | Type | Meaning |
