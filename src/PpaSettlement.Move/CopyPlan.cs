@@ -26,11 +26,14 @@ internal sealed record CopyTable(
 /// <summary>
 /// The tables the copy writes and their order, read from the EF Core model, never from a list kept by hand: every table
 /// of the model, each after the tables its foreign keys name. A cycle of foreign keys has no such order; it is broken at
-/// its nullable keys, which the first pass writes empty and the second sets, once every row exists. Today the model has
-/// two: <c>Contract.RemainderSiteId</c>, since a contract names its designated site and a site names its contract, and
-/// <c>Invoice.CorrectsInvoiceId</c>, an invoice naming the invoice it corrects. The contract's check constraint allows an
-/// empty site only with <c>LargestRemainder</c>, so the first pass writes that mode, as the seed job does, and the second
-/// pass sets the mode and the site together.
+/// its keys that hold a nullable column. SQL Server checks no part of a composite foreign key while one of its columns
+/// is null, so the first pass writes those nullable columns empty, and the key's other columns as they are, and the
+/// second pass sets them, once every row exists. Today the model has two: <c>Contract</c>'s key on (<c>Id</c>,
+/// <c>RemainderSiteId</c>) to its own sites, since a contract names its designated site and a site names its contract,
+/// and <c>Invoice</c>'s key on (<c>TenantId</c>, <c>CorrectsInvoiceId</c>), an invoice naming the invoice it corrects;
+/// the deferred columns are <c>RemainderSiteId</c> and <c>CorrectsInvoiceId</c>. The contract's check constraint allows
+/// an empty site only with <c>LargestRemainder</c>, so the first pass writes that mode, as the seed job does, and the
+/// second pass sets the mode and the site together.
 /// </summary>
 internal sealed class CopyPlan
 {
@@ -50,7 +53,8 @@ internal sealed class CopyPlan
 
     /// <summary>
     /// The plan for <paramref name="context"/>'s model. It fails, before anything is written, when a cycle of foreign
-    /// keys has no nullable key, or when a table whose key is deferred has a check constraint the copy does not know.
+    /// keys has no key with a nullable column, or when a table whose key is deferred has a check constraint the copy
+    /// does not know.
     /// </summary>
     public static CopyPlan For(SettlementDbContext context)
     {
@@ -61,10 +65,11 @@ internal sealed class CopyPlan
             .SelectMany(t => t.ForeignKeyConstraints.Select(fk => (Dependent: t, Principal: fk.PrincipalTable, Key: fk)))
             .ToList();
 
-        // A key closes a cycle when its principal reaches its dependent again, or names the dependent's own table.
+        // A key closes a cycle when its principal reaches its dependent again, or names the dependent's own table. One
+        // that holds a nullable column is deferred: with that column empty, SQL Server checks none of the key.
         var deferred = edges
             .Where(e => e.Dependent == e.Principal || Reaches(e.Principal, e.Dependent, edges))
-            .Where(e => e.Key.Columns.All(c => c.IsNullable))
+            .Where(e => e.Key.Columns.Any(c => c.IsNullable))
             .ToList();
         var ordering = edges.Except(deferred).ToList();
 
@@ -76,7 +81,8 @@ internal sealed class CopyPlan
             if (ready is null)
             {
                 throw new MoveException(
-                    "The model's foreign keys form a cycle with no nullable key, which no order of inserts can satisfy: " +
+                    "The model's foreign keys form a cycle with no key holding a nullable column, which no order of " +
+                    "inserts can satisfy: " +
                     string.Join(", ", left.Select(t => t.Name)));
             }
             ordered.Add(ready);
@@ -85,9 +91,11 @@ internal sealed class CopyPlan
 
         return new CopyPlan(ordered.Select(table =>
         {
+            // Only a deferred key's nullable columns are written empty; its other columns are the row's own, written in
+            // the first pass (a contract's Id, an invoice's TenantId).
             var deferredColumns = deferred
                 .Where(e => e.Dependent == table)
-                .SelectMany(e => e.Key.Columns.Select(c => c.Name))
+                .SelectMany(e => e.Key.Columns.Where(c => c.IsNullable).Select(c => c.Name))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             var substitutes = new Dictionary<string, int>(StringComparer.Ordinal);
