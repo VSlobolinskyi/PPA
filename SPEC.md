@@ -296,10 +296,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
     Each attempt's connect is cut to the time left of the 20 seconds or to 8 seconds, whichever is less, and its
     command to the time left, so the bound holds (SqlClient's default connect timeout alone is 15 seconds) and a
     connect the database holds without answering ends in time for a fresh attempt. The route retries within the 20
-    seconds on the database's wake-up error (error 40613, "Database ... is not currently available", which a paused
-    database returns while it resumes) and on a connect the 8 seconds end before the connection opens, the same
-    retries for both. The database takes about a minute to wake, so a request does not wait it out; the caller
-    retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457) and the header
+    seconds on the SQL Server errors EF Core counts as transient, the database's wake-up error among them (error
+    40613, "Database ... is not currently available", which a paused database returns while it resumes), and on a
+    connect the 8 seconds end before the connection opens, the same retries for all. The database takes about a
+    minute to wake, so a request does not wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457) and the header
     `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name. A command still
     running when the 20 seconds end is cut, and the request answers the same 503.
   - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
@@ -380,7 +380,9 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   2026-12-19, 15:04:23 to 15:04:33 UTC: 31 GETs to `/t/tenant-a/customers` from one address, each with a different
   client-written `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st
   429 with `Retry-After: 60`, so a client-written entry does not choose the count. Not shown: whether the front end's
-  peer falls inside the three ranges above; if it does not, every caller shares one count.
+  peer falls inside the three ranges above. If it does not, every caller sent through the same front end shares one
+  count, so one caller's 30 in a window answer the others 429 until the window ends; this reading looks the same
+  either way, since one address's 31st request is refused in both cases.
 
 ## 3. Time
 
