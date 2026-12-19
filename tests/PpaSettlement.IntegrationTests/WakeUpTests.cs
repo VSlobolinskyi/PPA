@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Api.Pipeline;
@@ -16,10 +18,12 @@ namespace PpaSettlement.IntegrationTests;
 /// The database's wake-up error (40613, injected, since a SQL Server container never returns it) on the container
 /// database: a data route retries through it and answers, or answers 503 once the retries run out; a command retried
 /// through it commits once. SqlClient's timeout (-2) on a command, and a fault of the code, are not retried and answer
-/// 500; a connect held past the budget is the unit tests' <c>ConnectHeldOnTheTenantsLoadAnswers503</c> and
-/// <c>ConnectHeldOnTheRouteQueryAnswers503</c>, on a real SqlClient connect. The retries use a short policy here, so
-/// the tests run quickly; the API's own policy and its 20-second budget are the unit test
-/// <c>PausedDatabaseAnswers503</c>'s.
+/// 500. A connect held without an answer is ended by the attempt's connect cap and tried again: here
+/// <c>LaterAttemptGetsAFreshConnect</c>, under the API's own policy, reaches the database on the later attempt; the
+/// unit tests <c>ConnectHeldOnTheTenantsLoadAnswers503</c>, <c>ConnectHeldOnTheRouteQueryAnswers503</c> and
+/// <c>CappedConnectIsRetriedWithinTheBudget</c> hold every connect, on a real SqlClient connect, until the 503. The
+/// other retries use a short policy here, so the tests run quickly; the API's own policy and its 20-second budget are
+/// also the unit test <c>PausedDatabaseAnswers503</c>'s.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -28,6 +32,7 @@ public sealed class WakeUpTests(SqlServerFixture sql)
     /// <summary>Three retries, 50 ms apart, well inside a 30-second budget.</summary>
     private static readonly RetryPolicy Quick = new(
         Budget: TimeSpan.FromSeconds(30),
+        ConnectCap: TimeSpan.FromSeconds(8),
         Delays: [TimeSpan.FromMilliseconds(50)],
         MaxRetryCount: 3,
         MinimumAttempt: TimeSpan.FromMilliseconds(100));
@@ -99,6 +104,37 @@ public sealed class WakeUpTests(SqlServerFixture sql)
         {
             Assert.Equal(HttpStatusCode.OK, awake.StatusCode);
         }
+    }
+
+    /// <summary>
+    /// Rule R4's fresh attempt, under the API's own policy (a 20-second budget, each connect capped at 8 seconds): the
+    /// first connect is held without an answer by a relay in front of the test database, as a gateway's half-open
+    /// path holds it; the cap ends it, and the next attempt's connect, passed through to the database, loads the
+    /// tenants, so the data route answers 200 after the cap and within the 20 seconds, the relay having seen exactly
+    /// two connections. The pool's blocking period is off (<c>NeverBlock</c>), as SqlClient's <c>Auto</c> leaves it for
+    /// the deployed Azure SQL host: on the loopback, <c>Auto</c> would hand the next attempt the held connect's stored
+    /// failure for the blocking period's first seconds instead of a new connect.
+    /// </summary>
+    [Fact]
+    public async Task LaterAttemptGetsAFreshConnect()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "wakeup_fresh", cancel);
+        await using var relay = new HoldFirstRelay(database.ConnectionString);
+        var setting = new SqlConnectionStringBuilder(relay.Through(database.ConnectionString))
+        {
+            PoolBlockingPeriod = PoolBlockingPeriod.NeverBlock,
+        }.ConnectionString;
+        await using var host = new SeededHost(setting);
+        using var client = host.CreateClient();
+
+        var started = Stopwatch.StartNew();
+        using var response = await client.GetAsync("/t/tenant-a/customers", cancel);
+        var took = started.Elapsed;
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(took >= RetryPolicy.Api.ConnectCap && took < RetryPolicy.Api.Budget, $"the request took {took}");
+        Assert.Equal(2, relay.Connections);
     }
 
     /// <summary>
