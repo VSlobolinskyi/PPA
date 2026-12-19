@@ -104,7 +104,7 @@ public sealed class ModelConformanceTests
             .Concat(entity.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.Properties))
             .Select(ps => KeyText(ps.Select(p => p.Name)))
             .ToHashSet();
-        var specKeys = record.UniqueKey.Count == 0 ? [] : new HashSet<string> { KeyText(record.UniqueKey) };
+        var specKeys = record.UniqueKeys.Select(KeyText).ToHashSet();
 
         foreach (var key in specKeys.Except(modelKeys))
         {

@@ -7,8 +7,9 @@ namespace PpaSettlement.Data;
 
 /// <summary>
 /// The records of SPEC.md section 2 on SQL Server: one table per record, the column precision and the unique keys the
-/// section states, and a foreign key for each field that names another record. Every record but <c>Tenant</c> is
-/// filtered by <see cref="CurrentTenantId"/> (rule T1).
+/// section states, and a foreign key for each field that names another record, on the row's own <c>TenantId</c> and
+/// that id together, so a row of one tenant cannot name another tenant's row (rule T1). Every record but
+/// <c>Tenant</c> is filtered by <see cref="CurrentTenantId"/> (rule T1).
 /// </summary>
 public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> options) : DbContext(options)
 {
@@ -199,6 +200,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             References<Customer, Tenant>(e, x => x.TenantId);
         });
 
@@ -206,6 +208,7 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
         {
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             References<Plant, Tenant>(e, x => x.TenantId);
         });
 
@@ -215,18 +218,29 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.TopUpUnitPriceYenPerKwh).HasPrecision(UnitPricePrecision, UnitPriceScale);
             e.ToTable(t => t.HasCheckConstraint("CK_Contracts_RemainderSite", RemainderSiteCheck));
             e.HasIndex(x => x.CustomerId).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             References<Contract, Tenant>(e, x => x.TenantId);
-            References<Contract, Customer>(e, x => x.CustomerId);
-            References<Contract, Plant>(e, x => x.PlantId);
-            References<Contract, Site>(e, x => x.RemainderSiteId);
+            ReferencesInTenant<Contract, Customer>(e, x => new { x.TenantId, x.CustomerId });
+            ReferencesInTenant<Contract, Plant>(e, x => new { x.TenantId, x.PlantId });
+            // The designated site is one of the contract's own sites: the key pairs the contract's Id with the site's
+            // ContractId, so it holds the tenant too, through the site's own key to its contract. The contract's Id is
+            // in this foreign key, which by EF Core's convention would stop it being generated on add; it is generated
+            // as every other record's Id is.
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.HasOne<Site>().WithMany()
+                .HasForeignKey(x => new { x.Id, x.RemainderSiteId })
+                .HasPrincipalKey(x => new { x.ContractId, x.Id })
+                .OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<Site>(e =>
         {
             e.Property(x => x.Code).HasMaxLength(KeyLength);
             e.HasIndex(x => new { x.ContractId, x.Code }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasAlternateKey(x => new { x.ContractId, x.Id });
             References<Site, Tenant>(e, x => x.TenantId);
-            References<Site, Contract>(e, x => x.ContractId);
+            ReferencesInTenant<Site, Contract>(e, x => new { x.TenantId, x.ContractId });
         });
 
         modelBuilder.Entity<FixedRatio>(e =>
@@ -234,42 +248,43 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Ratio).HasPrecision(RatioPrecision, RatioScale);
             e.HasIndex(x => new { x.SiteId, x.BillingMonth }).IsUnique();
             References<FixedRatio, Tenant>(e, x => x.TenantId);
-            References<FixedRatio, Site>(e, x => x.SiteId);
+            ReferencesInTenant<FixedRatio, Site>(e, x => new { x.TenantId, x.SiteId });
         });
 
         modelBuilder.Entity<GenerationReading>(e =>
         {
             e.HasIndex(x => new { x.PlantId, x.IntervalStartUtc, x.Version }).IsUnique();
             References<GenerationReading, Tenant>(e, x => x.TenantId);
-            References<GenerationReading, Plant>(e, x => x.PlantId);
+            ReferencesInTenant<GenerationReading, Plant>(e, x => new { x.TenantId, x.PlantId });
         });
 
         modelBuilder.Entity<ConsumptionReading>(e =>
         {
             e.HasIndex(x => new { x.SiteId, x.IntervalStartUtc, x.Version }).IsUnique();
             References<ConsumptionReading, Tenant>(e, x => x.TenantId);
-            References<ConsumptionReading, Site>(e, x => x.SiteId);
+            ReferencesInTenant<ConsumptionReading, Site>(e, x => new { x.TenantId, x.SiteId });
         });
 
         modelBuilder.Entity<SettlementRun>(e =>
         {
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             References<SettlementRun, Tenant>(e, x => x.TenantId);
-            References<SettlementRun, Customer>(e, x => x.CustomerId);
+            ReferencesInTenant<SettlementRun, Customer>(e, x => new { x.TenantId, x.CustomerId });
         });
 
         modelBuilder.Entity<SettlementInterval>(e =>
         {
             e.HasIndex(x => new { x.SettlementRunId, x.IntervalStartUtc }).IsUnique();
             References<SettlementInterval, Tenant>(e, x => x.TenantId);
-            References<SettlementInterval, SettlementRun>(e, x => x.SettlementRunId);
+            ReferencesInTenant<SettlementInterval, SettlementRun>(e, x => new { x.TenantId, x.SettlementRunId });
         });
 
         modelBuilder.Entity<Allocation>(e =>
         {
             e.HasIndex(x => new { x.SettlementRunId, x.SiteId, x.IntervalStartUtc }).IsUnique();
             References<Allocation, Tenant>(e, x => x.TenantId);
-            References<Allocation, SettlementRun>(e, x => x.SettlementRunId);
-            References<Allocation, Site>(e, x => x.SiteId);
+            ReferencesInTenant<Allocation, SettlementRun>(e, x => new { x.TenantId, x.SettlementRunId });
+            ReferencesInTenant<Allocation, Site>(e, x => new { x.TenantId, x.SiteId });
         });
 
         modelBuilder.Entity<Invoice>(e =>
@@ -277,10 +292,11 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.Number).HasMaxLength(InvoiceNumberLength);
             e.Property(x => x.TotalYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
             References<Invoice, Tenant>(e, x => x.TenantId);
-            References<Invoice, Customer>(e, x => x.CustomerId);
-            References<Invoice, SettlementRun>(e, x => x.SettlementRunId);
-            References<Invoice, Invoice>(e, x => x.CorrectsInvoiceId);
+            ReferencesInTenant<Invoice, Customer>(e, x => new { x.TenantId, x.CustomerId });
+            ReferencesInTenant<Invoice, SettlementRun>(e, x => new { x.TenantId, x.SettlementRunId });
+            ReferencesInTenant<Invoice, Invoice>(e, x => new { x.TenantId, x.CorrectsInvoiceId });
         });
 
         modelBuilder.Entity<InvoiceLine>(e =>
@@ -289,8 +305,8 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.AmountYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.InvoiceId, x.SiteId, x.Kind }).IsUnique();
             References<InvoiceLine, Tenant>(e, x => x.TenantId);
-            References<InvoiceLine, Invoice>(e, x => x.InvoiceId);
-            References<InvoiceLine, Site>(e, x => x.SiteId);
+            ReferencesInTenant<InvoiceLine, Invoice>(e, x => new { x.TenantId, x.InvoiceId });
+            ReferencesInTenant<InvoiceLine, Site>(e, x => new { x.TenantId, x.SiteId });
         });
 
         modelBuilder.Entity<InvoiceTaxLine>(e =>
@@ -299,14 +315,14 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
             e.Property(x => x.TaxYen).HasPrecision(YenPrecision, YenScale);
             e.HasIndex(x => new { x.InvoiceId, x.TaxRatePercent }).IsUnique();
             References<InvoiceTaxLine, Tenant>(e, x => x.TenantId);
-            References<InvoiceTaxLine, Invoice>(e, x => x.InvoiceId);
+            ReferencesInTenant<InvoiceTaxLine, Invoice>(e, x => new { x.TenantId, x.InvoiceId });
         });
 
         modelBuilder.Entity<Approval>(e =>
         {
             e.HasIndex(x => x.InvoiceId).IsUnique();
             References<Approval, Tenant>(e, x => x.TenantId);
-            References<Approval, Invoice>(e, x => x.InvoiceId);
+            ReferencesInTenant<Approval, Invoice>(e, x => new { x.TenantId, x.InvoiceId });
         });
 
         FilterByTenant(modelBuilder);
@@ -333,12 +349,28 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     }
 
     /// <summary>
-    /// A foreign key from <paramref name="key"/> to <typeparamref name="TPrincipal"/>'s <c>Id</c>, with no navigation.
-    /// Nothing is deleted by cascade: each record is deleted only by its own writer (rule R2).
+    /// A foreign key from <paramref name="key"/> to <typeparamref name="TPrincipal"/>'s <c>Id</c>, with no navigation:
+    /// a row's own <c>TenantId</c> to its <c>Tenant</c>. Nothing is deleted by cascade: each record is deleted only by its
+    /// own writer (rule R2).
     /// </summary>
     private static void References<TDependent, TPrincipal>(
         EntityTypeBuilder<TDependent> entity, Expression<Func<TDependent, object?>> key)
         where TDependent : class
         where TPrincipal : class
         => entity.HasOne<TPrincipal>().WithMany().HasForeignKey(key).OnDelete(DeleteBehavior.NoAction);
+
+    /// <summary>
+    /// A reference between two tenant-owned records (rule T1): a foreign key from the row's own <c>TenantId</c> and
+    /// <paramref name="key"/>'s id to <typeparamref name="TPrincipal"/>'s (<c>TenantId</c>, <c>Id</c>), with no
+    /// navigation, so the database refuses a row of one tenant that names another tenant's row, whatever code writes
+    /// it. Nothing is deleted by cascade (rule R2).
+    /// </summary>
+    private static void ReferencesInTenant<TDependent, TPrincipal>(
+        EntityTypeBuilder<TDependent> entity, Expression<Func<TDependent, object?>> key)
+        where TDependent : class
+        where TPrincipal : class
+        => entity.HasOne<TPrincipal>().WithMany()
+            .HasForeignKey(key)
+            .HasPrincipalKey(nameof(Customer.TenantId), nameof(Customer.Id))
+            .OnDelete(DeleteBehavior.NoAction);
 }
