@@ -119,7 +119,7 @@ and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exact
 | `anchor` | anchor | yes |
 | `pinned-run` | pinned run | yes |
 | `integration` | integration | yes |
-| `isolation` | isolation | none yet |
+| `isolation` | isolation | yes |
 | `model-conformance` | model conformance | yes |
 
 Run every test, or one kind, from the repository's root:
@@ -134,8 +134,10 @@ The kinds with tests today:
 ```sh
 dotnet test PpaSettlement.slnx --filter Kind=unit
 dotnet test PpaSettlement.slnx --filter Kind=property
+dotnet test PpaSettlement.slnx --filter Kind=anchor
 dotnet test PpaSettlement.slnx --filter Kind=model-conformance
 dotnet test PpaSettlement.slnx --filter Kind=integration
+dotnet test PpaSettlement.slnx --filter Kind=isolation
 dotnet test PpaSettlement.slnx --filter Kind=pinned-run
 ```
 

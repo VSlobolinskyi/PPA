@@ -130,7 +130,17 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Each table of the model with its row count and the checksum of its rows, read with plain SQL, so no tenant
     /// filter applies: two equal results mean no row was inserted, updated or deleted between them.
     /// </summary>
-    public async Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel)
+    public Task<Dictionary<string, TableState>> TableStatesAsync(CancellationToken cancel) => StatesAsync(null, cancel);
+
+    /// <summary>
+    /// <see cref="TableStatesAsync"/> over <paramref name="tenant"/>'s rows only: each tenant-owned table's rows whose
+    /// <c>TenantId</c> it is, and the tenant's own <c>Tenants</c> row. Two equal results mean no row of the tenant was
+    /// inserted, updated or deleted between them.
+    /// </summary>
+    public Task<Dictionary<string, TableState>> TenantTableStatesAsync(Guid tenant, CancellationToken cancel) =>
+        StatesAsync(tenant, cancel);
+
+    private async Task<Dictionary<string, TableState>> StatesAsync(Guid? tenant, CancellationToken cancel)
     {
         await using var context = NewContext();
         var connection = context.Database.GetDbConnection();
@@ -139,18 +149,70 @@ public sealed class TestDatabase : IAsyncDisposable
         var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
         var tables = context.Model.GetEntityTypes()
             .Where(e => e.GetTableName() is not null)
-            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!))
-            .Distinct();
-        foreach (var (schema, name) in tables)
+            .Select(e => (Schema: e.GetSchema() ?? defaultSchema, Name: e.GetTableName()!, Entity: e))
+            .DistinctBy(t => (t.Schema, t.Name));
+        foreach (var (schema, name, entity) in tables)
         {
             await using var command = connection.CreateCommand();
             // The names come from the model, not from input, bracketed as QUOTENAME would.
             command.CommandText = $"SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM {Bracket(schema)}.{Bracket(name)}";
+            if (tenant is { } id)
+            {
+                // A tenant-owned table by its TenantId, the Tenants table by its key, the tenant's id.
+                var owner = entity.FindProperty(nameof(Customer.TenantId)) ?? entity.FindPrimaryKey()!.Properties.Single();
+                command.CommandText += $" WHERE {Bracket(owner.GetColumnName())} = @tenant";
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "@tenant";
+                parameter.Value = id;
+                command.Parameters.Add(parameter);
+            }
             await using var reader = await command.ExecuteReaderAsync(cancel);
             await reader.ReadAsync(cancel);
             states[name] = new TableState(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
         }
         return states;
+    }
+
+    /// <summary>
+    /// The <c>Id</c> of every row whose <c>TenantId</c> is <paramref name="tenant"/>, for each record of the model that
+    /// carries one, read with plain SQL, so no tenant filter applies: what a tenant owns, as the tables hold it.
+    /// </summary>
+    public async Task<Dictionary<Type, List<Guid>>> TenantRowIdsAsync(Guid tenant, CancellationToken cancel)
+    {
+        await using var context = NewContext();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync(cancel);
+        var ids = new Dictionary<Type, List<Guid>>();
+        var defaultSchema = context.Model.GetDefaultSchema() ?? "dbo";
+        foreach (var entity in context.Model.GetEntityTypes())
+        {
+            if (entity.GetTableName() is not { } table
+                || entity.FindProperty(nameof(Customer.TenantId)) is not { } tenantId
+                || tenantId.ClrType != typeof(Guid)
+                || entity.FindProperty(nameof(Customer.Id)) is not { } id)
+            {
+                continue;
+            }
+            await using var command = connection.CreateCommand();
+            // The names come from the model, not from input, bracketed as QUOTENAME would; the tenant is a parameter.
+            command.CommandText =
+                $"SELECT {Bracket(id.GetColumnName())} FROM {Bracket(entity.GetSchema() ?? defaultSchema)}.{Bracket(table)} " +
+                $"WHERE {Bracket(tenantId.GetColumnName())} = @tenant";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@tenant";
+            parameter.Value = tenant;
+            command.Parameters.Add(parameter);
+            var rows = new List<Guid>();
+            await using (var reader = await command.ExecuteReaderAsync(cancel))
+            {
+                while (await reader.ReadAsync(cancel))
+                {
+                    rows.Add(reader.GetGuid(0));
+                }
+            }
+            ids[entity.ClrType] = rows;
+        }
+        return ids;
     }
 
     private static string Bracket(string name) => "[" + name.Replace("]", "]]") + "]";
