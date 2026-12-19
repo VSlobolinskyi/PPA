@@ -292,12 +292,16 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   - `GET /robots.txt` answers `text/plain` with `User-agent: *` and `Disallow: /`, and reads no database.
   - Every response carries the header `X-Robots-Tag: noindex`, problem responses and the framework's own 404, 405 and
     500 answers included.
-  - A data route that meets the database's wake-up error (error 40613, "Database ... is not currently available",
-    which a paused database returns while it resumes) retries within the request, for at most 20 seconds in all. Each
-    attempt's connect and command timeouts are cut to the time left of the 20 seconds, so the bound holds (SqlClient's
-    default connect timeout alone is 15 seconds). The database takes about a minute to wake, so a request does not
-    wait it out; the caller retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457)
-    and the header `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name.
+  - A data route's database work takes at most 20 seconds in all, its attempts and the waits between them included.
+    Each attempt's connect is cut to the time left of the 20 seconds or to 8 seconds, whichever is less, and its
+    command to the time left, so the bound holds (SqlClient's default connect timeout alone is 15 seconds) and a
+    connect the database holds without answering ends in time for a fresh attempt. The route retries within the 20
+    seconds on the database's wake-up error (error 40613, "Database ... is not currently available", which a paused
+    database returns while it resumes) and on a connect the 8 seconds end before the connection opens, the same
+    retries for both. The database takes about a minute to wake, so a request does not wait it out; the caller
+    retries. When the retries run out, it answers 503 with a problem-details body (RFC 9457) and the header
+    `Retry-After: 30`, never 500; the body holds no exception message, stack trace or server name. A command still
+    running when the 20 seconds end is cut, and the request answers the same 503.
   - When the free tier's monthly allowance is spent, the database stays paused until the allowance resets at the start
     of the next calendar month, and the data routes answer the same 503. The service cannot tell a waking database
     from a spent one, so the 503's body always says both: the database is waking, which takes about a minute, and if
@@ -309,14 +313,21 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   entering a search index; a visitor after idle meeting a server error, or an error body that shows the code's
   internals.
 - Test: unit `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503` (the wake-up error injected and the clock
-  controlled, because a SQL Server container never returns that error); integration
+  controlled, because a SQL Server container never returns that error), `CappedConnectIsRetriedWithinTheBudget` (a
+  server that accepts a connect and never answers, under a test policy whose limits are a few seconds in place of the
+  20 and the 8, on the real clock, since SqlClient's connect timeout runs on it: the connect ends at its limit and is
+  tried again, and the work fails as the retries run out, which a data route answers 503, never 500); integration
   `RobotsTxtAndUnknownPathReadNoDatabase` (`/robots.txt`, and `GET /anything` answering 404, each with no database
-  connection), `EveryResponseIsNoindex`.
+  connection), `EveryResponseIsNoindex`, `LaterAttemptGetsAFreshConnect` (the first connect held without an answer,
+  a later one answered by the test database: the data route answers 200 within the 20 seconds).
 - Source: design choice, because the database is a free tier that pauses after idle and has a monthly allowance, and
   the live URL is for people, who reach it from a link, not for crawlers. `robots.txt` keeps compliant crawlers off
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
-  The retries and the 503 turn the database's wake-up minute into an answer the caller can act on.
+  The retries and the 503 turn the database's wake-up minute into an answer the caller can act on. The connect's 8
+  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the data
+  requests the live app answered took 2.45 to 3.37 seconds in all, the network included (`docs/deployment.md`, "The
+  database", its two tables), so a connect not open in 8 seconds is held, not slow.
 
 **R5. Each client address is limited on the data routes.**
 - Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
@@ -674,7 +685,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
-| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex` |
+| Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `CappedConnectIsRetriedWithinTheBudget`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex`, `LaterAttemptGetsAFreshConnect` |
 | At most 30 data requests per client address in 60 seconds, 429 past it; a client-written `X-Forwarded-For` never chooses the address; `/health` and `/robots.txt` not limited | R5 | integration | `DataRoutesAnswer429PastTheLimit`, `EachClientIpHasItsOwnLimit`, `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
