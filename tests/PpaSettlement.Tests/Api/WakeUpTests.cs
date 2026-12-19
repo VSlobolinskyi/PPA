@@ -167,7 +167,8 @@ public sealed class WakeUpTests
 
         Assert.Equal(cap, built.ConnectTimeout);
         Assert.Equal(TimeSpan.FromSeconds(cap), policy.ConnectCap);
-        Assert.True(policy.ConnectCap < policy.Budget, $"the cap {policy.ConnectCap} is not below the {policy.Budget} budget");
+        Assert.True(policy.ConnectCap < policy.Budget,
+            $"the cap {policy.ConnectCap} is not below the {policy.Budget} budget");
         Assert.Equal(DatabaseResilienceExtensions.ConnectTimeoutSeconds(policy), built.ConnectTimeout);
         Assert.Equal(0, built.ConnectRetryCount);
     }
@@ -185,8 +186,9 @@ public sealed class WakeUpTests
     {
         var policy = RetryPolicy.Api with { ConnectCap = TimeSpan.FromMilliseconds(capMilliseconds) };
 
-        var refused = Assert.Throws<ArgumentOutOfRangeException>(() => new DbContextOptionsBuilder<SettlementDbContext>()
-            .UseSettlementSqlServer("Server=database.invalid;Database=PpaSettlement", policy, TimeProvider.System));
+        var refused = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new DbContextOptionsBuilder<SettlementDbContext>()
+                .UseSettlementSqlServer("Server=database.invalid;Database=PpaSettlement", policy, TimeProvider.System));
 
         Assert.Equal("policy", refused.ParamName);
     }
