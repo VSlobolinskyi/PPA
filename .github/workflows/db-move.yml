@@ -527,7 +527,9 @@ jobs:
 
       # deploy.yml's smoke test, after the switch: /health answers 200 once the restarted app is up (a free plan's cold
       # start can take minutes), a missing path answers 404 as a problem document, and a data route, which reads the
-      # target database, answers 200 with a JSON array.
+      # target database, answers 200 with a JSON array. Then the walk of tenant-a's seeded chain on the target: the
+      # first customer's invoices of 2026-11 (one superseded, one issued that corrects it), the issued invoice with its
+      # lines, and the run it names, each 200.
       - name: Smoke test the app on the target database
         if: success() && (inputs.action == 'move' || inputs.action == 'switch')
         env:
