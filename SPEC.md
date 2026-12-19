@@ -588,9 +588,10 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   At most one invoice corrects any one invoice: the database refuses a second invoice, draft or issued, whose
   `CorrectsInvoiceId` names an invoice that another invoice already names, so the chain cannot branch, whatever
   writes it while the database checks its keys. The database holds no more of the chain than that: it does not
-  refuse a cycle, or a correction naming another customer's or another month's invoice. The commands hold those: the
-  invoicing command writes each new invoice naming the current invoice of its own customer and month, an invoice
-  already written, and no command changes `CorrectsInvoiceId` once it is written.
+  refuse a cycle, or a correction naming another customer's or another month's invoice of its own tenant (one naming
+  another tenant's invoice is refused by rule T1). The commands hold those: the invoicing command writes each new
+  invoice naming the current invoice of its own customer and month, an invoice already written, and no command
+  changes `CorrectsInvoiceId` once it is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
@@ -632,7 +633,8 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   writes it, while the database checks its keys; and the designated site a contract names is one of that contract's
   own sites, so a contract naming another contract's site is refused the same way.
 - Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's; the database
-  holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's.
+  holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's,
+  while it checks its keys.
 - Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data; a write outside the
   commands, or a command's mistake, joining one tenant's rows to another's: the query filter does not filter writes.
 - Test: isolation `CrossTenantLeak` (below); integration `ReferenceAcrossTenantsIsRefused` (for each reference, a row
