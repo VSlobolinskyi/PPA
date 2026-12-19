@@ -32,9 +32,7 @@ public sealed class CommandHost : IAsyncDisposable
         {
             if (retry is null)
             {
-                // No retrying strategy, but the hosts' batch size, so a save sends its rows as the hosts send them.
-                options.UseSqlServer(database.ConnectionString,
-                    sql => sql.MaxBatchSize(DatabaseResilienceExtensions.WriteBatchSize));
+                options.UseSqlServer(database.ConnectionString);
             }
             else
             {

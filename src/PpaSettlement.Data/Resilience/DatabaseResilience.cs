@@ -201,20 +201,9 @@ public static class DatabaseResilienceExtensions
                 ConnectTimeout = ConnectTimeoutSeconds(policy),
             }.ConnectionString;
         }
-        return options.UseSqlServer(connectionString, sql => sql
-            .ExecutionStrategy(dependencies => new WakeUpRetryingExecutionStrategy(dependencies, policy, time))
-            .MaxBatchSize(WriteBatchSize));
+        return options.UseSqlServer(connectionString, sql =>
+            sql.ExecutionStrategy(dependencies => new WakeUpRetryingExecutionStrategy(dependencies, policy, time)));
     }
-
-    /// <summary>
-    /// The most rows EF Core sends in one SQL command of a save. Its SQL Server default, 42, splits a month's settlement
-    /// (one run, 1,440 intervals and 4,320 allocations) into 138 commands and a month of readings (5,760) into 138, and
-    /// each command is a round trip made while the command's transaction holds its locks. With this, EF Core fills each
-    /// command up to SQL Server's limit of 2,100 parameters instead, about 260 allocations or 350 readings, so the same
-    /// month takes about 20 commands. The rows are still sent as plain <c>INSERT</c> statements, which SQL Server checks
-    /// against every foreign key and check constraint as before; only how many go in one command changes.
-    /// </summary>
-    public const int WriteBatchSize = 1_000;
 
     /// <summary>
     /// The connect timeout, in SqlClient's whole seconds, for <paramref name="policy"/>: its budget rounded up, and one
