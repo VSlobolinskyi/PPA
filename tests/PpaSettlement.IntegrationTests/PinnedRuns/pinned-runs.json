@@ -1,0 +1,338 @@
+{
+  "tenant-a": {
+    "runs": [
+      {
+        "sites": {
+          "S01": {
+            "consumptionWh": 655200,
+            "ppaWh": 295730,
+            "topUpWh": 359470
+          },
+          "S02": {
+            "consumptionWh": 1087200,
+            "ppaWh": 490073,
+            "topUpWh": 597127
+          },
+          "S03": {
+            "consumptionWh": 367200,
+            "ppaWh": 165785,
+            "topUpWh": 201415
+          }
+        },
+        "surplusWh": 608412
+      },
+      {
+        "sites": {
+          "S01": {
+            "consumptionWh": 655200,
+            "ppaWh": 295730,
+            "topUpWh": 359470
+          },
+          "S02": {
+            "consumptionWh": 1086950,
+            "ppaWh": 489823,
+            "topUpWh": 597127
+          },
+          "S03": {
+            "consumptionWh": 367200,
+            "ppaWh": 165785,
+            "topUpWh": 201415
+          }
+        },
+        "surplusWh": 608662
+      }
+    ],
+    "invoices": [
+      {
+        "number": "tenant-a-202611-C01-1",
+        "lines": [
+          {
+            "site": "S01",
+            "kind": "Ppa",
+            "energyWh": 295730,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 5441
+          },
+          {
+            "site": "S01",
+            "kind": "TopUp",
+            "energyWh": 359470,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 8932
+          },
+          {
+            "site": "S02",
+            "kind": "Ppa",
+            "energyWh": 490073,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 9017
+          },
+          {
+            "site": "S02",
+            "kind": "TopUp",
+            "energyWh": 597127,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 14838
+          },
+          {
+            "site": "S03",
+            "kind": "Ppa",
+            "energyWh": 165785,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 3050
+          },
+          {
+            "site": "S03",
+            "kind": "TopUp",
+            "energyWh": 201415,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 5005
+          }
+        ],
+        "taxLines": [
+          {
+            "taxRatePercent": 10,
+            "taxableAmountYen": 46283,
+            "taxYen": 4628
+          }
+        ],
+        "totalYen": 50911
+      },
+      {
+        "number": "tenant-a-202611-C01-2",
+        "lines": [
+          {
+            "site": "S01",
+            "kind": "Ppa",
+            "energyWh": 295730,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 5441
+          },
+          {
+            "site": "S01",
+            "kind": "TopUp",
+            "energyWh": 359470,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 8932
+          },
+          {
+            "site": "S02",
+            "kind": "Ppa",
+            "energyWh": 489823,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 9012
+          },
+          {
+            "site": "S02",
+            "kind": "TopUp",
+            "energyWh": 597127,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 14838
+          },
+          {
+            "site": "S03",
+            "kind": "Ppa",
+            "energyWh": 165785,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 3050
+          },
+          {
+            "site": "S03",
+            "kind": "TopUp",
+            "energyWh": 201415,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 5005
+          }
+        ],
+        "taxLines": [
+          {
+            "taxRatePercent": 10,
+            "taxableAmountYen": 46278,
+            "taxYen": 4627
+          }
+        ],
+        "totalYen": 50905
+      }
+    ]
+  },
+  "tenant-b": {
+    "runs": [
+      {
+        "sites": {
+          "S01": {
+            "consumptionWh": 655200,
+            "ppaWh": 313373,
+            "topUpWh": 341827
+          },
+          "S02": {
+            "consumptionWh": 1087200,
+            "ppaWh": 420854,
+            "topUpWh": 666346
+          },
+          "S03": {
+            "consumptionWh": 367200,
+            "ppaWh": 169005,
+            "topUpWh": 198195
+          }
+        },
+        "surplusWh": 656768
+      },
+      {
+        "sites": {
+          "S01": {
+            "consumptionWh": 655200,
+            "ppaWh": 313373,
+            "topUpWh": 341827
+          },
+          "S02": {
+            "consumptionWh": 1086950,
+            "ppaWh": 420604,
+            "topUpWh": 666346
+          },
+          "S03": {
+            "consumptionWh": 367200,
+            "ppaWh": 169005,
+            "topUpWh": 198195
+          }
+        },
+        "surplusWh": 657018
+      }
+    ],
+    "invoices": [
+      {
+        "number": "tenant-b-202611-C01-1",
+        "lines": [
+          {
+            "site": "S01",
+            "kind": "Ppa",
+            "energyWh": 313373,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 5766
+          },
+          {
+            "site": "S01",
+            "kind": "TopUp",
+            "energyWh": 341827,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 8494
+          },
+          {
+            "site": "S02",
+            "kind": "Ppa",
+            "energyWh": 420854,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 7743
+          },
+          {
+            "site": "S02",
+            "kind": "TopUp",
+            "energyWh": 666346,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 16558
+          },
+          {
+            "site": "S03",
+            "kind": "Ppa",
+            "energyWh": 169005,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 3109
+          },
+          {
+            "site": "S03",
+            "kind": "TopUp",
+            "energyWh": 198195,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 4925
+          }
+        ],
+        "taxLines": [
+          {
+            "taxRatePercent": 10,
+            "taxableAmountYen": 46595,
+            "taxYen": 4659
+          }
+        ],
+        "totalYen": 51254
+      },
+      {
+        "number": "tenant-b-202611-C01-2",
+        "lines": [
+          {
+            "site": "S01",
+            "kind": "Ppa",
+            "energyWh": 313373,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 5766
+          },
+          {
+            "site": "S01",
+            "kind": "TopUp",
+            "energyWh": 341827,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 8494
+          },
+          {
+            "site": "S02",
+            "kind": "Ppa",
+            "energyWh": 420604,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 7739
+          },
+          {
+            "site": "S02",
+            "kind": "TopUp",
+            "energyWh": 666346,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 16558
+          },
+          {
+            "site": "S03",
+            "kind": "Ppa",
+            "energyWh": 169005,
+            "unitPriceYenPerKwh": 18.4,
+            "taxRatePercent": 10,
+            "amountYen": 3109
+          },
+          {
+            "site": "S03",
+            "kind": "TopUp",
+            "energyWh": 198195,
+            "unitPriceYenPerKwh": 24.85,
+            "taxRatePercent": 10,
+            "amountYen": 4925
+          }
+        ],
+        "taxLines": [
+          {
+            "taxRatePercent": 10,
+            "taxableAmountYen": 46591,
+            "taxYen": 4659
+          }
+        ],
+        "totalYen": 51250
+      }
+    ]
+  }
+}

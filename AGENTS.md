@@ -7,12 +7,12 @@ The commands and the layout of this repository, for an agent new to it. The rule
 
 | Path | What it holds |
 |---|---|
-| `src/PpaSettlement.Core` | Domain types without dependencies: the JST half-hour and billing-month time model (`Time/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
-| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route |
+| `src/PpaSettlement.Core` | Domain types and rules without dependencies: the JST half-hour and billing-month time model (`Time/`), the energy allocation rules of `SPEC.md` section 4 (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
+| `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`) and the seed's chain through the commands (`SeedChain.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
+| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route, each request's properties bound as "A route's request" below says |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job, a console run with `ConnectionStrings__Source` and `ConnectionStrings__Target` in its environment: it refuses unless both databases stand at its own last migration and the target holds no row, copies every table of the model in foreign-key order inside one transaction on the target (`CopyPlan.cs`: the order read from the model, each cycle of foreign keys broken at its nullable key and set in a second pass), and compares each table's row count and SHA-256 (each row's JSON hashed, the hashes joined in key order and hashed again) on both sides before and after the commit (`DatabaseMove.cs`); a retry that finds the target filled after its commit started, whose answer was lost, compares instead of refusing. Exit codes: 0 every table equal; 1 a table differs, nothing committed; 2 refused, nothing written; 3 another failure, nothing committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or found a difference |
-| `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, model conformance |
+| `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, anchor, model conformance |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker; also two unit tests that start no container: `TestcontainersSetupTests` and the shared `EveryTestHasOneKind` |
 | `tests/Shared` | Files compiled into both test projects: the list of test kinds and the test that every test has one, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder, the recorder of what the telemetry exporter would send, and the database faults the wake-up tests inject (`DatabaseFault.cs`: an error at a connect or a command; `WakeUpError.cs`: the paused database's error 40613, a SQL error of any number (`SqlErrors`: the -2 timeout, 208) and a clock a test moves; `FailsWhenCancelled.cs`: an error of its own just after a try's deadline) |
 | `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics with one saved query, and Application Insights; `app`: the Linux plan and the web app running the image, its health check path, the Application Insights connection string and the Key Vault reference `Demo__VaultValue`; `sql`: the Entra-only SQL server and the free-tier database; `alerts`: the action group to the owner's address and, on the free profile, the alert at half the database's monthly free allowance; `keyvault`: the vault in RBAC mode, its one demonstration value generated at each deploy, and the web app identity's Key Vault Secrets User role on it), and `main.bicepparam`, which reads every id and the alerts' address from the environment |
@@ -23,6 +23,40 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
 | `tools/git-leak-scan/` | The leak scan the hooks and CI run |
 | `Directory.Packages.props` | Every package's exact version, set once |
+
+### A route's request
+
+The rule, for every route whose request type has properties: its endpoint reads route values and the query string
+only, and each property names its one source.
+
+- In the endpoint's `Configure()`:
+  `RequestBinder(new RequestBinder<TRequest>(BindingSource.RouteValues | BindingSource.QueryParams))`, where `TRequest`
+  is the route's request type and `BindingSource` is FastEndpoints' enum. No JSON body and no form is read.
+- On the request type: a value from the path takes `[RouteParam]`, a value from the query string `[QueryParam]`.
+
+Why both. FastEndpoints otherwise fills a property from every source that carries a value under the property's name, a
+later source winning. Without an attribute, the run route's first version answered
+`/t/tenant-a/runs/{an id no run has}?id={a real run}` with the real run: the query string's `id` overrode the route's.
+With `[QueryParam]` alone, a JSON body filled the property, on a GET too, whenever the query string carried no value
+for it. The limited binder still reads both route values and the query string, so the attribute is what keeps the
+other one out: with no attribute, a route value alone filled a property meant for the query string, and where both
+carried a value under its name the query string's won (both under the default binder); with `[QueryParam]` under the
+limited binder, a route value alone left the property empty. That was measured by a probe on FastEndpoints 9.0.0, not
+kept as a test; the tests below hold its outcome.
+
+A missing or malformed value answers the pipeline's 400. A value that does not convert to its property's type (an id
+that is not a GUID) fails at binding; every other check is the request's FluentValidation validator, in the same file
+as the request, which the pipeline (`Pipeline/ValidationBehavior.cs`) runs before the handler.
+
+The examples:
+- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Runs/Runs.cs`, `Id` a `[RouteParam]`.
+  `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) sends another run's id in
+  the query string, then in a JSON body, and gets the path id's 404 each time;
+- the customer-invoices route: `CustomerInvoicesQuery`, `CustomerInvoicesQueryValidator` and
+  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
+  `Month` a `[QueryParam]` that the validator requires as `yyyy-MM`. `CustomerInvoicesReadEachFieldFromItsSource`
+  (`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) gets the path id's 404 with an `id` in the
+  query string, and the missing month's 400 with the month only in a JSON body.
 
 ## Commands
 
@@ -77,9 +111,11 @@ its opening paragraph.
 
 ### The database and the seed job
 
-The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios) to a SQL Server
-2022 database that starts empty: step 2 creates it with no tables, and the migrations build them. On a database that
-already holds a tenant it writes nothing. The migrations are applied the way CI applies them: one idempotent script, written
+The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios), then each
+tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
+corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that starts empty:
+step 2 creates it with no tables, and the migrations build them. On a database that already holds a tenant it writes
+nothing. The migrations are applied the way CI applies them: one idempotent script, written
 without a connection, applied with `sqlcmd`. No password goes on a command line.
 
 Requirements: `sqlcmd`, the ODBC one from Microsoft's Command Line Utilities for SQL Server (version 16 or later; on
@@ -146,8 +182,12 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
 
    In PowerShell, the second line is `Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__Settlement`.
 
-   The seed job exits 0 when it wrote the data or the database already holds a tenant, 1 on a failure (its message
-   names the cause, never the connection string), and 2 when `ConnectionStrings__Settlement` is not set.
+   The seed job prints one line per step (the tenant, the command, and the id or count it wrote). It exits 0 when it
+   wrote the data or the database already holds a tenant, 1 on a failure, and 2 when `ConnectionStrings__Settlement`
+   is not set. A command's failure names the step and its typed error, and the seed's lock refused names the lock and
+   its answer; any other failure names the exception's type and a SQL error's number, never its message or the
+   connection string. Each command commits on its own, so a chain that fails part way leaves its earlier steps
+   written, and a later run on that database writes nothing: the way out is a new empty database.
 
 ### The leak scan
 

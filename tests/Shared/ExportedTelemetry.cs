@@ -33,7 +33,7 @@ public sealed class ExportedTelemetry
         + "IngestionEndpoint=https://ingestion.invalid/;LiveEndpoint=https://live.invalid/";
 
     private readonly ConcurrentQueue<ExportedSpan> _spans = new();
-    private readonly ConcurrentQueue<string> _logs = new();
+    private readonly ConcurrentQueue<ExportedLog> _logs = new();
     private readonly HashSet<ActivityTraceId> _traces = [];
     private readonly Lock _tracesLock = new();
 
@@ -41,7 +41,10 @@ public sealed class ExportedTelemetry
     public IReadOnlyList<ExportedSpan> Spans => _spans.Where(s => IsOwn(s.TraceId)).ToArray();
 
     /// <summary>Every log record recorded so far, as one line of text: category, message, attributes, exception.</summary>
-    public IReadOnlyList<string> Logs => _logs.ToArray();
+    public IReadOnlyList<string> Logs => _logs.Select(l => l.Text).ToArray();
+
+    /// <summary>Every log record recorded so far, with its category and level beside its text.</summary>
+    public IReadOnlyList<ExportedLog> LogRecords => _logs.ToArray();
 
     /// <summary>
     /// Every span and log record recorded, whichever host's request made it, as text: a search for a value that must
@@ -144,17 +147,20 @@ public sealed class ExportedTelemetry
         }
     }
 
-    private sealed class LogCapture(ConcurrentQueue<string> logs) : BaseProcessor<LogRecord>
+    private sealed class LogCapture(ConcurrentQueue<ExportedLog> logs) : BaseProcessor<LogRecord>
     {
         // A log record is reused once processed, so its text is copied now.
         public override void OnEnd(LogRecord data)
         {
             var attributes = data.Attributes?.Select(a => $"{a.Key}={a.Value}") ?? [];
-            logs.Enqueue(string.Join(" ",
-                new[] { data.CategoryName, data.FormattedMessage, data.Body, data.Exception?.ToString() }.Concat(attributes)));
+            logs.Enqueue(new ExportedLog(data.CategoryName ?? "", data.LogLevel, data.EventId, string.Join(" ",
+                new[] { data.CategoryName, data.FormattedMessage, data.Body, data.Exception?.ToString() }.Concat(attributes))));
         }
     }
 }
+
+/// <summary>A log record as the exporter would read it: its category, its level, its event id and its text.</summary>
+public sealed record ExportedLog(string Category, Microsoft.Extensions.Logging.LogLevel Level, Microsoft.Extensions.Logging.EventId EventId, string Text);
 
 /// <summary>A span as the exporter would read it: its trace, its source, its name, its kind and its tags.</summary>
 public sealed record ExportedSpan(

@@ -49,6 +49,9 @@ public sealed class CommandHost : IAsyncDisposable
     /// <summary>How many database transactions have started on this host's contexts.</summary>
     public int TransactionsStarted => _transactions.Started;
 
+    /// <summary>The host's scopes, for code that sends the commands itself, one scope each: the seed's chain.</summary>
+    public IServiceScopeFactory Scopes => _services.GetRequiredService<IServiceScopeFactory>();
+
     public async Task<CommandResult<T>> SendAsync<T>(ISettlementCommand<T> command, CancellationToken cancel)
     {
         await using var scope = _services.CreateAsyncScope();

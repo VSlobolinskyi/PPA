@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace PpaSettlement.Data;
@@ -55,6 +56,127 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
     public DbSet<InvoiceTaxLine> InvoiceTaxLines => Set<InvoiceTaxLine>();
     public DbSet<Approval> Approvals => Set<Approval>();
+
+    /// <summary>
+    /// The save guard (SPEC.md rules I4 and I6, and section 2's <c>Approval</c>: "Never updated or deleted"). Before
+    /// anything is sent, a save whose tracked entries update or delete one of these is refused with
+    /// <see cref="ImmutableRecordException"/>, naming the record and the rule:
+    /// <list type="bullet">
+    /// <item>an <c>Approval</c>, a <c>SettlementRun</c>, a <c>SettlementInterval</c> or an <c>Allocation</c>, always;</item>
+    /// <item>an <c>Invoice</c>, an <c>InvoiceLine</c> or an <c>InvoiceTaxLine</c> whose invoice is issued: it has an
+    /// approval in the database, or one this same save adds. A draft's rows stay writable (rule I4: "Before approval,
+    /// the invoicing command may delete its own draft"). A line's invoice is read from both its original and its
+    /// current <c>InvoiceId</c>, so a line is not moved out of an issued invoice nor into one.</item>
+    /// </list>
+    /// <para>
+    /// The approval lookup reads past the tenant filter, and only there: a context with no tenant reads no row through
+    /// the filter (rule T1), and would let an issued row's change through. It reads only the <c>InvoiceId</c> of the
+    /// approvals of the saved entries' own invoice ids, whether each has one, and nothing of another record; the
+    /// lookup runs only when the save updates or deletes an invoice row.
+    /// </para>
+    /// <para>
+    /// Its transaction. A command's save runs inside the command frame's transaction, so the lookup and the save's
+    /// statements are one transaction at the command's isolation. Any other save (a test's scenario, the database
+    /// move's copy job, which only inserts) opens no transaction here: the lookup is one READ COMMITTED read just
+    /// before EF Core's own save transaction, and an approval committed between the two is not seen.
+    /// </para>
+    /// <para>
+    /// What it does not see: writes that do not pass the change tracker, <c>ExecuteDelete</c>, <c>ExecuteUpdate</c> and
+    /// raw SQL. The code's only such writes are the invoicing command's three deletes of the month's draft, its tax
+    /// lines, lines and invoice, which its own check keeps to a draft; a draft approved while they run fails at the
+    /// approval's foreign key to it, and the command writes nothing.
+    /// </para>
+    /// </summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var changes = InvoiceRowChanges();
+        if (changes.Rows.Count > 0)
+        {
+            var ids = changes.Rows.Select(r => r.Invoice).Distinct().ToList();
+            RefuseIssued(changes, Approvals.IgnoreQueryFilters()
+                .Where(a => ids.Contains(a.InvoiceId)).Select(a => a.InvoiceId).ToList());
+        }
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var changes = InvoiceRowChanges();
+        if (changes.Rows.Count > 0)
+        {
+            var ids = changes.Rows.Select(r => r.Invoice).Distinct().ToList();
+            RefuseIssued(changes, await Approvals.IgnoreQueryFilters()
+                .Where(a => ids.Contains(a.InvoiceId)).Select(a => a.InvoiceId).ToListAsync(cancellationToken));
+        }
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>The records never updated or deleted, whatever their state, with the rule that says so.</summary>
+    private static readonly Dictionary<Type, string> NeverChanged = new()
+    {
+        [typeof(Approval)] = "rule I4: an approval is never updated or deleted",
+        [typeof(SettlementRun)] = "rule I6: a run, its intervals and its allocations are written once",
+        [typeof(SettlementInterval)] = "rule I6: a run, its intervals and its allocations are written once",
+        [typeof(Allocation)] = "rule I6: a run, its intervals and its allocations are written once",
+    };
+
+    private const string IssuedInvoiceRule = "rule I4: an issued invoice, its lines and its tax lines never change";
+
+    /// <summary>
+    /// The save's updates and deletes of invoice rows, each with its invoice's id, and the invoices this save approves;
+    /// an update or delete of a record never changed is refused here, before any lookup.
+    /// </summary>
+    private (List<(EntityEntry Entry, Guid Invoice)> Rows, List<Guid> Approved) InvoiceRowChanges()
+    {
+        var rows = new List<(EntityEntry Entry, Guid Invoice)>();
+        var approved = new List<Guid>();
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State == EntityState.Added && entry.Entity is Approval approval)
+            {
+                approved.Add(approval.InvoiceId);
+                continue;
+            }
+            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+            {
+                continue;
+            }
+            if (NeverChanged.TryGetValue(entry.Metadata.ClrType, out var rule))
+            {
+                throw new ImmutableRecordException(entry.Metadata.ClrType.Name, rule);
+            }
+            switch (entry.Entity)
+            {
+                case Invoice invoice:
+                    rows.Add((entry, invoice.Id));
+                    break;
+                case InvoiceLine or InvoiceTaxLine:
+                    var invoiceId = entry.Property(nameof(InvoiceLine.InvoiceId));
+                    rows.Add((entry, (Guid)invoiceId.OriginalValue!));
+                    rows.Add((entry, (Guid)invoiceId.CurrentValue!));
+                    break;
+            }
+        }
+        return (rows, approved);
+    }
+
+    /// <summary>
+    /// Refuses the save when one of its invoice rows' invoices is issued: approved in the database
+    /// (<paramref name="approvedBefore"/>, the lookup's answer) or by this save.
+    /// </summary>
+    private static void RefuseIssued(
+        (List<(EntityEntry Entry, Guid Invoice)> Rows, List<Guid> Approved) changes, List<Guid> approvedBefore)
+    {
+        var issued = approvedBefore.Concat(changes.Approved).ToHashSet();
+        foreach (var (entry, invoice) in changes.Rows)
+        {
+            if (issued.Contains(invoice))
+            {
+                throw new ImmutableRecordException(entry.Metadata.ClrType.Name, IssuedInvoiceRule);
+            }
+        }
+    }
 
     // Section 2's precision: Wh as bigint (a long's own column type); ratios decimal(7,6); unit prices in yen per kWh
     // decimal(9,4); amounts in yen decimal(18,0).

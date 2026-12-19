@@ -116,8 +116,8 @@ and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exact
 |---|---|---|
 | `unit` | unit | yes |
 | `property` | property | yes |
-| `anchor` | anchor | none yet |
-| `pinned-run` | pinned run | none yet |
+| `anchor` | anchor | yes |
+| `pinned-run` | pinned run | yes |
 | `integration` | integration | yes |
 | `isolation` | isolation | none yet |
 | `model-conformance` | model conformance | yes |
@@ -136,7 +136,14 @@ dotnet test PpaSettlement.slnx --filter Kind=unit
 dotnet test PpaSettlement.slnx --filter Kind=property
 dotnet test PpaSettlement.slnx --filter Kind=model-conformance
 dotnet test PpaSettlement.slnx --filter Kind=integration
+dotnet test PpaSettlement.slnx --filter Kind=pinned-run
 ```
+
+The pinned-run tests, `PinnedRunTenantA` and `PinnedRunTenantB`, compare the seed job's chain on the integration
+tests' shared database with the values pinned in
+`tests/PpaSettlement.IntegrationTests/PinnedRuns/pinned-runs.json`: each run's site totals and surplus, and each
+invoice's lines, tax lines and total. A failure names each value that differs and prints the values read. A pinned
+value is changed only in a pull request that says why the numbers moved.
 
 The filter of a kind with no tests yet runs none and exits 0. Integration and isolation tests start SQL Server in a
 container through Testcontainers, so Docker must be running for them. On CI the test job runs every test project and

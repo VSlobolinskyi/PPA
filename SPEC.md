@@ -222,15 +222,25 @@ Writer: the approval command. Unique: `InvoiceId`. Never updated or deleted.
 The reference data (tenants, customers, plants, contracts, sites, fixed ratios) is written only by the seed job or a
 scenario. Every other record is written through one of four commands. Each takes the tenant first, runs in one
 database transaction, and either succeeds with the result named below or fails with a typed error (a code such as
-`NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun` or `AlreadyApproved`, and a message naming the cause) and
-writes nothing.
+`NotFound`, `MissingReadings`, `InvalidRatios`, `StaleRun`, `AlreadyApproved` or `InvalidInput`, and a message naming
+the cause) and writes nothing. A command whose write loses a unique key to another command's write committed meanwhile
+(two reading commands taking one `Version`) fails with `ConcurrentWrite`, naming the record, and writes nothing; sent
+again, it runs on what the other wrote (a reading command writes its values at the next `Version` above the other's).
+A command chosen as the victim of a deadlock with another command's write is run again from the start, in a new
+transaction, where the program running it retries the database's transient errors (the seed job does, for about two
+minutes in all); where it is not run again (a program that does not retry, or its retries spent) it fails with
+`ConcurrentWrite` and writes nothing, never with the database's own error. An approval and an invoicing command that
+rebuilds the same draft, sent at once, meet at the approval's reference to that draft: the one whose write comes
+second fails with `ConcurrentWrite`, naming the invoice, and writes nothing, and where the two deadlock instead, the
+victim is run again or fails as the sentence before says. Sent again, an approval whose draft was rebuilt finds no
+such invoice (`NotFound`), and an invoicing command whose draft was approved corrects the issued invoice (rule I5).
 
 | Command | Input | Writes | Returns |
 |---|---|---|---|
-| Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version` | the count written |
-| Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations | the run's id |
+| Reading | plant or site, half-hour start, Wh, for many half-hours | a reading per value, at the next `Version`; a command that names one half-hour of one plant or site more than once is refused as invalid input and writes nothing | the count written |
+| Settlement | customer, billing month | one `SettlementRun` with its intervals and allocations, read from one consistent view of the month's fixed ratios and readings: a reading command that commits while the run reads is seen whole or not at all | the run's id |
 | Invoicing | a settlement run, which must be the customer's latest for the month (else `StaleRun`) | a draft `Invoice` with its lines and tax lines, correcting the month's current invoice if there is one (rule I5); deletes the month's earlier draft, if any | the invoice's id |
-| Approval | an invoice, the approver's name | one `Approval` | the approval's id |
+| Approval | the approver's name, 1 to 200 characters and not only white space (else `InvalidInput`); an invoice of the tenant (else `NotFound`), still a draft (else `AlreadyApproved`), whose run is its customer's month's latest when the approval reads it (else `StaleRun`) | one `Approval` | the approval's id |
 
 - **The seed job** is a console entry point. It runs once against an empty database, at deployment and at the start
   of each integration test fixture. It writes the reference data (tenants, customers, plants, contracts, sites, fixed
@@ -243,7 +253,8 @@ writes nothing.
   the lines, tax lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus);
   and `/health` and `/robots.txt`. A missing record is 404 with a problem-details body. Only the data routes read the
   database. What `/health` and `/robots.txt` answer, the header on every response, and a data route's answer while the
-  database is paused are rule R4's.
+  database is paused are rule R4's; how many data requests one client address may send, and the answer past that,
+  are rule R5's.
 - **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
   same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
   a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
@@ -306,6 +317,56 @@ writes nothing.
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
   The retries and the 503 turn the database's wake-up minute into an answer the caller can act on.
+
+**R5. Each client address is limited on the data routes.**
+- Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
+  fixed window of 60 seconds, counted per address, and queue none. Every request to a data route counts, whatever it
+  answers. The limit is decided before the tenant's key is looked up or anything reads the database. Past it, until
+  the window ends, a data route answers 429 with a problem-details body and `Retry-After: 60`, the window's length and
+  the most a caller waits; rule R4's `X-Robots-Tag` is on it, as on every response. `/health` and `/robots.txt` are
+  not limited and do not count.
+  - App Service's front ends are the load balancers that terminate TLS before the app [APPSVC-CONTAINER],
+    [APPSVC-NET]; a peer on their networks is one in the private ranges `10.0.0.0/8`, `172.16.0.0/12` and
+    `192.168.0.0/16`, which App Service's page gives for trusting its load balancer [APPSVC-NET]. When the
+    connection comes from such a peer, a request's client address is the rightmost `X-Forwarded-For` entry, its port,
+    if it has one, dropped [ASPNET-PROXY]; an entry to its left, which a client can write, never chooses the address
+    a request is counted under. A request from such a peer whose rightmost entry is missing or not an address is
+    counted under the connection's own address, as is a request from any other peer; requests with no address at all
+    share one count, limited like any other.
+- Invariant: no client address is admitted more than 30 data-route requests in one window; a 429 opens no database
+  connection; `/health` and `/robots.txt` never answer 429.
+- Prevents: one anonymous caller spending the database's monthly allowance with a burst of repeated reads, and a
+  caller escaping its limit by writing its own `X-Forwarded-For`. Outside the bound:
+  - a caller under the limit still spends the allowance, up to 43,200 data requests a day from one address;
+  - many addresses each have their own 30;
+  - one data request every quarter of an hour keeps the free database from pausing, which no per-address limit stops:
+    free databases "automatically pause after 15 minutes of inactivity" (Microsoft's page, quoted in
+    `docs/deployment.md`, "The database", where the pauses measured came about 20 and 22 minutes after the last
+    request). The vCore-seconds one data request spends are not measured;
+  - the counts live in the memory of the one instance, so a restart clears them: F1 runs one, since "**Free** and
+    **Shared** sites don't support scale out" (`docs/deployment.md`, "App Service's health check");
+  - what follows each of these is the owner's e-mail at half the month's allowance (`docs/deployment.md`, the alert's
+    row of the resources table) and, once the allowance is spent, rule R4's 503.
+- Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route: the status, `Retry-After`, `X-Robots-Tag`
+  and the problem-details body), `EachClientIpHasItsOwnLimit`,
+  `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` (`/health` and `/robots.txt`).
+- Source: design choice, because the live URL has no sign-in (section 11) and the database is a free tier with a
+  monthly allowance (rule R4), with ASP.NET Core's built-in rate limiter. The count is per address, not per tenant
+  key, which is public in the URL, so a caller could walk through the keys. The numbers fit the service's own
+  callers, each read one request: the deployment's smoke test of the live URL sends one data request today, and at
+  most 6 once it reads the invoices too (5, and one sent again while the database wakes), a release's read of both
+  tenants' chains at most 20, and a person following the routes a few a minute. A lower limit would make that
+  release read wait out a window; a higher one serves no reader better and lets one address spend more. Callers
+  behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
+  because a queued request still reads the database later, so a queue delays the spend without bounding it, and
+  holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
+  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's whole length as its retry time
+  [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App Service's [APPSVC-NET], though
+  ASP.NET Core's page has no fixed range for App Service and says not to guess [ASPNET-PROXY]. The forwarded headers
+  middleware reads the header from right to left, the rightmost entry first [ASPNET-PROXY]. That the rightmost entry
+  is the caller's address rests on the front end setting `X-Forwarded-For` or appending to it, which Microsoft's pages
+  do not state [APPSVC-CONTAINER], [APPSVC-NET]; it is measured on the live app when the limiter's code lands, and
+  the result is recorded here.
 
 ## 3. Time
 
@@ -491,10 +552,17 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **I3. Approval issues the invoice.**
 - Rule: the approval command takes an invoice id and the approver's name, writes one `Approval` with the current UTC
   time, and so issues the invoice. The issue date shown is the JST date of `ApprovedAtUtc`. Approving an invoice that
-  already has an approval fails and writes nothing.
+  already has an approval fails and writes nothing. The approver's name is
+  1 to 200 characters and not only white space; another fails with `InvalidInput` and writes nothing. Approving a
+  draft whose run is not its customer's month's latest run when the approval reads it (rule I5; a run tied for the
+  latest is not it) fails with `StaleRun` and writes nothing; a run committed after that read is not seen, and makes
+  the issued invoice one to correct (rule I5). The checks run in this order, and the first that fails answers: the
+  name (`InvalidInput`), the invoice in the tenant (`NotFound`), its approval (`AlreadyApproved`), its run
+  (`StaleRun`).
 - Invariant: every issued invoice has exactly one approval, naming who and when.
 - Prevents: an invoice sent with no record of who approved it.
-- Test: integration `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`.
+- Test: integration `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`; unit
+  `ApprovalInputRefused`.
 - Source: design choice, following the approval step billing teams run before an invoice goes out, with the name and
   time kept as its audit record.
 
@@ -515,6 +583,8 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   tests run these commands. It restates every item in full, with the next number in the month.
   Once approved it becomes the current invoice, and the one it corrects reads as superseded. Only the current invoice
   can be corrected, and only from the month's latest run: invoicing an older run fails with `StaleRun`.
+  The month's latest run is the one with the greatest `CreatedAtUtc`; when two or more runs share it, none is the
+  latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
@@ -591,7 +661,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Incomplete data writes nothing | H3 | integration | `RunWithMissingReadingWritesNothing` |
 | One current invoice per customer and month | I1 | integration | `OneCurrentInvoicePerCustomerMonth` |
 | Qualified items present | I2 | integration | `IssuedInvoiceHasQualifiedItems` |
-| One approval, who and when | I3 | integration | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused` |
+| One approval, who and when | I3 | integration, unit | `ApprovalRecordsWhoAndWhen`, `SecondApprovalRefused`, `ApprovingAStaleDraftIsRefused`, `ApprovalInputRefused` |
 | Issued rows never change | I4 | integration | `IssuedInvoiceRowsUnchangedAfterLaterCommands`, `IssuedInvoiceCannotBeDeleted` |
 | Correction is a new issue; one chain; latest run only | I5 | integration | `CorrectionLeavesOriginalUnchanged`, `OnlyCurrentInvoiceCanBeCorrected`, `StaleRunRefused` |
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
@@ -602,6 +672,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
 | Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex` |
+| At most 30 data requests per client address in 60 seconds, 429 past it; a client-written `X-Forwarded-For` never chooses the address; `/health` and `/robots.txt` not limited | R5 | integration | `DataRoutesAnswer429PastTheLimit`, `EachClientIpHasItsOwnLimit`, `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
 | Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |
@@ -713,7 +784,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 ## 12. Sources
 
-Each was opened and read on 2026-12-10. Labels are cited in the rules above. English lines are the agents'
+Each was opened and read on 2026-12-10, except the entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW],
+which were opened and read on 2026-12-18. Labels are cited in the rules above. English lines are the agents'
 readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
 PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
 where the source breaks lines.
@@ -859,3 +931,41 @@ settlement body.
 
 - **[ELX]** In English; no reading needed.
   - Quote: "Consumption could be lost in the rounding process"
+
+**Microsoft Learn, Configure a custom container for Azure App Service** (updated 2026-12-18),
+https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container.
+
+- **[APPSVC-CONTAINER]** "Detect HTTPS session". In English; no reading needed.
+  - Quote: "App Service terminates TLS at the front ends."
+
+**Microsoft Learn, Configure ASP.NET Core apps - Azure App Service** (updated 2026-11-25),
+https://learn.microsoft.com/en-us/azure/app-service/configure-language-dotnetcore.
+
+- **[APPSVC-NET]** "Detect HTTPS session".
+  - Quote: "In App Service, TLS termination happens at the network load balancers."
+  - Quote: "Add private IP address ranges to the known networks, so that the middleware can trust the App Service load
+    balancer."
+  - Quote, the code's comment and ranges: "These three subnets encapsulate the applicable Azure subnets. At the
+    moment, it's not possible to narrow it down further." `::ffff:10.0.0.0` /104, `::ffff:192.168.0.0` /112,
+    `::ffff:172.16.0.0` /108.
+  - Reading: the ranges are the IPv4-mapped IPv6 forms of `10.0.0.0/8`, `192.168.0.0/16` and `172.16.0.0/12`.
+
+**Microsoft Learn, Configure ASP.NET Core to work with proxy servers and load balancers** (ASP.NET Core 10, updated
+2026-12-11), https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0.
+
+- **[ASPNET-PROXY]** "Forwarded headers", "Forward the scheme for Linux and non-IIS reverse proxies" and
+  "Troubleshoot". In English; no reading needed.
+  - Quote: "This parameter might contain IP addresses and, optionally, port numbers."
+  - Quote: "If there are multiple values in a given header, forwarded headers middleware processes headers in reverse
+    order from right to left. The default `ForwardLimit` is `1` (one), so only the rightmost value from the headers
+    is processed unless the value of `ForwardLimit` is increased."
+  - Quote: "Azure App Service doesn't have a universal proxy IP address or CIDR range to add to `KnownProxies` or
+    `KnownNetworks`." and "Don't guess addresses or clear both lists by default".
+
+**.NET runtime, `FixedWindowRateLimiter.cs`** (branch `release/10.0`),
+https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/FixedWindowRateLimiter.cs.
+
+- **[RUNTIME-FW]** `CreateFailedWindowLease`.
+  - Quote: `int replenishWindow = Math.Max(replenishAmount / _options.PermitLimit, 1);` and
+    `return new FixedWindowLease(false, TimeSpan.FromTicks(_options.Window.Ticks * replenishWindow));`
+  - Reading: a refused request for one permit, with no queue, gets one whole window as its retry time.

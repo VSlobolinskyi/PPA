@@ -2,6 +2,43 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.4.0 (2026-12-19)
+
+### Features
+
+- feat(data): write readings by version, once even when retried
+- feat(domain): allocate each half-hour and settle a month by E1 to E7
+- feat(data): settle a customer's month into one run
+- feat(api): serve a settlement run's month totals per site
+- feat(domain): price an invoice: lines floored, tax once per rate
+- feat(data): invoice a month's latest run into one draft invoice
+- feat(api): serve a draft invoice and a customer's invoices of a month
+- feat(api): limit each client address and keep EF Core text out
+- feat(domain): issue a draft by its approval; freeze issued rows
+- feat(data): correct an issued month with a new draft, numbered next
+- feat(api): answer an issued invoice's date, approval, status and chain
+- feat(data): seed each tenant's full chain, and pin its outputs
+
+### Fixes
+
+- fix(data): draw a new write key in a reading command's copy
+- fix(data): own write keys, typed lost races, one consistent run read
+
+### Documentation
+
+- docs(docs): state that a reading command names each half-hour once
+- docs(docs): say how the runbook's database-name command runs on Windows
+- docs(docs): state the wake-up 503 measured live on v0.3.1
+- docs(docs): name the month's latest run, and a tie
+- docs(docs): state a run's consistent read and the lost-race answer
+- docs(docs): the README describes the system, not its history
+- docs(docs): state the approval's stale-draft refusal and rebuild race
+- docs(docs): state the per-address limit on the data routes
+
+### CI
+
+- ci(ci): walk the seeded chain, read the snapshot settings, name routes
+
 ## v0.3.1 (2026-12-17)
 
 ### Fixes
