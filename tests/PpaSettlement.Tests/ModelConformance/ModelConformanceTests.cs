@@ -100,11 +100,12 @@ public sealed class ModelConformanceTests
 
     private static void CompareUniqueKeys(SpecRecord record, IEntityType entity, List<string> differences)
     {
-        var modelKeys = entity.GetIndexes().Where(i => i.IsUnique).Select(i => i.Properties)
-            .Concat(entity.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.Properties))
-            .Select(ps => KeyText(ps.Select(p => p.Name)))
+        // A filtered unique index holds only where its filter lets a row in: SPEC.md's "where it is set".
+        var modelKeys = entity.GetIndexes().Where(i => i.IsUnique)
+            .Select(i => KeyText(i.Properties.Select(p => p.Name), i.GetFilter() is not null))
+            .Concat(entity.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => KeyText(k.Properties.Select(p => p.Name), false)))
             .ToHashSet();
-        var specKeys = record.UniqueKey.Count == 0 ? [] : new HashSet<string> { KeyText(record.UniqueKey) };
+        var specKeys = record.UniqueKeys.Select(k => KeyText(k.Fields, k.WhereSet)).ToHashSet();
 
         foreach (var key in specKeys.Except(modelKeys))
         {
@@ -116,7 +117,8 @@ public sealed class ModelConformanceTests
         }
     }
 
-    private static string KeyText(IEnumerable<string> names) => "(" + string.Join(", ", names) + ")";
+    private static string KeyText(IEnumerable<string> names, bool whereSet) =>
+        "(" + string.Join(", ", names) + ")" + (whereSet ? " where it is set" : "");
 
     /// <summary>The property's C# type as SPEC.md writes it: <c>Guid</c>, <c>string</c>, <c>Guid?</c>, an enum's name.</summary>
     private static string TypeText(IProperty property)

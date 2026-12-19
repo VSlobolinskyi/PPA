@@ -115,9 +115,10 @@ public static class InvoiceStatus
 /// so another tenant's invoice is as missing as an id no invoice has (rule T2). The invoice, its seller and buyer, its
 /// lines, its tax lines, its approval (a left join, as the list route reads it) and the issued invoice that corrects
 /// it, if any, are read in one query, sent as one SQL statement (<c>AsSingleQuery</c>); the filter scopes each of these
-/// reads, so a correction is looked for in the route's tenant only. Rule I5 leaves an invoice at most one issued
-/// correction; where the rows held two, the one made first, then the lower number, is answered, so the answer does not
-/// depend on the database's plan. The invoicing command deletes and rebuilds a month's draft, and the approval command issues
+/// reads, so a correction is looked for in the route's tenant only. Rule I5 leaves an invoice at most one correction,
+/// and the database holds it: a unique index on <c>CorrectsInvoiceId</c> refuses a second invoice naming the same one,
+/// so the read finds one at most. Its order, the one made first, then the lower number, only names one row whatever
+/// the database's plan. The invoicing command deletes and rebuilds a month's draft, and the approval command issues
 /// one. Under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default and the test database has on, a
 /// statement at READ COMMITTED reads one snapshot, so the answer is the draft before a rebuild or after it, never a
 /// header from one and lines from the other, and its status, issue date and correction come from the same moment; a

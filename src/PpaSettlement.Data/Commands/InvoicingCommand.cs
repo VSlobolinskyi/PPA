@@ -117,8 +117,9 @@ public sealed class InvoicingCommandHandler(SettlementDbContext context, TimePro
             .ToListAsync(cancellationToken);
         var issued = invoices.Where(i => i.Issued).ToList();
         var corrected = issued.Select(i => i.CorrectsInvoiceId).OfType<Guid>().ToHashSet();
-        // Two drafts, or two issued invoices no other corrects (a branched chain), are data the rules do not allow:
-        // the exception goes on to the caller.
+        // Two drafts, or two issued invoices no other corrects, are data the rules do not allow: the database refuses a
+        // branched chain (a second invoice correcting one, rule I5), but not a second chain begun in the month by a
+        // write outside the commands. The exception goes on to the caller.
         var draft = invoices.Where(i => !i.Issued).SingleOrDefault();
         var current = issued.Where(i => !corrected.Contains(i.Id)).SingleOrDefault();
 
