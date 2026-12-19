@@ -587,7 +587,10 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
   latest, and invoicing any of them fails with `StaleRun` until a run with a greater `CreatedAtUtc` is written.
   At most one invoice corrects any one invoice: the database refuses a second invoice, draft or issued, whose
   `CorrectsInvoiceId` names an invoice that another invoice already names, so the chain cannot branch, whatever
-  writes it.
+  writes it while the database checks its keys. The database holds no more of the chain than that: it does not
+  refuse a cycle, or a correction naming another customer's or another month's invoice. The commands hold those: the
+  invoicing command writes each new invoice naming the current invoice of its own customer and month, an invoice
+  already written, and no command changes `CorrectsInvoiceId` once it is written.
 - Invariant: the corrected invoice's rows are unchanged; the chain has no branches and no cycles.
 - Prevents: a correction that rewrites history; two corrections of one invoice both live.
 - Test: integration `CorrectionLeavesOriginalUnchanged`; `OnlyCurrentInvoiceCanBeCorrected` (after two corrections,
@@ -621,12 +624,13 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **T1. Every query is scoped to the tenant in the URL.**
 - Rule: the tenant is resolved from the route segment `/t/{key}/`. Every tenant-owned record carries `TenantId`, and
   every query on one is filtered by the resolved tenant (an EF Core global query filter). The commands take the
-  tenant as their first input, are filtered the same way, and write only that tenant's rows. The database holds the
-  same line on its own, since the query filter does not filter writes. A reference is a field of section 2 that holds
-  another record's `Id`; a row's own `TenantId` is not one, since `Tenant` is not a tenant-owned record. Each
-  reference names the other record by its `Id` together with the row's own `TenantId`, so a row of one tenant that
-  names a row of another is refused when it is written, whichever code writes it; and the designated site a contract
-  names is one of that contract's own sites, so a contract naming another contract's site is refused the same way.
+  tenant as their first input, are filtered the same way, and write only that tenant's rows. The database holds part
+  of that line on its own, since the query filter does not filter writes: no row joins two tenants' rows. A
+  reference is a field of section 2 that holds another record's `Id`; a row's own `TenantId` is not one, since
+  `Tenant` is not a tenant-owned record. Each reference names the other record by its `Id` together with the row's
+  own `TenantId`, so a row of one tenant that names a row of another is refused when it is written, whichever code
+  writes it, while the database checks its keys; and the designated site a contract names is one of that contract's
+  own sites, so a contract naming another contract's site is refused the same way.
 - Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's; the database
   holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's.
 - Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data; a write outside the
