@@ -54,7 +54,8 @@ the other fields, with the C# property names. Each record has one writer, named 
 unique keys. Column precision: Wh as `bigint`; ratios `decimal(7,6)`; unit prices in yen per kWh `decimal(9,4)`;
 amounts in yen `decimal(18,0)`. Calculations in between use C# `decimal` and are not rounded until the rule says so.
 A reference, a field that holds another record's `Id`, names that record together with the row's own `TenantId`, so
-each record a reference names has (`TenantId`, `Id`) among its unique keys (rule T1).
+each record a reference names has (`TenantId`, `Id`) among its unique keys (rule T1); a contract's designated site is
+named together with the contract's own `Id`, so `Site` also has (`ContractId`, `Id`).
 
 ### Tenant
 Writer: the seed job. Unique: `Key`. A retailer using the service.
