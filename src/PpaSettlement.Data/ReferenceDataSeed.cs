@@ -148,7 +148,7 @@ public static class ReferenceDataSeed
         }
         if (code < 0)
         {
-            throw new InvalidOperationException(
+            throw new SeedLockNotGrantedException(
                 $"The seed's database lock {LockResource} was not granted (sp_getapplock returned {code}). " +
                 "Nothing was written.");
         }
@@ -247,6 +247,13 @@ public static class ReferenceDataSeed
 /// run the seed again only to wait behind the same run, and the default one would wrap it as a transient failure.
 /// </summary>
 public sealed class SeedLockTimeoutException(string message) : Exception(message);
+
+/// <summary>
+/// The seed's database lock was refused for another reason than its timeout: <c>sp_getapplock</c> answered it
+/// cancelled, chosen as a deadlock victim, or a call error, and nothing was written. Its message names the lock and the
+/// procedure's return code only. Not a transient error, so no strategy runs the seed again for it.
+/// </summary>
+public sealed class SeedLockNotGrantedException(string message) : Exception(message);
 
 /// <summary>The seed job's reference data, as rows not yet written.</summary>
 public sealed class ReferenceData

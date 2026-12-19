@@ -210,7 +210,9 @@ public sealed class MoveTests(SqlServerFixture sql)
         Assert.All(await target.TableStatesAsync(cancel), t => Assert.Equal(0, t.Value.Rows));
         await using (var context = target.NewContext())
         {
-            Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync(cancel)).Count());
+            // The job's own migrations, and the one extra row.
+            Assert.Equal(context.Database.GetMigrations().Count() + 1,
+                (await context.Database.GetAppliedMigrationsAsync(cancel)).Count());
         }
     }
 

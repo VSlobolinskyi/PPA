@@ -14,20 +14,31 @@ public enum CommandErrorCode
     /// </summary>
     NotFound,
 
-    /// <summary>The command's rules are not built yet: its input was found, and nothing was written.</summary>
-    NotYetBuilt,
-
     /// <summary>A run lacks a reading of the month (rule H3).</summary>
     MissingReadings,
 
     /// <summary>A month's fixed ratios are not all the sites', or do not sum to 1 (rule E3).</summary>
     InvalidRatios,
 
-    /// <summary>The run to invoice is not the customer's latest for the month (rule I5).</summary>
+    /// <summary>
+    /// The run to invoice, or the run of the draft to approve, is not the customer's latest for the month (rule I5).
+    /// </summary>
     StaleRun,
 
     /// <summary>The invoice already has an approval (rule I3).</summary>
     AlreadyApproved,
+
+    /// <summary>
+    /// The command lost to another command's write, and wrote nothing. SPEC.md section 2: "A command whose write loses
+    /// a unique key to another command's write committed meanwhile (two reading commands taking one <c>Version</c>)
+    /// fails with <c>ConcurrentWrite</c>, naming the record, and writes nothing; sent again, it runs on what the other
+    /// wrote (a reading command writes its values at the next <c>Version</c> above the other's). A command chosen as
+    /// the victim of a deadlock with another command's write is run again from the start, in a new transaction, where
+    /// the program running it retries the database's transient errors (the seed job does, for about two minutes in
+    /// all); where it is not run again (a program that does not retry, or its retries spent) it fails with
+    /// <c>ConcurrentWrite</c> and writes nothing, never with the database's own error."
+    /// </summary>
+    ConcurrentWrite,
 }
 
 /// <summary>A command's typed error: its code and a message naming the cause.</summary>

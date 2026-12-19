@@ -4,19 +4,25 @@ A multi-tenant corporate-PPA settlement service: it allocates a solar plant's ha
 sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
 public sources, with synthetic data; not a production billing system.
 
-Status: in progress. The domain rules are in `SPEC.md`, approved. The code holds the EF Core model of its records
-with the first migration, the tenant taken from the route with a query filter on every tenant's records, the seed job
-writing the reference data, the read routes `/health`, `/robots.txt` and `/t/{key}/customers`, and the four
-commands' shape: each command is in place and refuses with `NotYetBuilt` (a typed error saying its rules are not
-written yet). The energy, money and invoice rules follow.
+Status: in progress: the domain rules, with the commands and the read routes, are in `SPEC.md`; the energy and money
+rules, draft invoices and their approval are built, and an issued month is corrected by a new invoice, numbered next,
+that restates it and leaves the issued one unchanged. The invoice routes answer the corrections:
+`GET /t/{key}/invoices/{id}` answers an invoice's status, `draft`, `issued` or `superseded` (an issued invoice that
+another issued invoice corrects); once issued, its issue date, the JST date of its approval, and the approval's who
+and when; and its chain, the invoice it corrects and the issued invoice that corrects it.
+`GET /t/{key}/customers/{id}/invoices?month=yyyy-MM` lists a month's chain in the order it was made, oldest first,
+each invoice with its status, its issue date once issued and the invoice it corrects.
 
-Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
-`/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
-configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
-most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
-later answers 200; v0.2.0 answered that first request 404 "No Tenant has the key ..." instead, and v0.3.0 answered it
-500 when SqlClient's 15-second connect timeout ended its connect before the 20 seconds were up. A different pause
-comes if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
+Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main`. Its database holds the seed's chain
+for each tenant, `tenant-a` and `tenant-b`: November 2026's invoice, issued and then superseded by its issued
+correction, with the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a customer's
+`/t/tenant-a/customers/{id}/invoices?month=2026-11`, an invoice's `/t/tenant-a/invoices/{id}` and its run's
+`/t/tenant-a/runs/{id}`, each id from the answer before; `/health` reads no database. Each client address may send
+the data routes 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5). The free database
+pauses when idle: observed after about 20 idle minutes, while its configured delay reads 60. A data request ends that
+pause. While the database resumes, a data route retries for at most 20 seconds, then answers 503 with
+`Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute later answers 200. A different pause comes
+if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
 ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
@@ -68,8 +74,8 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 | Path | What it holds |
 |---|---|
-| `src/PpaSettlement.Core` | Domain types: the JST half-hour and billing-month time model, enumerations |
-| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed |
+| `src/PpaSettlement.Core` | Domain types and rules: the JST half-hour and billing-month time model, the energy allocation rules (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
+| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed and the seed's chain through the commands (`SeedChain.cs`) |
 | `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
@@ -94,8 +100,10 @@ dotnet test PpaSettlement.slnx
 dotnet test PpaSettlement.slnx --filter Kind=<kind>
 ```
 
-The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios) to a SQL Server
-2022 database that the migrations have built, and reads its connection string from the environment variable
+The seed job writes the reference data (tenants, customers, plants, contracts, sites, fixed ratios), then each
+tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
+corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that the migrations
+have built, and reads its connection string from the environment variable
 `ConnectionStrings__Settlement`. Its value holds a password: never commit it, print it or write it into a file.
 `AGENTS.md`, "The database and the seed job", gives the steps: setting the variables without typing a value on a
 command line, applying the migrations with `sqlcmd`, then:
@@ -113,12 +121,5 @@ isolation (the cross-tenant test); model conformance (`SPEC.md`'s records agains
 report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
 code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
 `SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of the unit,
-property, integration and model-conformance kinds; the anchor, pinned-run and isolation tests come with the rules they
-check. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
-
-## Dates
-
-| Milestone | Date |
-|---|---|
-| `SPEC.md` approved | 2026-12-11 |
-| Live URL first works | 2026-12-16 |
+property, anchor, pinned-run, integration and model-conformance kinds; the isolation test comes with the rules it
+checks. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
