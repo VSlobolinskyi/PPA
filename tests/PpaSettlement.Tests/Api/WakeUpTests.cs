@@ -237,6 +237,84 @@ public sealed class WakeUpTests
     }
 
     /// <summary>
+    /// Rule R4's cap on a sign-in token fetch (<c>Active Directory Managed Identity</c> on the deployed API, <c>Active
+    /// Directory Default</c> in the jobs). SqlClient's provider cancels a fetch that outlasts the connect timeout, now
+    /// the cap. SqlClient 6.1.7 reports that as one error numbered 0, of class 20, naming the procedure
+    /// <c>AcquireToken</c>, with the cancellation inside; <c>GetFedAuthToken</c> builds it in
+    /// <c>SqlInternalConnectionTds.cs:2729-2745</c>. A token fetch needs a server that answers the TLS pre-login and the
+    /// login, which no server of these tests does, so an interceptor in this test stands in for SqlClient's own throw:
+    /// it throws that shape where the connection opens. EF Core reports the interceptor's throw to
+    /// <c>ConnectionFailed</c>, as it reports SqlClient's, so the open's failure is marked; this test's take-out (the
+    /// recognition removed, the test failing with the <see cref="SqlException"/>) is the evidence that the marking
+    /// happens. The open is tried again until the two-second budget runs out, and the work fails as
+    /// <see cref="RetryLimitExceededException"/>, which <see cref="DatabaseUnavailable.Is"/> takes for the database
+    /// not answering (503), never as the error itself (500). The cancellation is found inside directly (Managed
+    /// Identity), or one exception further in, as Azure.Identity's <c>AuthenticationFailedException</c> carries it
+    /// from a <c>DefaultAzureCredential</c> whose source is chosen (another exception stands in for it here, since two
+    /// referenced assemblies define that name). Two shapes keep their type after one try: the same error with no
+    /// cancellation inside, a token fetch that failed otherwise; and MSAL's own failure, of class 11 with no inner
+    /// exception (<c>AdapterUtil.cs:456-479</c>).
+    /// </summary>
+    [Fact]
+    public async Task CappedTokenFetchIsRetriedWithinTheBudget()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var policy = new RetryPolicy(
+            Budget: TimeSpan.FromSeconds(2),
+            ConnectCap: TimeSpan.FromSeconds(1),
+            Delays: [TimeSpan.FromMilliseconds(100)],
+            MaxRetryCount: 10,
+            MinimumAttempt: TimeSpan.FromMilliseconds(500));
+
+        Exception[] cancellations =
+        [
+            new TaskCanceledException(),
+            new InvalidOperationException("The token request failed.", new TaskCanceledException()),
+        ];
+        foreach (var cancellation in cancellations)
+        {
+            var cancelled = new FailingOpen(() => TokenFetchFailure(OpenFailures.TokenFetchErrorClass, cancellation));
+
+            var failed = await Record.ExceptionAsync(() => QueryAsync(policy, cancelled, cancel));
+
+            var limit = Assert.IsType<RetryLimitExceededException>(failed);
+            Assert.True(DatabaseUnavailable.Is(limit), "the failure is not what a data route answers 503");
+            Assert.IsType<TimeoutException>(limit.InnerException);
+            Assert.True(cancelled.Thrown >= 2, $"the open was tried {cancelled.Thrown} time(s), not again");
+        }
+
+        (byte ErrorClass, Exception? Inner)[] others =
+        [
+            (OpenFailures.TokenFetchErrorClass, new InvalidOperationException("No identity is available.")),
+            (11, null),
+        ];
+        foreach (var (errorClass, inner) in others)
+        {
+            var other = new FailingOpen(() => TokenFetchFailure(errorClass, inner));
+
+            var failed = await Record.ExceptionAsync(() => QueryAsync(policy, other, cancel));
+
+            Assert.IsType<SqlException>(failed);
+            Assert.Equal(1, other.Thrown);
+        }
+    }
+
+    /// <summary>The token fetch's failure in the shape SqlClient 6.1.7 builds it, of the given class.</summary>
+    private static SqlException TokenFetchFailure(byte errorClass, Exception? inner) =>
+        SqlErrors.Create(0, 0, errorClass, WakeUpError.Server, inner?.Message ?? "The token fetch failed.",
+            OpenFailures.TokenFetchProcedure, inner);
+
+    /// <summary>A query on a context under <paramref name="policy"/>, every open failing through <paramref name="open"/>.</summary>
+    private static async Task QueryAsync(RetryPolicy policy, FailingOpen open, CancellationToken cancel)
+    {
+        await using var context = new SettlementDbContext(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSettlementSqlServer(ApiHost.UnreachableDatabase, policy, TimeProvider.System)
+            .AddInterceptors(open)
+            .Options);
+        await context.Tenants.ToListAsync(cancel);
+    }
+
+    /// <summary>
     /// A try that hangs (a connect that does not answer) is cut when the budget's time is up, not when SqlClient's own
     /// timeout ends it: with a two-second budget the request answers 503 within a few seconds.
     /// </summary>
@@ -340,6 +418,26 @@ public sealed class WakeUpTests
             services.AddSingleton(clock);
             services.ConfigureDbContext<SettlementDbContext>(options => options.AddInterceptors(fault));
         }));
+
+    /// <summary>
+    /// An open that fails, after a short wait, with the exception <paramref name="failure"/> makes, thrown where EF Core
+    /// opens the connection, so EF Core reports it to its interceptors' <c>ConnectionFailed</c> as SqlClient's own.
+    /// </summary>
+    private sealed class FailingOpen(Func<Exception> failure) : DbConnectionInterceptor
+    {
+        private int _thrown;
+
+        public int Thrown => Volatile.Read(ref _thrown);
+
+        public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+            Interlocked.Increment(ref _thrown);
+            throw failure();
+        }
+    }
 
     /// <summary>A connect that never answers: it waits until its try is cancelled.</summary>
     private sealed class HangingOpen : DbConnectionInterceptor
