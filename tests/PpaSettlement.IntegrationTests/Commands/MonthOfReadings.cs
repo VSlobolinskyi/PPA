@@ -33,6 +33,33 @@ public static class MonthOfReadings
         Assert.Equal(values.Count, written.Value);
     }
 
+    /// <summary>
+    /// The tenant's November written through the reading command (the plant 1,000 Wh and the sites 400, 700 and 200 Wh
+    /// in every half-hour), settled and invoiced into a draft, through the commands; the run's and the draft's ids.
+    /// </summary>
+    public static async Task<(Guid Run, Guid Invoice)> DraftAsync(
+        TestDatabase database, Seeded.TenantIds tenant, CancellationToken cancel)
+    {
+        await using var host = new CommandHost(database);
+        await WriteMonthAsync(host, tenant, await SitesAsync(database, tenant.Id, cancel), 1_000, [400, 700, 200], cancel);
+        var run = await host.SendAsync(new SettlementCommand(tenant.Id, tenant.Customer, November.FirstDay), cancel);
+        Assert.True(run.Succeeded, run.ToString());
+        var invoice = await host.SendAsync(new InvoicingCommand(tenant.Id, run.Value), cancel);
+        Assert.True(invoice.Succeeded, invoice.ToString());
+        return (run.Value, invoice.Value);
+    }
+
+    /// <summary>The tenant's November drafted (<see cref="DraftAsync"/>) and issued through the approval command.</summary>
+    public static async Task<(Guid Run, Guid Invoice)> IssuedAsync(
+        TestDatabase database, Seeded.TenantIds tenant, CancellationToken cancel)
+    {
+        var draft = await DraftAsync(database, tenant, cancel);
+        await using var host = new CommandHost(database);
+        var approved = await host.SendAsync(new ApprovalCommand(tenant.Id, draft.Invoice, "Approver A (synthetic)"), cancel);
+        Assert.True(approved.Succeeded, approved.ToString());
+        return draft;
+    }
+
     /// <summary>The tenant's sites, by code.</summary>
     public static async Task<Dictionary<string, Guid>> SitesAsync(TestDatabase database, Guid tenant, CancellationToken cancel)
     {

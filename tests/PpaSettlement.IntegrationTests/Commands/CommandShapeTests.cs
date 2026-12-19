@@ -145,8 +145,9 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
     /// <c>NotFound</c> naming the id's record, and given a tenant id of no tenant, <c>NotFound</c> naming
     /// <c>Tenant</c>; none writes a row, every table compared after all of them. Given its own tenant's ids, the
     /// settlement command finds the customer and goes on to <c>MissingReadings</c> (tenant A's November has no fixed
-    /// ratios and, here, no reading), and the approval command alone finds its invoice and goes on to
-    /// <c>NotYetBuilt</c>, so a lookup that finds nothing at all would fail here. The reading command, given its own
+    /// ratios and, here, no reading). The approval command, given its own tenant's invoice, finds it and issues it:
+    /// sent after every other case, it succeeds and writes one <c>Approvals</c> row and nothing else, so a lookup that
+    /// finds nothing at all would fail here. The reading command, given its own
     /// tenant's plant and sites, writes; that case is <c>ReadingCommandTests.FirstReadingIsVersionOne</c>. So does the
     /// invoicing command, given its own tenant's run: it would replace this test's own draft, so that case is
     /// <c>InvoicingCommandTests.InvoiceFromRunMatchesItsAllocations</c>.
@@ -187,7 +188,6 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
             ("approval, no tenant", new ApprovalCommand(noTenant, invoiceA, "Approver"), CommandErrorCode.NotFound, NotFound(nameof(Tenant), noTenant)),
 
             ("settlement, tenant A's customer", new SettlementCommand(a.Id, a.Customer, Month), CommandErrorCode.MissingReadings, null),
-            ("approval, tenant A's invoice", new ApprovalCommand(a.Id, invoiceA, "Approver"), CommandErrorCode.NotYetBuilt, null),
         };
 
         var wrong = new List<string>();
@@ -202,6 +202,14 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
 
         Assert.True(wrong.Count == 0, "Commands that answered otherwise:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
         Assert.Equal(before, await database.TableStatesAsync(cancel));
+
+        var issued = await host.SendAsync(new ApprovalCommand(a.Id, invoiceA, "Approver"), cancel);
+        Assert.True(issued.Succeeded, issued.ToString());
+        var after = await database.TableStatesAsync(cancel);
+        Assert.True(before.Remove("Approvals", out var approvalsBefore));
+        Assert.True(after.Remove("Approvals", out var approvalsAfter));
+        Assert.Equal(approvalsBefore.Rows + 1, approvalsAfter.Rows);
+        Assert.Equal(before, after);
     }
 
     /// <summary>
