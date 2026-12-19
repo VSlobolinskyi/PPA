@@ -183,10 +183,11 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
    In PowerShell, the second line is `Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__Settlement`.
 
    The seed job prints one line per step (the tenant, the command, and the id or count it wrote). It exits 0 when it
-   wrote the data or the database already holds a tenant, 1 on a failure (a command's failure names the step and its typed
-   error; any other names the exception's type and a SQL error's number, never its message or the connection string), and 2 when `ConnectionStrings__Settlement` is not set. Each command commits on its
-   own, so a chain that fails part way leaves its earlier steps written, and a later run on that database writes
-   nothing: the way out is a new empty database.
+   wrote the data or the database already holds a tenant, 1 on a failure, and 2 when `ConnectionStrings__Settlement`
+   is not set. A command's failure names the step and its typed error, and the seed's lock refused names the lock and
+   its answer; any other failure names the exception's type and a SQL error's number, never its message or the
+   connection string. Each command commits on its own, so a chain that fails part way leaves its earlier steps
+   written, and a later run on that database writes nothing: the way out is a new empty database.
 
 ### The leak scan
 

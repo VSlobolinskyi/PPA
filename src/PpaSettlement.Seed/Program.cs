@@ -43,7 +43,10 @@ public static class Program
             services.AddDbContext<SettlementDbContext>(options =>
                 options.UseSettlementSqlServer(connection, RetryPolicy.Seed, TimeProvider.System));
             services.AddSettlementCommands();
-            await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+            // Validated on build, so a registration that cannot be resolved fails here, before the reference data
+            // commits, never at the chain's first command with a tenant written and no chain.
+            await using var provider = services.BuildServiceProvider(
+                new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
             await SeedChain.RunAsync(provider.GetRequiredService<IServiceScopeFactory>(), Print, cancel.Token);
             return 0;
@@ -54,9 +57,15 @@ public static class Program
                 $"seed: {e.TenantKey} {e.Step} failed: {e.Error}; the steps before it are written");
             return 1;
         }
+        catch (Exception e) when (e is SeedLockTimeoutException or SeedLockNotGrantedException)
+        {
+            // The seed's own lock errors: their message names the lock and its answer, and holds no secret.
+            await Console.Error.WriteLineAsync($"seed: failed: {e.GetType().Name}: {e.Message}");
+            return 1;
+        }
         catch (Exception e)
         {
-            // The exception's type, and a SQL error's number, only: never a message. On Azure SQL a message can name
+            // Any other exception: its type, and a SQL error's number, only, never its message. On Azure SQL a message can name
             // the server, the database or the client's address, and the deployment's log is public.
             await Console.Error.WriteLineAsync(SqlErrorIn(e) is { } sql
                 ? $"seed: failed: {e.GetType().Name} (SQL error {sql.Number})"
