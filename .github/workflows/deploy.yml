@@ -520,7 +520,9 @@ jobs:
       # The live URL, once the new image answers: App Service swaps containers after the change, and the old one may
       # answer meanwhile (a free plan's cold start can take minutes), so the step waits until /health answers 200 and
       # names this run's commit, which the image was built with. Then a path that does not exist answers 404 as a
-      # problem document, and a data route answers 200 with a JSON array. Any other answer fails the run.
+      # problem document, and a data route answers 200 with a JSON array. Then it walks tenant-a's seeded chain: the
+      # first customer's invoices of 2026-11 (one superseded, one issued that corrects it), the issued invoice with its
+      # lines, and the run it names, each 200. Any other answer fails the run.
       - name: Smoke test the live URL
         env:
           HOST: ${{ steps.infra.outputs.host }}

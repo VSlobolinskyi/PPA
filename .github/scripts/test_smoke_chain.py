@@ -17,9 +17,28 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("smoke-test.sh")
 MISSING = [tool for tool in ("bash", "curl", "jq") if shutil.which(tool) is None]
-# The bash found on PATH, run by its full path: on Windows a bare "bash" starts System32's WSL launcher first.
+# The first bash on PATH, run by its full path, since a bare "bash" makes Windows search its system folder before PATH.
+# Where that first bash is itself in the Windows system folder, it is WSL's launcher: it runs the script, if at all, in
+# a Linux distribution, not with this PATH's curl and jq (with no distribution it fails at once), so the tests skip.
+# Where SystemRoot is unset (Linux, macOS, the CI's Ubuntu runner), no bash is refused.
 BASH = shutil.which("bash")
-SKIP_REASON = "smoke-test.sh needs bash, curl and jq; not found: " + ", ".join(MISSING)
+
+
+def in_windows_system_folder(path: str | None) -> bool:
+    root = os.environ.get("SystemRoot")
+    if not path or not root:
+        return False
+    folder = os.path.join(os.path.normpath(root), "").casefold()
+    return os.path.normpath(path).casefold().startswith(folder)
+
+
+if MISSING:
+    SKIP_REASON = "smoke-test.sh needs bash, curl and jq; not found: " + ", ".join(MISSING)
+elif in_windows_system_folder(BASH):
+    SKIP_REASON = (f"the first bash on PATH, {BASH}, is WSL's launcher in the Windows system folder, "
+                   "not a bash that runs smoke-test.sh")
+else:
+    SKIP_REASON = ""
 
 # A string in every failing answer's body: the script's output must never hold it.
 BODY_MARK = "stub-body-not-for-the-log"
@@ -120,7 +139,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-@unittest.skipUnless(not MISSING, SKIP_REASON)
+@unittest.skipUnless(not SKIP_REASON, SKIP_REASON)
 class SmokeChainTests(unittest.TestCase):
     def walk(self, routes: dict[str, tuple[int, object]]) -> tuple[int, str, list[str]]:
         """Runs smoke-test.sh against a stub answering the routes: its exit code, its output, the paths asked."""
