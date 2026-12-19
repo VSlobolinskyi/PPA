@@ -2,9 +2,19 @@
 
 The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` by
 `.github/workflows/deploy.yml`. It first answered there on 2026-12-16, deployed from v0.2.0. Its routes are `SPEC.md`'s
-public surface (section 2); today `/health`, `/robots.txt` and `/t/{key}/customers` (the tenants `tenant-a` and
-`tenant-b`) answer, and any other path answers 404 with a problem-details body. The routes under `/t/{key}/` are the
-**data routes**: only they read the database.
+public surface (section 2), all `GET`: `/health`, `/robots.txt`, and, for the tenants `tenant-a` and `tenant-b`:
+
+- `/t/{key}/customers`, the tenant's customers;
+- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, each with its status (`draft`,
+  `issued` or `superseded`) and the invoice it corrects;
+- `/t/{key}/invoices/{id}`, an invoice with its lines, tax lines, approval and correction chain;
+- `/t/{key}/runs/{id}`, a settlement run's month totals per site and its surplus.
+
+Any other path, and a record that does not exist, answers 404 with a problem-details body. The routes under
+`/t/{key}/` are the **data routes**: only they read the database, and each is under the per-address limit (below).
+The database holds what the seed job writes on an empty one: the reference data, then each tenant's chain for
+November 2026 (`month=2026-11`): an invoice issued, then superseded by its issued correction, with the run each one
+prices. A customer's id comes from `/t/{key}/customers`, and an invoice's and a run's from the answers before them.
 
 This page gives the resources and what each costs, the telemetry, the health check and the data routes' per-address
 limit, the vault's demonstration value and how to check it, what the
@@ -386,10 +396,15 @@ password. In order:
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
    the smoke test.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
-7. Applies the migrations, makes the web app's managed identity a database user with read and write only, and runs the
-   seed job, which writes the reference data once, on an empty database, then each tenant's chain through the four
-   commands: a month of readings, its run, invoice and approval, then one corrected reading and the correction's run,
-   invoice and approval.
+7. Applies the migrations, then reads the database's snapshot settings, read-only, and prints them in one line:
+   `Database <name>: is_read_committed_snapshot_on=<0 or 1>, snapshot_isolation_state=<0 to 3>`. The invoice routes
+   read in one statement under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default, and the commands
+   read at SNAPSHOT, which `snapshot_isolation_state` 1 allows (a migration sets it). A value other than 1 and 1, or a
+   read that fails, prints a warning and the deploy goes on: changing the setting is the owner's call. Then it makes
+   the web app's managed identity a database user with read and write only, and runs the seed job. On an empty
+   database the seed writes the reference data once, then each tenant's chain through the four commands: a month of
+   readings, its run, invoice and approval, then one corrected reading and the correction's run, invoice and approval.
+   On a database that holds a tenant it writes nothing.
 8. The deploy's refresh: asks App Service to resolve the app's Key Vault reference again, until its status reads
    `Resolved`. The vault's read role is created after the app, so on the vault's first deploy the reference can fail
    at the app's start; without the refresh, App Service resolves it again at the app's next start, or within 24
@@ -401,11 +416,17 @@ password. In order:
    nothing: the app is then stopped and started here, so the earlier process is gone before the smoke test, one more
    cold start; a stop or start that fails warns at once. Then points the app at the new image by digest. Last, it
    removes the runner's firewall rule, which runs whatever happened in the steps before it.
-9. Smoke-tests the live URL: `/health` answers 200 naming this commit, a missing path answers 404 with
-   `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. The host it checks is the
-   web app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the
-   new image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's reason, not a
-   measurement. Measured, the first `/health` waited 22 seconds ("The cold start").
+9. Smoke-tests the live URL (`.github/scripts/smoke-test.sh`): `/health` answers 200 naming this commit, a missing
+   path answers 404 with `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. Then
+   it walks `tenant-a`'s seeded chain from its first customer: the customer's invoices of 2026-11 answer 200 with two,
+   one `superseded` and one `issued` that corrects it; the issued invoice answers 200 with its lines; the run it names
+   answers 200. The log's last line names the three ids it read: `the chain of 2026-11 walked: invoice <id>
+   superseded by issued invoice <id>, its run <id>.` Any other answer fails the step with an error line naming the
+   path and the status, never the body. The script sends 4 data requests in all, none sent again, under the
+   per-address limit's 30 in 60 seconds. The host it checks is the web app's, read from the deployment's outputs, so a copy checks its own. The
+   step waits up to ten minutes for the new image's `/health`; its comment's "a free plan's cold start can take
+   minutes" is that bound's reason, not a measurement. Measured, the first `/health` waited 22 seconds ("The cold
+   start").
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
@@ -579,10 +600,11 @@ log, given here in quotes.
    While the app is stopped, the service answers nothing: for the switch's deployment and the start, a few minutes,
    not measured yet (the first deploy's whole infrastructure step took 3 minutes 13 seconds, "What a deploy runs"),
    and then the first request's cold start ("The cold start").
-8. **The smoke test.** `/health` answers 200 within ten minutes of the start, a missing path answers 404 as a problem
-   document, and `/t/tenant-a/customers`, which reads the new database, answers 200 with a JSON array (`smoke:
-   /t/tenant-a/customers answered 200 with 1 customer(s), the app on database <new database>`). A failure leaves the
-   app on the new database: switch back (below).
+8. **The smoke test,** the deploy's script (step 9 of "What a deploy runs"), on the new database: `/health` answers 200
+   within ten minutes of the start, a missing path answers 404 as a problem document, `/t/tenant-a/customers` answers
+   200 with a JSON array (`smoke: /t/tenant-a/customers answered 200 with 1 customer(s), the app on database <new
+   database>`), and the walk of the seeded chain answers as on a deploy (`smoke: the chain of 2026-11 walked: ...,
+   the app on database <new database>`). A failure leaves the app on the new database: switch back (below).
 9. **The firewall rule** is removed last, whatever happened before.
 
 ### The way back before retiring
@@ -644,11 +666,13 @@ Its limits, from Microsoft's pages read 2026-12-16:
   az sql db show --resource-group rg-ppa --server sql-ppa-<suffix> --name <restored database> --query "{sku: sku.name, maxSizeBytes: maxSizeBytes, useFreeLimit: useFreeLimit, autoPauseDelay: autoPauseDelay}" -o table
   ```
 
-**The cheaper way back** needs no backup: the data is synthetic, and the seed job writes the reference data and each
-tenant's chain on an empty database. A `move` cannot give it, since it copies the app's database rather than seeding a new one; it is a
-deploy of a new database plus the seed, in two steps. The owner points the app's connection setting at a new name
-(the app then fails its data routes until the deploy ends), then dispatches a deploy, which creates that database on
-the free tier, applies the migrations, makes the app's user and runs the seed job:
+**The cheaper way back** needs no backup: the data is synthetic, and the seed job gives a fresh database the whole
+chain, the reference data and each tenant's invoices, runs and correction, the same every time. A `move` cannot give
+it, since it copies the app's database rather than seeding a new one; it is a deploy of a new database plus the seed,
+in two steps. The owner points the app's connection setting at a new name (the app then fails its data routes until
+the deploy ends), then dispatches a deploy, which creates that database on the free tier, applies the migrations,
+makes the app's user and runs the seed job; its smoke test then walks the chain on it (step 9 of "What a deploy
+runs"):
 
 ```
 az webapp config appsettings set --resource-group rg-ppa --name app-ppa-<suffix> --settings "ConnectionStrings__Settlement=Server=tcp:sql-ppa-<suffix>.database.windows.net,1433;Database=<new database>;Authentication=Active Directory Managed Identity;Encrypt=True" -o none
@@ -657,6 +681,11 @@ gh workflow run deploy.yml --ref main
 
 The `-o none` keeps the command from printing the app's settings, the telemetry connection string among them. The
 database the app used before stays, for `retire`.
+
+A seed that fails part way (`seed: <tenant> <step> failed: ...; the steps before it are written`, and the deploy
+fails) leaves a database that holds a tenant without its whole chain, and the seed writes nothing on a database that
+holds a tenant, so a second deploy does not finish it. Start again on another fresh database: the same two steps,
+with another new name. Once the app's setting names the new one, the half-seeded database is deleted with `retire`.
 
 ### What a move costs
 

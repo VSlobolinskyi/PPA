@@ -13,13 +13,17 @@ and when; and its chain, the invoice it corrects and the issued invoice that cor
 `GET /t/{key}/customers/{id}/invoices?month=yyyy-MM` lists a month's chain in the order it was made, oldest first,
 each invoice with its status, its issue date once issued and the invoice it corrects.
 
-Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` (try `/health` and
-`/t/tenant-a/customers`). The free database pauses when idle: observed after about 20 idle minutes, while its
-configured delay reads 60. A data request ends that pause. While the database resumes, a data route retries for at
-most 20 seconds, then answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute
-later answers 200. A different pause comes if the month's free allowance runs out: the database then stays paused
-until the next calendar month, no request ends it, and the data routes answer the same 503 (`docs/deployment.md`,
-"The cold start").
+Live: **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main`. Its database holds the seed's chain
+for each tenant, `tenant-a` and `tenant-b`: November 2026's invoice, issued and then superseded by its issued
+correction, with the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a customer's
+`/t/tenant-a/customers/{id}/invoices?month=2026-11`, an invoice's `/t/tenant-a/invoices/{id}` and its run's
+`/t/tenant-a/runs/{id}`, each id from the answer before; `/health` reads no database. Each client address may send
+the data routes 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5). The free database
+pauses when idle: observed after about 20 idle minutes, while its configured delay reads 60. A data request ends that
+pause. While the database resumes, a data route retries for at most 20 seconds, then answers 503 with
+`Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute later answers 200. A different pause comes
+if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
+ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 
