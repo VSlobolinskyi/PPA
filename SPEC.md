@@ -616,12 +616,21 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 **T1. Every query is scoped to the tenant in the URL.**
 - Rule: the tenant is resolved from the route segment `/t/{key}/`. Every tenant-owned record carries `TenantId`, and
   every query on one is filtered by the resolved tenant (an EF Core global query filter). The commands take the
-  tenant as their first input, are filtered the same way, and write only that tenant's rows.
-- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's.
-- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data.
-- Test: isolation `CrossTenantLeak` (below).
+  tenant as their first input, are filtered the same way, and write only that tenant's rows. The database holds the
+  same line on its own, since the query filter does not filter writes. A reference is a field of section 2 that holds
+  another record's `Id`; a row's own `TenantId` is not one, since `Tenant` is not a tenant-owned record. Each
+  reference names the other record by its `Id` together with the row's own `TenantId`, so a row of one tenant that
+  names a row of another is refused when it is written, whichever code writes it; and the designated site a contract
+  names is one of that contract's own sites, so a contract naming another contract's site is refused the same way.
+- Invariant: no response or write for tenant A reads or changes a row whose `TenantId` is tenant B's; the database
+  holds no row of tenant A that names a row of tenant B, and no contract whose designated site is another contract's.
+- Prevents: one retailer seeing, or invoicing from, another retailer's customers and meter data; a write outside the
+  commands, or a command's mistake, joining one tenant's rows to another's: the query filter does not filter writes.
+- Test: isolation `CrossTenantLeak` (below); integration `ReferenceAcrossTenantsIsRefused` (for each reference, a row
+  written outside the commands under tenant A that names tenant B's record, and a contract naming a site of another
+  contract of its own tenant as its designated site, each refused by the database, the table's rows unchanged).
 - Source: design choice, following the common shared-database pattern: a tenant column on every row and a filter on
-  every query.
+  every query, and the tenant's id in every reference, so the database refuses what the filter does not see.
 
 **T2. Another tenant's record is not found.**
 - Rule: asking tenant A's routes for a record id that belongs to tenant B returns 404, the same response as for an id
@@ -667,6 +676,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Invoice recomputes from its run | I6 | integration | `InvoiceRecomputesFromItsRun` |
 | Synthetic registration numbers | I7 | unit | `SeedRegistrationNumbersAreSynthetic` |
 | No cross-tenant read or write | T1, T2 | isolation | `CrossTenantLeak` |
+| No row names another tenant's row; a contract's designated site is one of its own sites | T1 | integration | `ReferenceAcrossTenantsIsRefused` |
 | Configuration, not tenant, decides results | T3 | integration | `ConfigurationNotTenantDecidesResult` |
 | No public write route | R1 | integration | `PublicRoutesAreReadOnly` |
 | Each command writes only its own records | R2 | integration | `CommandsWriteOnlyTheirRecords` |
