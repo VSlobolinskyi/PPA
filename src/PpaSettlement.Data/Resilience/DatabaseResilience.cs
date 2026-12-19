@@ -99,8 +99,10 @@ public static class DatabaseDeadline
 /// a timed-out command "can be thrown even if the operation completed successfully"
 /// (<c>SqlServerTransientExceptionDetector</c>). A connect that never opened ran nothing, so the strategy retries it:
 /// a -2 that the connection's open raised (<see cref="OpenFailures"/>) fails the attempt as a
-/// <see cref="TimeoutException"/>, retried as the budget's cut is. A -2 on an open connection, a command's, keeps EF
-/// Core's rule and fails the operation as itself.
+/// <see cref="TimeoutException"/>, retried as the budget's cut is. So does a sign-in token fetch the cap cancelled
+/// during the open, which SqlClient reports as an error numbered 0, not a -2
+/// (<see cref="OpenFailures.IsCancelledTokenFetch"/>). A -2 on an open connection, a command's, keeps EF Core's rule
+/// and fails the operation as itself.
 /// </para>
 /// <para>
 /// SqlClient's pool makes one connect at a time, on its own thread, and an abandoned connect keeps running there until
@@ -151,7 +153,8 @@ public sealed class WakeUpRetryingExecutionStrategy(
                 }
                 catch (Exception e) when (!token.IsCancellationRequested && OpenFailures.IsConnectTimeout(e))
                 {
-                    // The cap ended a connect before the connection opened: nothing ran, so the attempt is retried.
+                    // The cap ended a connect, or the sign-in token fetch inside it, before the connection opened:
+                    // nothing ran, so the attempt is retried.
                     throw new TimeoutException("The database did not answer the connect within the attempt's cap.", e);
                 }
             },
