@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
-namespace PpaSettlement.Api.Health;
+namespace PpaSettlement.Api.Features.Health;
 
 /// <summary>
 /// <c>GET /health</c>, served by ASP.NET Core's health checks: one liveness check of the host and nothing else, so a

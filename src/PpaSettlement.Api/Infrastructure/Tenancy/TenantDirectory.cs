@@ -1,11 +1,11 @@
 using System.Collections.Frozen;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
 
-namespace PpaSettlement.Api.Tenancy;
+namespace PpaSettlement.Api.Infrastructure.Tenancy;
 
 /// <summary>
 /// Every tenant, read from the <c>Tenant</c> rows and kept for the process's life once a read finds at least one, so

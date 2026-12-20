@@ -1,9 +1,9 @@
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Logs;
-using PpaSettlement.Api.Health;
+using PpaSettlement.Api.Features.Health;
 
-namespace PpaSettlement.Api.Telemetry;
+namespace PpaSettlement.Api.Infrastructure.Telemetry;
 
 /// <summary>
 /// The API's traces, metrics and logs, sent to Application Insights through OpenTelemetry (the Azure Monitor

@@ -1,7 +1,7 @@
 using FastEndpoints;
 using MediatR;
 
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// The one path from a route to a handler: the endpoint binds its request and sends it through MediatR, where

@@ -3,7 +3,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Diagnostics;
 
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// Every failure the host answers is RFC 9457 problem details, <c>application/problem+json</c>: invalid input 400 with

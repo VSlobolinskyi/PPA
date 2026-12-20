@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using PpaSettlement.Api.Telemetry;
+using PpaSettlement.Api.Infrastructure.Telemetry;
 
 namespace PpaSettlement.IntegrationTests;
 

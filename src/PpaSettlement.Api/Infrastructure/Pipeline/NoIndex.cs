@@ -1,4 +1,4 @@
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// Every response carries <c>X-Robots-Tag: noindex</c> (rule R4), so a page a crawler fetches is kept out of a search

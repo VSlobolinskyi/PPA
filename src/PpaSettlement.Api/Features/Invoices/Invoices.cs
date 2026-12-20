@@ -2,12 +2,12 @@ using System.Globalization;
 using FastEndpoints;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Core.Time;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Entities;
 
-namespace PpaSettlement.Api.Invoices;
+namespace PpaSettlement.Api.Features.Invoices;
 
 /// <summary>One invoice of the route's tenant, by its id. The tenant is the route's, through the context's filter.</summary>
 public sealed class InvoiceQuery : IRequest<InvoiceItem>

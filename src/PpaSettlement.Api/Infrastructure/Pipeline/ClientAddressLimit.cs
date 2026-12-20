@@ -4,7 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using IPNetwork = System.Net.IPNetwork;
 
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// Rule R5: each client address may send the data routes (<see cref="DataRoutes"/>) at most <see cref="PermitLimit"/>

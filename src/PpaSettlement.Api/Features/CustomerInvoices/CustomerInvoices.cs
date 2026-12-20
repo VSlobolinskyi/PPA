@@ -3,12 +3,12 @@ using FastEndpoints;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Invoices;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Features.Invoices;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Entities;
 
-namespace PpaSettlement.Api.CustomerInvoices;
+namespace PpaSettlement.Api.Features.CustomerInvoices;
 
 /// <summary>
 /// One customer's invoices of one billing month. The tenant is the route's, through the context's filter.

@@ -1,7 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// The answer of a data route whose database did not answer within the request's retry budget (rule R4): 503 with

@@ -3,7 +3,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.AspNetCore.Http;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 
 namespace PpaSettlement.Tests.Api;
 

@@ -1,9 +1,9 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
 
-namespace PpaSettlement.Api.Customers;
+namespace PpaSettlement.Api.Features.Customers;
 
 /// <summary>The route tenant's customers. The tenant is the route's, through the context's tenant filter.</summary>
 public sealed class CustomersQuery : IRequest<IReadOnlyList<CustomerItem>>;

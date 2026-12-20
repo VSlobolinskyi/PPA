@@ -2,12 +2,12 @@ using System.Globalization;
 using FastEndpoints;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Queries;
 
-namespace PpaSettlement.Api.Runs;
+namespace PpaSettlement.Api.Features.Runs;
 
 /// <summary>One settlement run of the route's tenant, by its id. The tenant is the route's, through the context's filter.</summary>
 public sealed class RunQuery : IRequest<RunItem>

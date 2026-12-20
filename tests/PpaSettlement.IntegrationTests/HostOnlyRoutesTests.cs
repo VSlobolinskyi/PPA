@@ -1,7 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
-using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Api.Robots;
+using PpaSettlement.Api.Features.Robots;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 
 namespace PpaSettlement.IntegrationTests;
 

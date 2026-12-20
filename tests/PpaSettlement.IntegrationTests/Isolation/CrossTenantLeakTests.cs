@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Seeding;

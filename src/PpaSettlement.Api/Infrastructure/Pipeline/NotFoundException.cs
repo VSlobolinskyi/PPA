@@ -1,4 +1,4 @@
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// A handler's answer when the record a request names does not exist; the host answers it as 404 problem details.

@@ -9,9 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using PpaSettlement.Api.Health;
-using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Api.Telemetry;
+using PpaSettlement.Api.Features.Health;
+using PpaSettlement.Api.Infrastructure.Pipeline;
+using PpaSettlement.Api.Infrastructure.Telemetry;
 using PpaSettlement.Data;
 using PpaSettlement.Testing;
 

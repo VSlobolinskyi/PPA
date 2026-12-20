@@ -1,7 +1,7 @@
 using FastEndpoints;
-using PpaSettlement.Api.Tenancy;
+using PpaSettlement.Api.Infrastructure.Tenancy;
 
-namespace PpaSettlement.Api.Pipeline;
+namespace PpaSettlement.Api.Infrastructure.Pipeline;
 
 /// <summary>
 /// The data routes, <c>/t/{key}/...</c>: the one group every route that reads the database joins, and the one place

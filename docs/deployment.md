@@ -70,7 +70,7 @@ from the free tier to the free tier ("Moving the database").
 OpenTelemetry (the Azure Monitor distribution, `Azure.Monitor.OpenTelemetry.AspNetCore`) when its configuration holds
 `APPLICATIONINSIGHTS_CONNECTION_STRING`. The template sets that app setting from the `appi-ppa` component, so the live
 app sends its telemetry; anywhere the setting is absent (the tests, a developer's machine, the CI image check) the API
-registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Telemetry/`).
+registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Infrastructure/Telemetry/`).
 
 - **Traces:** one span per request, named by the route's template (`GET /t/{key}/customers`), and one per SQL
   command, as dependencies. The distribution samples at most 5 traces a second, its default. Requests to `/health` make
@@ -145,7 +145,7 @@ automatically". Here it gives the health metric. The pings add 1,440 requests a 
 cost is read with the same `CpuTime` commands after the release that adds them.
 
 **The per-address limit on the data routes.** Each client address may send the data routes at most **30 requests in
-each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Pipeline/`). Past that,
+each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Infrastructure/Pipeline/`). Past that,
 until its window ends, a data route answers **429** with a problem-details body and `Retry-After: 60`, before the
 tenant's key is looked up or the database is read; `/health` and `/robots.txt` are neither limited nor counted.
 
@@ -205,7 +205,7 @@ text instead. It resolves it at the app's start, at the deploy's refresh (step 8
 read 2026-12-16).
 
 **The start-up line.** At each start the API logs exactly one of three lines, and never the value or the setting's
-text (`src/PpaSettlement.Api/Vault/`):
+text (`src/PpaSettlement.Api/Infrastructure/Vault/`):
 
 | Line | Level | Means |
 |---|---|---|

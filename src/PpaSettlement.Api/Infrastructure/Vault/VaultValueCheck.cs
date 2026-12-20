@@ -1,4 +1,4 @@
-namespace PpaSettlement.Api.Vault;
+namespace PpaSettlement.Api.Infrastructure.Vault;
 
 /// <summary>
 /// Says once, at start-up, whether the vault's demonstration value reached the app, and never the value. App Service

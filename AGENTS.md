@@ -49,11 +49,11 @@ that is not a GUID) fails at binding; every other check is the request's FluentV
 as the request, which the pipeline (`Pipeline/ValidationBehavior.cs`) runs before the handler.
 
 The examples:
-- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Runs/Runs.cs`, `Id` a `[RouteParam]`.
+- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Features/Runs/Runs.cs`, `Id` a `[RouteParam]`.
   `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) sends another run's id in
   the query string, then in a JSON body, and gets the path id's 404 each time;
 - the customer-invoices route: `CustomerInvoicesQuery`, `CustomerInvoicesQueryValidator` and
-  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
+  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/Features/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
   `Month` a `[QueryParam]` that the validator requires as `yyyy-MM`. `CustomerInvoicesReadEachFieldFromItsSource`
   (`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) gets the path id's 404 with an `id` in the
   query string, and the missing month's 400 with the month only in a JSON body.

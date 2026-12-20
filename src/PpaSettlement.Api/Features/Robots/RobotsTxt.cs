@@ -1,6 +1,6 @@
 using FastEndpoints;
 
-namespace PpaSettlement.Api.Robots;
+namespace PpaSettlement.Api.Features.Robots;
 
 /// <summary>
 /// <c>GET /robots.txt</c>: every compliant crawler is asked to fetch nothing (rule R4), so crawlers spend none of the

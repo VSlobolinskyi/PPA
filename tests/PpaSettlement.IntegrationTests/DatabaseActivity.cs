@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using PpaSettlement.Api.Telemetry;
+using PpaSettlement.Api.Infrastructure.Telemetry;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.IntegrationTests;

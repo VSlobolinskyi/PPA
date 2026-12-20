@@ -1,12 +1,12 @@
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.Extensions;
 using Microsoft.AspNetCore.Routing.Patterns;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
-namespace PpaSettlement.Api.Tenancy;
+namespace PpaSettlement.Api.Infrastructure.Tenancy;
 
 /// <summary>
 /// The tenant a request names in its route (rule T1). A tenant route is one whose pattern starts <c>/t/{key}/</c>;
