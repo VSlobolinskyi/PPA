@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Migrations;
 
 namespace PpaSettlement.Tests.ModelConformance;

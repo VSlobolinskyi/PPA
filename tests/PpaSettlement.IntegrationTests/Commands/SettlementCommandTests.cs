@@ -2,8 +2,8 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core.Time;
-using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 using static PpaSettlement.IntegrationTests.Commands.MonthOfReadings;
 

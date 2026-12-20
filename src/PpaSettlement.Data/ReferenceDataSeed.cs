@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data;

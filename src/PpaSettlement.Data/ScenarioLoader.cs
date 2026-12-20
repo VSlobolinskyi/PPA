@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data;

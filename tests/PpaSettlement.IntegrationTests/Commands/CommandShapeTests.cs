@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 using PpaSettlement.Testing;
 

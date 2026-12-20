@@ -1,5 +1,5 @@
-using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Migrations;
 using PpaSettlement.Testing;
 

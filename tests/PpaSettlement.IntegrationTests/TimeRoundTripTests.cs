@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core.Time;
-using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.IntegrationTests;
 

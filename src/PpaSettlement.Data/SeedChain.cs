@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Core.Time;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data;
 

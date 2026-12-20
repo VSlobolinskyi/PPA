@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Testing;
 

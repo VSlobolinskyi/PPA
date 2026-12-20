@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Invoices;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Api.CustomerInvoices;
 

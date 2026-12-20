@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Core;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Move;
 using PpaSettlement.Testing;

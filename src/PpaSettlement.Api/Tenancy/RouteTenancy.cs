@@ -3,6 +3,7 @@ using Finbuckle.MultiTenant.Extensions;
 using Microsoft.AspNetCore.Routing.Patterns;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Api.Tenancy;

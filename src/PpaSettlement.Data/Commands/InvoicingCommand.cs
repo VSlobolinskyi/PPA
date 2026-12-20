@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
 using PpaSettlement.Core.Energy;
 using PpaSettlement.Core.Money;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data.Commands;
 
