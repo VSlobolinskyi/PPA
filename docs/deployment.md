@@ -437,7 +437,7 @@ password. In order:
    nothing: the app is then stopped and started here, so the earlier process is gone before the smoke test, one more
    cold start; a stop or start that fails warns at once. Then points the app at the new image by digest. Last, it
    removes the runner's firewall rule, which runs whatever happened in the steps before it.
-9. Smoke-tests the live URL (`.github/scripts/smoke-test.sh`): `/health` answers 200 naming this commit, a missing
+9. Smoke-tests the live URL (`tools/ci/smoke-test.sh`): `/health` answers 200 naming this commit, a missing
    path answers 404 with `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. Then
    it walks `tenant-a`'s seeded chain from its first customer: the customer's invoices of 2026-11 answer 200 with two,
    one `superseded` and one `issued` that corrects it; the issued invoice answers 200 with its lines; the run it names
@@ -518,7 +518,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
   its name and nothing else (the setting it reads also names the server, and is never printed):
 
   ```
-  RESOURCE_GROUP=rg-ppa APP_NAME=app-ppa-<suffix> bash .github/scripts/app-database.sh
+  RESOURCE_GROUP=rg-ppa APP_NAME=app-ppa-<suffix> bash tools/ci/app-database.sh
   ```
 
   On Windows, Git Bash's `python3` is often the Microsoft Store's alias (`command -v python3` names a path under
@@ -535,7 +535,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
 
 - **The name rules.** A database's name, the target's and any the workflows read from Azure, is letters, digits, `-`
   and `_`, starting with a letter or a digit, at most 128 characters, and not `master`, the server's own system
-  database, which is never a database of the service (`.github/scripts/database-name.sh` holds the rule). This page's
+  database, which is never a database of the service (`tools/ci/database-name.sh` holds the rule). This page's
   "expected form" and "well-formed name" mean these rules. The new database's name must also not be one that exists
   (`az sql db list --resource-group rg-ppa --server sql-ppa-<suffix> --query "[].name" -o tsv` lists them).
 - **A free database's place.** The subscription allows ten free databases, and a move holds two until the old one is

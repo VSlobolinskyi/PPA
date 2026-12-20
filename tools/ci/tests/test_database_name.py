@@ -1,4 +1,4 @@
-"""Tests of database_name.py, run by CI with python3 -m unittest discover -s .github/scripts."""
+"""Tests of database_name.py, run by CI with python3 -m unittest discover -s tools/ci/tests -t tools/ci."""
 
 import unittest
 
