@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.IntegrationTests.Fixtures;
 
 namespace PpaSettlement.IntegrationTests.Commands;
 
