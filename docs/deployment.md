@@ -385,7 +385,8 @@ password. In order:
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
    digest.
 3. Builds the migrations bundle from `src/PpaSettlement.Migrations`, the project that holds the migrations, and the
-   seed job, from the locked restore, with `dotnet-ef` checked against its pinned SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
+   seed job, from the locked restore, with `dotnet-ef` checked against its pinned SHA-512, and installs the Bicep CLI
+   at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
 5. Reads the SQL server's databases and the one the app's connection setting names (only the database's name is taken
    from the setting, and the setting itself is never printed), then previews `infra/` with what-if and creates or
@@ -885,12 +886,16 @@ default, so that about five fresh connects fit in it. The numbers and their reas
 v0.3.0's 500 was measured on the live service, and so was v0.3.1's answer, on 2026-12-17, with the same
 `az sql db show` and `curl` lines, the database now `sqldb-ppa-2` and the answer's headers and body saved. The status
 was read every 3 minutes, and no data request was sent until it read `Paused`. The times are `curl`'s `time_total`, as
-in the v0.2.0 table: the whole request as the client saw it, the network included.
+in the v0.2.0 table: the whole request as the client saw it, the network included. v0.5.0's answer, with each
+attempt's connect capped at 8 seconds, was measured the same way on 2026-12-19 on `sqldb-ppa-3`: the status read until
+it showed `Paused`, then one data request, timed by `curl`'s `time_total`; its two rows carry the date.
 
 | At | Database before | `/t/tenant-a/customers` | Database after |
 |---|---|---|---|
 | 14:27:02 | Paused (14:27:01) | 503 in 22.97 s, `Retry-After: 30` | not read |
 | 14:28:25 | not read | 200 in 2.51 s | not read |
+| 2026-12-19 22:36:18 | Paused (22:36:18) | 503 in 21.04 s, `Retry-After: 30` | not read |
+| 2026-12-19 22:37:09 | not read | 200 in 2.14 s | not read |
 
 The 503's body is `application/problem+json`, titled "The database is unavailable", in R4's words above. How many
 tries the retries made within the budget is not measured, only the answer and its time.
