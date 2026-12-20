@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
+using PpaSettlement.IntegrationTests.Fixtures;
 
 namespace PpaSettlement.IntegrationTests.PinnedRuns;
 

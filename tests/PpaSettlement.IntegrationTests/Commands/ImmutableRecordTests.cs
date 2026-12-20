@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
+using PpaSettlement.IntegrationTests.Fixtures;
 using static PpaSettlement.IntegrationTests.Commands.MonthOfReadings;
 
 namespace PpaSettlement.IntegrationTests.Commands;

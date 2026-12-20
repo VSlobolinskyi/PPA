@@ -9,6 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PpaSettlement.IntegrationTests/PpaSettlement.IntegrationTests.csproj" />
+    <Project Path="tests/PpaSettlement.Testing/PpaSettlement.Testing.csproj" />
     <Project Path="tests/PpaSettlement.Tests/PpaSettlement.Tests.csproj" />
   </Folder>
 </Solution>
