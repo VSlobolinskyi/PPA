@@ -82,7 +82,13 @@ internal sealed class TwoTenantSettlements : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await TenantB.DisposeAsync();
-        await Database.DisposeAsync();
+        try
+        {
+            await TenantB.DisposeAsync();
+        }
+        finally
+        {
+            await Database.DisposeAsync();
+        }
     }
 }
