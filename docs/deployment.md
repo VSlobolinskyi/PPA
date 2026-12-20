@@ -888,7 +888,8 @@ v0.3.0's 500 was measured on the live service, and so was v0.3.1's answer, on 20
 was read every 3 minutes, and no data request was sent until it read `Paused`. The times are `curl`'s `time_total`, as
 in the v0.2.0 table: the whole request as the client saw it, the network included. v0.5.0's answer, with each
 attempt's connect capped at 8 seconds, was measured the same way on 2026-12-19 on `sqldb-ppa-3`: the status read until
-it showed `Paused`, then one data request, timed by `curl`'s `time_total`; its two rows carry the date.
+it showed `Paused`, then a data request, and once more after the `Retry-After` wait, each timed by `curl`'s
+`time_total`; its two rows carry the date, and their times are UTC.
 
 | At | Database before | `/t/tenant-a/customers` | Database after |
 |---|---|---|---|

@@ -86,7 +86,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
 | `tools/` | The scripts the workflows run, with their tests (`ci/`), and the leak scan the hooks and CI run (`git-leak-scan/`) |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
-| `.github/workflows/ci.yml` | The checks a merge needs, run on every pull request and push to the three long-lived branches: the build, the tests, the migrations' SQL, the leak scan, the Bicep, the workflows' lint and the image, and on a promotion that the head holds `main`'s commits |
+| `.github/workflows/ci.yml` | The checks a merge needs, run on every pull request into the three long-lived branches, `development`, `integration` and `main`, and on every push to them: the build, the tests, the migrations' SQL, the leak scan, the Bicep, the workflows' lint and the image, and on a promotion that the head holds `main`'s commits |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `.github/workflows/db-move.yml` | The database move, run by hand on `main`: a new free-tier database, migrated, filled and compared by the copy job, the app switched to it and checked; switching back, and retiring the old database, as separate runs |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
