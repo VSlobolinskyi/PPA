@@ -77,10 +77,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # The name rule is tools/ci/database-name.sh's, the one the scripts read.
+      # The name rule is tools/ci/database-name-rule.sh's, the one the scripts read.
       - name: Check the inputs
         run: |
-          . tools/ci/database-name.sh
+          . tools/ci/database-name-rule.sh
           case "$ACTION" in
             move | switch | retire) ;;
             *)

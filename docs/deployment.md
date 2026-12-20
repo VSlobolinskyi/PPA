@@ -535,7 +535,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
 
 - **The name rules.** A database's name, the target's and any the workflows read from Azure, is letters, digits, `-`
   and `_`, starting with a letter or a digit, at most 128 characters, and not `master`, the server's own system
-  database, which is never a database of the service (`tools/ci/database-name.sh` holds the rule). This page's
+  database, which is never a database of the service (`tools/ci/database-name-rule.sh` holds the rule). This page's
   "expected form" and "well-formed name" mean these rules. The new database's name must also not be one that exists
   (`az sql db list --resource-group rg-ppa --server sql-ppa-<suffix> --query "[].name" -o tsv` lists them).
 - **A free database's place.** The subscription allows ten free databases, and a move holds two until the old one is

@@ -1,8 +1,8 @@
-"""Tests of database_name.py, run by CI with python3 -m unittest discover -s tools/ci/tests -t tools/ci."""
+"""Tests of connection_database.py, run by CI with python3 -m unittest discover -s tools/ci/tests -t tools/ci."""
 
 import unittest
 
-from database_name import database_name
+from connection_database import database_name
 
 
 class DatabaseNameTests(unittest.TestCase):
