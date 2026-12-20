@@ -2,6 +2,29 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.5.1 (2026-12-20)
+
+### Refactoring
+
+- refactor(data): move the migrations into PpaSettlement.Migrations
+- refactor(data): lay out the Data and Api projects by role
+
+### Tests
+
+- test(data): group the integration tests by area, share code in a library
+
+### Documentation
+
+- docs(docs): name the repository's layout as it now stands
+
+### CI
+
+- ci(ci): move the CI scripts to tools/ci/ and name each for what it does
+
+### Chores
+
+- chore(docs): add the MIT licence and drop the .husky/ hooks folder
+
 ## v0.5.0 (2026-12-19)
 
 ### Features
