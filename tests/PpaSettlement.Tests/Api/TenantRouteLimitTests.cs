@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Api.Tenancy;
+using PpaSettlement.Api.Infrastructure.Pipeline;
+using PpaSettlement.Api.Infrastructure.Tenancy;
 
 namespace PpaSettlement.Tests.Api;
 

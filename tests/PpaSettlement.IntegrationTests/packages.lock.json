@@ -867,11 +867,6 @@
         "resolved": "2.3.0",
         "contentHash": "FcuLqoNBgQA4MmQXOdNWsDnlw+LBysWUcWOql6MCTXXFJZPn+qjbxHA9F9KBRiPH0Y97MLr1VE6LxdH8MgKUoQ=="
       },
-      "xunit.v3.assert": {
-        "type": "Transitive",
-        "resolved": "4.0.3",
-        "contentHash": "RrlWQ3yXla+ud9JBWDIY9GnUS/DS44r3ObqqV7wdWt1GhS+SveCe0MBDL238VXYoV2mWnX/DhO2LdTq5FTlT7g=="
-      },
       "xunit.v3.common": {
         "type": "Transitive",
         "resolved": "4.0.3",
@@ -891,14 +886,6 @@
           "Microsoft.Testing.Platform.MSBuild": "2.5.2",
           "xunit.v3.extensibility.core": "[4.0.3]",
           "xunit.v3.runner.inproc.console": "[4.0.3]"
-        }
-      },
-      "xunit.v3.extensibility.core": {
-        "type": "Transitive",
-        "resolved": "4.0.3",
-        "contentHash": "TBYqQKyT+XBDLSHjG6PnmQpooqatflBcWvNiESVS5ptQxWXVf/FGlkUfkNyHKRCUDSCxxHIJNgwO+SRosUmZEw==",
-        "dependencies": {
-          "xunit.v3.common": "[4.0.3]"
         }
       },
       "xunit.v3.mtp-v2": {
@@ -956,10 +943,27 @@
           "PpaSettlement.Core": "[1.0.0, )"
         }
       },
-      "ppasettlement.move": {
+      "ppasettlement.migrations": {
         "type": "Project",
         "dependencies": {
           "PpaSettlement.Data": "[1.0.0, )"
+        }
+      },
+      "ppasettlement.move": {
+        "type": "Project",
+        "dependencies": {
+          "PpaSettlement.Data": "[1.0.0, )",
+          "PpaSettlement.Migrations": "[1.0.0, )"
+        }
+      },
+      "ppasettlement.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.AspNetCore.Mvc.Testing": "[10.0.15, 10.0.15]",
+          "PpaSettlement.Api": "[1.0.0, )",
+          "PpaSettlement.Data": "[1.0.0, )",
+          "xunit.v3.assert": "[4.0.3, 4.0.3]",
+          "xunit.v3.extensibility.core": "[4.0.3, 4.0.3]"
         }
       },
       "Azure.Monitor.OpenTelemetry.AspNetCore": {
@@ -1041,6 +1045,21 @@
           "Microsoft.Extensions.Configuration.Abstractions": "10.0.15",
           "Microsoft.Extensions.Logging": "10.0.15",
           "System.Security.Cryptography.Pkcs": "10.0.13"
+        }
+      },
+      "xunit.v3.assert": {
+        "type": "CentralTransitive",
+        "requested": "[4.0.3, 4.0.3]",
+        "resolved": "4.0.3",
+        "contentHash": "RrlWQ3yXla+ud9JBWDIY9GnUS/DS44r3ObqqV7wdWt1GhS+SveCe0MBDL238VXYoV2mWnX/DhO2LdTq5FTlT7g=="
+      },
+      "xunit.v3.extensibility.core": {
+        "type": "CentralTransitive",
+        "requested": "[4.0.3, 4.0.3]",
+        "resolved": "4.0.3",
+        "contentHash": "TBYqQKyT+XBDLSHjG6PnmQpooqatflBcWvNiESVS5ptQxWXVf/FGlkUfkNyHKRCUDSCxxHIJNgwO+SRosUmZEw==",
+        "dependencies": {
+          "xunit.v3.common": "[4.0.3]"
         }
       }
     }

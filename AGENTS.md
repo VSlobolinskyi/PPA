@@ -8,21 +8,24 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | Path | What it holds |
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules without dependencies: the JST half-hour and billing-month time model (`Time/`), the energy allocation rules of `SPEC.md` section 4 (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model (`Records.cs`, `SettlementDbContext.cs`), its migrations (`Migrations/`), the four commands (`Commands/`), the reference-data seed (`ReferenceDataSeed.cs`) and the seed's chain through the commands (`SeedChain.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
-| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Tenancy/`), the request pipeline, problem details, the 503 of a database that did not answer in time and the `X-Robots-Tag: noindex` header (`Pipeline/`), `/robots.txt` (`Robots/`), `/health` as an ASP.NET Core health check with one liveness check (`Health/`), the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Telemetry/`), the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Vault/`), one folder per route, each request's properties bound as "A route's request" below says |
+| `src/PpaSettlement.Data` | The EF Core model (`Entities/`, one file per entity, and `SettlementDbContext.cs`), the four commands, the validation each runs first and their registration (`Commands/`), the reference-data seed (`Seeding/ReferenceDataSeed.cs`), the seed's chain through the commands (`Seeding/SeedChain.cs`) and a test's scenario loader (`Seeding/ScenarioLoader.cs`), the one query for a run's per-site month totals, which the run route reads and the invoicing command prices (`Queries/RunSiteSums.cs`), and how the API and the seed job connect while the free database wakes (`Resilience/`: the retry policies and their reasons, the retrying execution strategy bounded by a time budget, and the helper that runs a transaction as one retriable unit) |
+| `src/PpaSettlement.Migrations` | The EF Core migrations project, which is also the EF tools' startup project: the migrations and the model snapshot in the project's root, in the namespace `PpaSettlement.Migrations`, the design-time factory the tools build the context through (`SettlementDbContextFactory.cs`), and `migrations.sql`, the idempotent SQL of every migration, committed with the migration it holds; it references `src/PpaSettlement.Data`, where the model is. "A migration" below has the commands |
+| `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints, `Program.cs` its host. `Features/`: one folder per route, its endpoint in one file with its request, its handler and any validator, each request's properties bound as "A route's request" below says: the tenant's customers (`Features/Customers/`), a customer's invoices of a month (`Features/CustomerInvoices/`), an invoice (`Features/Invoices/`), a run (`Features/Runs/`), `/health` as an ASP.NET Core health check with one liveness check (`Features/Health/`) and `/robots.txt` (`Features/Robots/`). `Infrastructure/`: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Infrastructure/Tenancy/`); the request pipeline from route to handler through MediatR and its validation, problem details, the 503 of a database that did not answer in time, the `X-Robots-Tag: noindex` header, and the data routes' group with its per-address request limit (`Infrastructure/Pipeline/`); the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Infrastructure/Telemetry/`); the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Infrastructure/Vault/`) |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job, a console run with `ConnectionStrings__Source` and `ConnectionStrings__Target` in its environment: it refuses unless both databases stand at its own last migration and the target holds no row, copies every table of the model in foreign-key order inside one transaction on the target (`CopyPlan.cs`: the order read from the model, each cycle of foreign keys broken at its key that holds a nullable column, that column written empty and set in a second pass), and compares each table's row count and SHA-256 (each row's JSON hashed, the hashes joined in key order and hashed again) on both sides before and after the commit (`DatabaseMove.cs`); a retry that finds the target filled after its commit started, whose answer was lost, compares instead of refusing. Exit codes: 0 every table equal; 1 a table differs, nothing committed; 2 refused, nothing written; 3 another failure, nothing committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or found a difference |
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, anchor, model conformance |
-| `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker; also two unit tests that start no container: `TestcontainersSetupTests` and the shared `EveryTestHasOneKind` |
-| `tests/Shared` | Files compiled into both test projects: the list of test kinds and the test that every test has one, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder, the recorder of what the telemetry exporter would send, and the database faults the wake-up tests inject (`DatabaseFault.cs`: an error at a connect or a command; `WakeUpError.cs`: the paused database's error 40613, a SQL error of any number (`SqlErrors`: the -2 timeout, 208) and a clock a test moves; `FailsWhenCancelled.cs`: an error of its own just after a try's deadline) |
+| `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker, in a folder per area (`Api/`, `Commands/`, `Data/`, `Isolation/`, `Move/`, `PinnedRuns/`, `Seed/`, `Tenancy/`), with the helpers the areas share in `Fixtures/` (the SQL Server fixture, the test database, the seeded host, the Testcontainers setup, the database activity reader and the relay), while `Commands/` keeps the command host, the month of readings, the seeded ids, the session reader and the interleavings (`CommandHost`, `MonthOfReadings`, `Seeded`, `SessionOf`, `Interleaving.cs`), the first three of which other areas use too, as `Fixtures/TestDatabase.cs` uses the command host; also two unit tests that start no container, both in `Fixtures/`: `TestcontainersSetupTests` and this project's `EveryTestHasOneKind` |
+| `tests/PpaSettlement.Testing` | The class library both test projects reference, not a test project itself: the list of test kinds and the check that every test has one, which each test project's `EveryTestHasOneKind` runs on its own tests, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder, the recorder of what the telemetry exporter would send, and the database faults the wake-up tests inject (`DatabaseFault.cs`: an error at a connect or a command; `WakeUpError.cs`: the paused database's error 40613, a SQL error of any number (`SqlErrors`: the -2 timeout, 208) and a clock a test moves; `FailsWhenCancelled.cs`: an error of its own just after a try's deadline) |
 | `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics with one saved query, and Application Insights; `app`: the Linux plan and the web app running the image, its health check path, the Application Insights connection string and the Key Vault reference `Demo__VaultValue`; `sql`: the Entra-only SQL server and the free-tier database; `alerts`: the action group to the owner's address and, on the free profile, the alert at half the database's monthly free allowance; `keyvault`: the vault in RBAC mode, its one demonstration value generated at each deploy, and the web app identity's Key Vault Secrets User role on it), and `main.bicepparam`, which reads every id and the alerts' address from the environment |
 | `Dockerfile`, `.dockerignore` | The API's container image, in two stages: the .NET SDK image restores in locked mode and publishes `src/PpaSettlement.Api`; the ASP.NET Core runtime image holds only the published output and runs it as its non-root user on port 8080, `/health` naming the commit given as the `BUILD_COMMIT` build argument. Both base images are pinned by digest. The build context is the build's own files and `src/` alone (`.dockerignore`). `docker build -t ppa .` builds it |
-| `.github/` | The CI workflow (`workflows/ci.yml`), run on every pull request and push to the three long-lived branches; the deployment (`workflows/deploy.yml`), run on every push to `main` and by hand, which pushes the image to GHCR, previews and applies `infra/`, applies the migrations, makes the app's database user, runs the seed job, has App Service resolve the app's Key Vault reference again, moves the app to the new image and smoke-tests the live URL, keeping the databases that exist and the one the app's connection setting names; the database move (`workflows/db-move.yml`), run by hand on `main` only, in the deployment's environment and concurrency group, with an action and a target database: `move` makes the target on the free tier (refused unless its preview creates that one database and deletes none), migrates it, runs the copy job, and only when every table is equal switches the app to it and smoke-tests it; `switch` points the app at an existing database, the way back; `retire` deletes the target, refused while the app's connection setting names it; the per-kind test summary script (`scripts/`); the pull request template (`pull_request_template.md`) |
+| `.github/` | The CI workflow (`workflows/ci.yml`), run on every pull request into the three long-lived branches and on every push to them; the deployment (`workflows/deploy.yml`), run on every push to `main` and by hand, which pushes the image to GHCR, previews and applies `infra/`, applies the migrations, makes the app's database user, runs the seed job, has App Service resolve the app's Key Vault reference again, moves the app to the new image and smoke-tests the live URL, keeping the databases that exist and the one the app's connection setting names; the database move (`workflows/db-move.yml`), run by hand on `main` only, in the deployment's environment and concurrency group, with an action and a target database: `move` makes the target on the free tier (refused unless its preview creates that one database and deletes none), migrates it, runs the copy job, and only when every table is equal switches the app to it and smoke-tests it; `switch` points the app at an existing database, the way back; `retire` deletes the target, refused while the app's connection setting names it; the pull request template (`pull_request_template.md`) |
 | `docs/` | Documents beside the rules: `deployment.md`, the live service's Azure resources and what each costs, what its telemetry sends and never records, the saved query and App Service's health check, what the owner set up once, what a deploy runs, the database move's runbook ("Moving the database": when, the inputs and commands, what each step checks, the way back before and after retiring, the cost), and the first deploy's measurements with the commands that read them |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
-| `.husky/` | Two hook files that forward to `.githooks/`'s `pre-commit` and `pre-push`, for tools that look for hooks there; git itself runs `.githooks/` through `core.hooksPath` |
-| `tools/git-leak-scan/` | The leak scan the hooks and CI run |
-| `Directory.Packages.props` | Every package's exact version, set once |
+| `tools/ci/` | The scripts the workflows run, each saying at its top what it does and, all but `kind_summary.py`, which workflow runs it: the per-kind test summary CI's `test` job prints (`kind_summary.py`); the deployment's and the database move's reads of the server, the app and its databases (`read-databases.sh`, `app-database.sh`, `connection_database.py`, `database-name-rule.sh`), the app's database user (`database-user.ps1`), the what-if gate the move's previews pass (`what_if_gate.py`) and the live URL's smoke test (`smoke-test.sh`); and the Python scripts' unit tests (`tests/`), which CI's `test` job runs |
+| `tools/git-leak-scan/` | The leak scan the hooks and CI run, and the gitleaks version it pins (`config.json`) |
+| `PpaSettlement.slnx`, `global.json`, `nuget.config`, `Directory.Build.props`, `Directory.Packages.props` | The solution; the .NET SDK version and its roll-forward to a later patch; nuget.org as the only package source; the properties every project shares (the target framework, the committed lock files and locked restore in CI); every package's exact version, set once |
+| `LICENSE` | The MIT licence |
+| `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The domain rules; how changes land; this file, the layout and every command |
 
 ### A route's request
 
@@ -46,16 +49,17 @@ kept as a test; the tests below hold its outcome.
 
 A missing or malformed value answers the pipeline's 400. A value that does not convert to its property's type (an id
 that is not a GUID) fails at binding; every other check is the request's FluentValidation validator, in the same file
-as the request, which the pipeline (`Pipeline/ValidationBehavior.cs`) runs before the handler.
+as the request, which the pipeline (`src/PpaSettlement.Api/Infrastructure/Pipeline/ValidationBehavior.cs`) runs before
+the handler.
 
 The examples:
-- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Runs/Runs.cs`, `Id` a `[RouteParam]`.
-  `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/RunsRouteTests.cs`) sends another run's id in
+- the run route: `RunQuery` and `RunEndpoint` in `src/PpaSettlement.Api/Features/Runs/Runs.cs`, `Id` a `[RouteParam]`.
+  `RunIdIsReadFromTheRouteOnly` (`tests/PpaSettlement.IntegrationTests/Api/RunsRouteTests.cs`) sends another run's id in
   the query string, then in a JSON body, and gets the path id's 404 each time;
 - the customer-invoices route: `CustomerInvoicesQuery`, `CustomerInvoicesQueryValidator` and
-  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
+  `CustomerInvoicesEndpoint` in `src/PpaSettlement.Api/Features/CustomerInvoices/CustomerInvoices.cs`, `Id` a `[RouteParam]` and
   `Month` a `[QueryParam]` that the validator requires as `yyyy-MM`. `CustomerInvoicesReadEachFieldFromItsSource`
-  (`tests/PpaSettlement.IntegrationTests/CustomerInvoicesRouteTests.cs`) gets the path id's 404 with an `id` in the
+  (`tests/PpaSettlement.IntegrationTests/Api/CustomerInvoicesRouteTests.cs`) gets the path id's 404 with an `id` in the
   query string, and the missing month's 400 with the month only in a JSON body.
 
 ## Commands
@@ -84,26 +88,33 @@ tests need Docker running.
 
 ### A migration
 
-`dotnet ef` is a local tool, at the version the repository's tool manifest (`.config/dotnet-tools.json`) pins.
-`src/PpaSettlement.Data` is both the migrations project and the startup project. The EF tools build the context
-through its design-time factory, `SettlementDbContextFactory`, whose server is under the reserved `.invalid` domain,
-so the tools connect to no database.
+`dotnet-ef` is a local tool, at the version the repository's tool manifest (`.config/dotnet-tools.json`) pins.
+`src/PpaSettlement.Migrations` is both the migrations project and the startup project: it holds the migrations, the
+model snapshot and the design-time factory, `SettlementDbContextFactory`, and references `src/PpaSettlement.Data`,
+where the model is. The EF tools build the context through that factory, whose server is under the reserved
+`.invalid` domain, so the tools connect to no database.
 
 ```sh
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data
+dotnet tool run dotnet-ef migrations add <Name> --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations
+dotnet tool run dotnet-ef migrations script --idempotent --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations --output src/PpaSettlement.Migrations/migrations.sql
 ```
 
-A migration adds two files to `src/PpaSettlement.Data/Migrations/`, `<timestamp>_<Name>.cs` and
-`<timestamp>_<Name>.Designer.cs`, and updates `SettlementDbContextModelSnapshot.cs`. To take back the last migration
-before it is committed, delete its two files and restore the snapshot:
+The second command writes again `src/PpaSettlement.Migrations/migrations.sql`, the idempotent SQL of every migration,
+committed with the migration it holds so that a pull request shows the SQL the migration runs. CI's `migrations` job
+writes the script from the migrations again and fails when it differs from the committed file by a byte.
+
+A migration adds two files to the project's root, `src/PpaSettlement.Migrations/`, beside the earlier ones:
+`<timestamp>_<Name>.cs` and `<timestamp>_<Name>.Designer.cs`, both in the namespace `PpaSettlement.Migrations`, so
+no `--output-dir` or `--namespace` is needed. It also updates `SettlementDbContextModelSnapshot.cs` there. To take back
+the last migration before it is committed, delete its two files and restore the snapshot and the SQL:
 
 ```sh
-git restore -- src/PpaSettlement.Data/Migrations/SettlementDbContextModelSnapshot.cs
+git restore -- src/PpaSettlement.Migrations/SettlementDbContextModelSnapshot.cs src/PpaSettlement.Migrations/migrations.sql
 ```
 
-`dotnet ef migrations remove` is not the way back here: it cannot reach a database through the design-time factory,
-so it needs `--force`, and it rewrites the snapshot in a different form.
+`dotnet tool run dotnet-ef migrations remove` is not the way back here: it cannot reach a database through the
+design-time factory, so it needs `--force`, and it rewrites the snapshot in a different form.
 
 The model must match `SPEC.md` section 2, which the `model-conformance` test checks. A change to a record table lands
 in one pull request with the model and its migration; the full rule, and how any other `SPEC.md` change lands, is in
@@ -115,8 +126,9 @@ The seed job writes the reference data (tenants, customers, plants, contracts, s
 tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
 corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that starts empty:
 step 2 creates it with no tables, and the migrations build them. On a database that already holds a tenant it writes
-nothing. The migrations are applied the way CI applies them: one idempotent script, written
-without a connection, applied with `sqlcmd`. No password goes on a command line.
+nothing. The migrations are applied the way CI applies them: one idempotent script, applied with `sqlcmd`. It is the
+committed `src/PpaSettlement.Migrations/migrations.sql`, which CI keeps equal to the script the migrations generate.
+No password goes on a command line.
 
 Requirements: `sqlcmd`, the ODBC one from Microsoft's Command Line Utilities for SQL Server (version 16 or later; on
 Linux the `mssql-tools18` package, which CI uses). It reads the password from the environment variable
@@ -146,29 +158,20 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
    $env:ConnectionStrings__Settlement = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Connection string')).Password
    ```
 
-2. Create the database, write the script to a temporary file of its own and apply it. `<server>` is `<host>,<port>`
-   and `<login>` the SQL login, as in the connection string. `-C` trusts the server's certificate (a local container
-   only, as above), `-b` stops on the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves
-   a `$(` in the SQL as text.
+2. Create the database and apply the committed script. `<server>` is `<host>,<port>` and `<login>` the SQL login, as
+   in the connection string. `-C` trusts the server's certificate (a local container only, as above), `-b` stops on
+   the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves a `$(` in the SQL as text.
 
    ```bash
    sqlcmd -C -b -S <server> -U <login> -Q "CREATE DATABASE PpaSettlement"
-   dotnet tool restore
-   script=$(mktemp)
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output "$script"
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < "$script"
-   rm -f "$script"
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < src/PpaSettlement.Migrations/migrations.sql
    ```
 
    The bash form hands the script to `sqlcmd` on its input: Windows' `sqlcmd` reads a `/` in an `-i` path as the start
-   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the lines after `dotnet tool restore`
-   are:
+   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the second line is:
 
    ```powershell
-   $script = New-TemporaryFile
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output $script.FullName
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i $script.FullName
-   Remove-Item $script
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i src\PpaSettlement.Migrations\migrations.sql
    ```
 
    The script is idempotent: applied again, it changes nothing.

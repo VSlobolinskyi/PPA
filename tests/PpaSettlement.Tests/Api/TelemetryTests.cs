@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
-using PpaSettlement.Api.Telemetry;
+using PpaSettlement.Api.Infrastructure.Telemetry;
 using PpaSettlement.Testing;
 
 namespace PpaSettlement.Tests.Api;

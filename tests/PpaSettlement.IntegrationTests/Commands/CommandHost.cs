@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.IntegrationTests.Fixtures;
 
 namespace PpaSettlement.IntegrationTests.Commands;
 
@@ -32,7 +33,8 @@ public sealed class CommandHost : IAsyncDisposable
         {
             if (retry is null)
             {
-                options.UseSqlServer(database.ConnectionString);
+                options.UseSqlServer(
+                    database.ConnectionString, sql => sql.MigrationsAssembly(SettlementDbContext.MigrationsAssembly));
             }
             else
             {

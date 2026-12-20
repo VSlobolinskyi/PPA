@@ -6,6 +6,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.Data.Commands;

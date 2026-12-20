@@ -70,7 +70,7 @@ from the free tier to the free tier ("Moving the database").
 OpenTelemetry (the Azure Monitor distribution, `Azure.Monitor.OpenTelemetry.AspNetCore`) when its configuration holds
 `APPLICATIONINSIGHTS_CONNECTION_STRING`. The template sets that app setting from the `appi-ppa` component, so the live
 app sends its telemetry; anywhere the setting is absent (the tests, a developer's machine, the CI image check) the API
-registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Telemetry/`).
+registers nothing of OpenTelemetry and sends nothing (`src/PpaSettlement.Api/Infrastructure/Telemetry/`).
 
 - **Traces:** one span per request, named by the route's template (`GET /t/{key}/customers`), and one per SQL
   command, as dependencies. The distribution samples at most 5 traces a second, its default. Requests to `/health` make
@@ -145,7 +145,7 @@ automatically". Here it gives the health metric. The pings add 1,440 requests a 
 cost is read with the same `CpuTime` commands after the release that adds them.
 
 **The per-address limit on the data routes.** Each client address may send the data routes at most **30 requests in
-each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Pipeline/`). Past that,
+each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Infrastructure/Pipeline/`). Past that,
 until its window ends, a data route answers **429** with a problem-details body and `Retry-After: 60`, before the
 tenant's key is looked up or the database is read; `/health` and `/robots.txt` are neither limited nor counted.
 
@@ -205,7 +205,7 @@ text instead. It resolves it at the app's start, at the deploy's refresh (step 8
 read 2026-12-16).
 
 **The start-up line.** At each start the API logs exactly one of three lines, and never the value or the setting's
-text (`src/PpaSettlement.Api/Vault/`):
+text (`src/PpaSettlement.Api/Infrastructure/Vault/`):
 
 | Line | Level | Means |
 |---|---|---|
@@ -384,8 +384,9 @@ password. In order:
 1. Checks the environment's values are set.
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
    digest.
-3. Builds the migrations bundle and the seed job from the locked restore, with `dotnet-ef` checked against its pinned
-   SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
+3. Builds the migrations bundle from `src/PpaSettlement.Migrations`, the project that holds the migrations, and the
+   seed job, from the locked restore, with `dotnet-ef` checked against its pinned SHA-512, and installs the Bicep CLI
+   at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
 5. Reads the SQL server's databases and the one the app's connection setting names (only the database's name is taken
    from the setting, and the setting itself is never printed), then previews `infra/` with what-if and creates or
@@ -437,7 +438,7 @@ password. In order:
    nothing: the app is then stopped and started here, so the earlier process is gone before the smoke test, one more
    cold start; a stop or start that fails warns at once. Then points the app at the new image by digest. Last, it
    removes the runner's firewall rule, which runs whatever happened in the steps before it.
-9. Smoke-tests the live URL (`.github/scripts/smoke-test.sh`): `/health` answers 200 naming this commit, a missing
+9. Smoke-tests the live URL (`tools/ci/smoke-test.sh`): `/health` answers 200 naming this commit, a missing
    path answers 404 with `application/problem+json`, and `/t/tenant-a/customers` answers 200 with a JSON array. Then
    it walks `tenant-a`'s seeded chain from its first customer: the customer's invoices of 2026-11 answer 200 with two,
    one `superseded` and one `issued` that corrects it; the issued invoice answers 200 with its lines; the run it names
@@ -518,7 +519,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
   its name and nothing else (the setting it reads also names the server, and is never printed):
 
   ```
-  RESOURCE_GROUP=rg-ppa APP_NAME=app-ppa-<suffix> bash .github/scripts/app-database.sh
+  RESOURCE_GROUP=rg-ppa APP_NAME=app-ppa-<suffix> bash tools/ci/app-database.sh
   ```
 
   On Windows, Git Bash's `python3` is often the Microsoft Store's alias (`command -v python3` names a path under
@@ -535,7 +536,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
 
 - **The name rules.** A database's name, the target's and any the workflows read from Azure, is letters, digits, `-`
   and `_`, starting with a letter or a digit, at most 128 characters, and not `master`, the server's own system
-  database, which is never a database of the service (`.github/scripts/database-name.sh` holds the rule). This page's
+  database, which is never a database of the service (`tools/ci/database-name-rule.sh` holds the rule). This page's
   "expected form" and "well-formed name" mean these rules. The new database's name must also not be one that exists
   (`az sql db list --resource-group rg-ppa --server sql-ppa-<suffix> --query "[].name" -o tsv` lists them).
 - **A free database's place.** The subscription allows ten free databases, and a move holds two until the old one is
@@ -885,12 +886,17 @@ default, so that about five fresh connects fit in it. The numbers and their reas
 v0.3.0's 500 was measured on the live service, and so was v0.3.1's answer, on 2026-12-17, with the same
 `az sql db show` and `curl` lines, the database now `sqldb-ppa-2` and the answer's headers and body saved. The status
 was read every 3 minutes, and no data request was sent until it read `Paused`. The times are `curl`'s `time_total`, as
-in the v0.2.0 table: the whole request as the client saw it, the network included.
+in the v0.2.0 table: the whole request as the client saw it, the network included. v0.5.0's answer, with each
+attempt's connect capped at 8 seconds, was measured the same way on 2026-12-19 on `sqldb-ppa-3`: the status read until
+it showed `Paused`, then a data request, and once more after the `Retry-After` wait, each timed by `curl`'s
+`time_total`; its two rows carry the date, and their times are UTC.
 
 | At | Database before | `/t/tenant-a/customers` | Database after |
 |---|---|---|---|
 | 14:27:02 | Paused (14:27:01) | 503 in 22.97 s, `Retry-After: 30` | not read |
 | 14:28:25 | not read | 200 in 2.51 s | not read |
+| 2026-12-19 22:36:18 | Paused (22:36:18) | 503 in 21.04 s, `Retry-After: 30` | not read |
+| 2026-12-19 22:37:09 | not read | 200 in 2.14 s | not read |
 
 The 503's body is `application/problem+json`, titled "The database is unavailable", in R4's words above. How many
 tries the retries made within the budget is not measured, only the answer and its time.

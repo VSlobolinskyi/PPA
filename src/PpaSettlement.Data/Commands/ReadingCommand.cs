@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core.Time;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data.Commands;
 

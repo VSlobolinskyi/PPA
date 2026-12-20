@@ -1,11 +1,11 @@
 using FastEndpoints;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using PpaSettlement.Api.Health;
-using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Api.Telemetry;
-using PpaSettlement.Api.Tenancy;
-using PpaSettlement.Api.Vault;
+using PpaSettlement.Api.Features.Health;
+using PpaSettlement.Api.Infrastructure.Pipeline;
+using PpaSettlement.Api.Infrastructure.Telemetry;
+using PpaSettlement.Api.Infrastructure.Tenancy;
+using PpaSettlement.Api.Infrastructure.Vault;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
 
