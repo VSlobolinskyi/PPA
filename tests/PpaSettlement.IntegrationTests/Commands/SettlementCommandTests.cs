@@ -345,31 +345,18 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
     public async Task SettlementsOfTwoTenantsDoNotWaitOnEachOther()
     {
         var cancel = TestContext.Current.CancellationToken;
-        await using var database = await TestDatabase.SeededAsync(sql, "settle_two", cancel);
-        var a = Seeded.Tenant("tenant-a");
-        var b = Seeded.Tenant("tenant-b");
-        await using (var readings = new CommandHost(database))
-        {
-            await WriteMonthAsync(readings, a, await SitesAsync(database, a.Id, cancel), 1_000, [400, 700, 200], cancel);
-            await WriteMonthAsync(readings, b, await SitesAsync(database, b.Id, cancel), 1_001, [600, 250, 400], cancel);
-        }
-        var session = new SessionOf();
-        await using var tenantB = new CommandHost(database, Quick, session);
-        Task<CommandResult<Guid>>? runB = null;
+        await using var two = await TwoTenantSettlements.WrittenAsync(sql, "settle_two", Quick, cancel);
         var hold = new StartsAnotherCommandAfter(
             command => command.CommandText.Contains("FROM [SettlementRuns]", StringComparison.Ordinal),
-            () => runB = tenantB.SendAsync(new SettlementCommand(b.Id, b.Customer, November.FirstDay), CancellationToken.None),
-            session, database.ConnectionString, PollTimeout);
-        await using var host = new CommandHost(database, Quick, hold);
+            two.StartB, two.Session, two.Database.ConnectionString, PollTimeout);
+        await using var host = new CommandHost(two.Database, Quick, hold);
 
-        var runA = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
-        await hold.Other!;
-        var settledB = await runB!;
+        var (runA, settledB) = await two.SettleAsync(host, () => hold.Other, cancel);
 
         Assert.False(hold.TimedOut, "Tenant B's settlement did not complete while tenant A's run was held.");
         Assert.True(runA.Succeeded, runA.ToString());
         Assert.True(settledB.Succeeded, settledB.ToString());
-        Assert.Equal((1, 1), (host.TransactionsStarted, tenantB.TransactionsStarted));
+        Assert.Equal((1, 1), (host.TransactionsStarted, two.TenantB.TransactionsStarted));
     }
 
     /// <summary>
@@ -385,21 +372,10 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
     public async Task SettlementWriteLeavesOtherTenantsFree()
     {
         var cancel = TestContext.Current.CancellationToken;
-        await using var database = await TestDatabase.SeededAsync(sql, "settle_locks", cancel);
-        var a = Seeded.Tenant("tenant-a");
-        var b = Seeded.Tenant("tenant-b");
-        await using (var readings = new CommandHost(database))
-        {
-            await WriteMonthAsync(readings, a, await SitesAsync(database, a.Id, cancel), 1_000, [400, 700, 200], cancel);
-            await WriteMonthAsync(readings, b, await SitesAsync(database, b.Id, cancel), 1_001, [600, 250, 400], cancel);
-        }
-        var session = new SessionOf();
-        await using var tenantB = new CommandHost(database, Quick, session);
-        Task<CommandResult<Guid>>? runB = null;
+        await using var two = await TwoTenantSettlements.WrittenAsync(sql, "settle_locks", Quick, cancel);
         var held = new List<(string Type, string Mode, string? Table, int Count)>();
         var hold = new StartsAnotherCommandBeforeCommit(
-            () => runB = tenantB.SendAsync(new SettlementCommand(b.Id, b.Customer, November.FirstDay), CancellationToken.None),
-            session, database.ConnectionString, PollTimeout,
+            two.StartB, two.Session, two.Database.ConnectionString, PollTimeout,
             first: async transaction =>
             {
                 await using var query = transaction.Connection!.CreateCommand();
@@ -417,11 +393,9 @@ public sealed class SettlementCommandTests(SqlServerFixture sql)
                     held.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetInt32(3)));
                 }
             });
-        await using var host = new CommandHost(database, Quick, hold);
+        await using var host = new CommandHost(two.Database, Quick, hold);
 
-        var runA = await host.SendAsync(new SettlementCommand(a.Id, a.Customer, November.FirstDay), cancel);
-        await hold.Other!;
-        var settledB = await runB!;
+        var (runA, settledB) = await two.SettleAsync(host, () => hold.Other, cancel);
 
         var output = TestContext.Current.TestOutputHelper;
         foreach (var type in held.GroupBy(l => l.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
