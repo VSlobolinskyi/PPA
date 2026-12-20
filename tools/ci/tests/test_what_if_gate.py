@@ -1,4 +1,4 @@
-"""Tests of what_if_gate.py, run by CI with python3 -m unittest discover -s .github/scripts."""
+"""Tests of what_if_gate.py, run by CI with python3 -m unittest discover -s tools/ci/tests -t tools/ci."""
 
 import unittest
 

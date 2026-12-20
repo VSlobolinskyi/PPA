@@ -217,12 +217,12 @@ jobs:
       # names, so a deploy after a database move (db-move.yml) stays on the moved-to database and never switches back.
       # A database of another tier is left out of the list and left as it is. On the first deployment no server or app
       # exists yet, and the one database the deployment creates is sqldb-ppa. Only the database's name is read from the
-      # setting; the setting itself is never printed (.github/scripts/read-databases.sh).
+      # setting; the setting itself is never printed (tools/ci/read-databases.sh).
       - name: Read the databases that exist and the one the app uses
         id: databases
         env:
           DEFAULT_DATABASE: sqldb-ppa
-        run: bash .github/scripts/read-databases.sh
+        run: bash tools/ci/read-databases.sh
 
       # The pinned Bicep CLI compiles the template and its parameters to JSON, so the Azure CLI's own Bicep is not
       # used. The preview is printed first; the deployment then creates or updates what it showed.
@@ -415,7 +415,7 @@ jobs:
           DATABASE: ${{ steps.infra.outputs.database }}
           APP_ID: ${{ steps.infra.outputs.app-id }}
           APP_NAME: ${{ steps.infra.outputs.app-name }}
-        run: ./.github/scripts/database-user.ps1
+        run: ./tools/ci/database-user.ps1
 
       # The seed job writes the reference data once, on an empty database, under its database lock, then each tenant's
       # chain through the four commands (readings, run, invoice, approval, and one correction); on a database that
@@ -528,4 +528,4 @@ jobs:
         env:
           HOST: ${{ steps.infra.outputs.host }}
           EXPECT_COMMIT: ${{ github.sha }}
-        run: bash .github/scripts/smoke-test.sh
+        run: bash tools/ci/smoke-test.sh

@@ -77,10 +77,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # The name rule is .github/scripts/database-name.sh's, the one the scripts read.
+      # The name rule is tools/ci/database-name-rule.sh's, the one the scripts read.
       - name: Check the inputs
         run: |
-          . .github/scripts/database-name.sh
+          . tools/ci/database-name-rule.sh
           case "$ACTION" in
             move | switch | retire) ;;
             *)
@@ -190,7 +190,7 @@ jobs:
       # database's name is read from the setting; the setting is never printed.
       - name: Read the server, the app and their databases
         id: databases
-        run: bash .github/scripts/read-databases.sh
+        run: bash tools/ci/read-databases.sh
 
       - name: Read the app's image and host, and the server's address
         id: state
@@ -306,7 +306,7 @@ jobs:
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
             --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" \
             --result-format FullResourcePayloads --no-pretty-print -o json > "$RUNNER_TEMP/create.what-if.json"
-          python3 .github/scripts/what_if_gate.py "$RUNNER_TEMP/create.what-if.json" --create "$TARGET"
+          python3 tools/ci/what_if_gate.py "$RUNNER_TEMP/create.what-if.json" --create "$TARGET"
           az deployment group create --resource-group "$RESOURCE_GROUP" --name "$deployment" \
             --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/create.parameters.json" -o none
           made="$(az sql db show --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$TARGET" \
@@ -447,7 +447,7 @@ jobs:
           APP_ID: ${{ steps.state.outputs.app-id }}
           APP_NAME: ${{ steps.state.outputs.app-name }}
           DATABASE: ${{ steps.check.outputs.target }}
-        run: ./.github/scripts/database-user.ps1
+        run: ./tools/ci/database-user.ps1
 
       # The copy job (src/PpaSettlement.Move): from the database the app uses to the target, as the deploy identity.
       # It refuses unless both stand at its last migration and the target is empty, copies every table in one
@@ -488,7 +488,7 @@ jobs:
           TARGET: ${{ steps.check.outputs.target }}
         run: |
           # The free-tier databases now, the move's new one among them: deploy.yml's read, the list alone.
-          PPA_DATABASES="$(bash .github/scripts/read-databases.sh --list)"
+          PPA_DATABASES="$(bash tools/ci/read-databases.sh --list)"
           export PPA_DATABASES
           export PPA_APP_DATABASE="$TARGET"
           bicep build infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
@@ -497,7 +497,7 @@ jobs:
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$deployment" \
             --template-file "$RUNNER_TEMP/main.json" --parameters "@$RUNNER_TEMP/switch.parameters.json" \
             --no-pretty-print -o json > "$RUNNER_TEMP/switch.what-if.json"
-          python3 .github/scripts/what_if_gate.py "$RUNNER_TEMP/switch.what-if.json" --switch
+          python3 tools/ci/what_if_gate.py "$RUNNER_TEMP/switch.what-if.json" --switch
           start_app() {
             for try in 1 2 3; do
               if az webapp start --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" -o none; then
@@ -518,7 +518,7 @@ jobs:
           fi
           start_app
           echo "The app is started."
-          database="$(bash .github/scripts/app-database.sh)"
+          database="$(bash tools/ci/app-database.sh)"
           echo "switch: the app's connection setting names database $database"
           if [ "${database,,}" != "${TARGET,,}" ]; then
             echo "::error::The app's connection setting names $database, not the target $TARGET."
@@ -535,7 +535,7 @@ jobs:
         env:
           HOST: ${{ steps.state.outputs.host }}
           SMOKE_DATABASE: ${{ steps.check.outputs.target }}
-        run: bash .github/scripts/smoke-test.sh
+        run: bash tools/ci/smoke-test.sh
 
       - name: Remove the runner's firewall rule
         if: always() && steps.firewall.outputs.rule != ''
@@ -557,7 +557,7 @@ jobs:
           APP_NAME: ${{ steps.state.outputs.app-name }}
           TARGET: ${{ steps.check.outputs.target }}
         run: |
-          if ! database="$(bash .github/scripts/app-database.sh)"; then
+          if ! database="$(bash tools/ci/app-database.sh)"; then
             echo "::error::The app's connection setting could not be read as a database's name; retire refused, nothing deleted."
             exit 1
           fi

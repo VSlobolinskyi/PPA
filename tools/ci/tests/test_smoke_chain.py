@@ -1,4 +1,5 @@
-"""Tests of smoke-test.sh against a local stub server, run by CI with python3 -m unittest discover -s .github/scripts.
+"""Tests of smoke-test.sh against a local stub server, run by CI with python3 -m unittest discover -s tools/ci/tests
+-t tools/ci.
 
 The stub answers each route from a fixed JSON in the shapes the API answers (camelCase), logs every path asked, and
 answers any other path 404 as a problem document. Every test is skipped where bash, curl or jq is not found.
@@ -15,7 +16,7 @@ import threading
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).with_name("smoke-test.sh")
+SCRIPT = Path(__file__).parent.parent / "smoke-test.sh"
 MISSING = [tool for tool in ("bash", "curl", "jq") if shutil.which(tool) is None]
 # The first bash on PATH, run by its full path, since a bare "bash" makes Windows search its system folder before PATH.
 # Where that first bash is itself in the Windows system folder, it is WSL's launcher: it runs the script, if at all, in

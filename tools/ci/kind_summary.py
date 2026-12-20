@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Passes and failures per test kind, read from xUnit's XML reports.
 
-    python .github/scripts/kind_summary.py <report.xml>...
+    python tools/ci/kind_summary.py <report.xml>...
 
 Each report is one test assembly's `-result-xml` report (xUnit v3's own runner). A test's kind is the value of its
 `Kind` trait as the report records it, never a list of known kinds: a test with several shows them joined by `+`,
@@ -85,7 +85,7 @@ def markdown_table(counts: dict[str, Count]) -> str:
 def main(argv: list[str] | None = None) -> int:
     paths = sys.argv[1:] if argv is None else argv
     if not paths:
-        print("usage: python .github/scripts/kind_summary.py <report.xml>...", file=sys.stderr)
+        print("usage: python tools/ci/kind_summary.py <report.xml>...", file=sys.stderr)
         return 1
     tests, unread = [], []
     for p in paths:
