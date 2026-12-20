@@ -12,8 +12,8 @@
 # db-move.yml's switch reads them so.
 set -eo pipefail
 here="$(dirname "$0")"
-# shellcheck source=database-name.sh
-. "$here/database-name.sh"
+# shellcheck source=database-name-rule.sh
+. "$here/database-name-rule.sh"
 mode="${1:-}"
 if [ -n "$mode" ] && [ "$mode" != "--list" ]; then
   echo "usage: read-databases.sh [--list]" >&2

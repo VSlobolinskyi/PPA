@@ -1,4 +1,4 @@
-"""Tests of kind_summary.py: python -m unittest discover -s .github/scripts"""
+"""Tests of kind_summary.py: python -m unittest discover -s tools/ci/tests -t tools/ci"""
 from __future__ import annotations
 
 import contextlib

@@ -47,8 +47,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test the per-kind summary script
-        run: python3 -m unittest discover -s .github/scripts
+      - name: Test the CI scripts
+        run: python3 -m unittest discover -s tools/ci/tests -t tools/ci
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -97,7 +97,7 @@ jobs:
       # summary and its log, written whether the tests passed or failed.
       - name: Count the tests per kind
         if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
-        run: python3 .github/scripts/kind_summary.py "$RUNNER_TEMP"/test-reports/*.xml
+        run: python3 tools/ci/kind_summary.py "$RUNNER_TEMP"/test-reports/*.xml
 
   migrations:
     runs-on: ubuntu-24.04
