@@ -9,11 +9,11 @@ using PpaSettlement.Data;
 
 #nullable disable
 
-namespace PpaSettlement.Data.Migrations
+namespace PpaSettlement.Migrations
 {
     [DbContext(typeof(SettlementDbContext))]
-    [Migration("20261217224211_EnableSnapshotIsolation")]
-    partial class EnableSnapshotIsolation
+    [Migration("20261213224400_Initial")]
+    partial class Initial
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

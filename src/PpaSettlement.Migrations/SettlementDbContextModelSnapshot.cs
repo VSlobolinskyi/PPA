@@ -3,20 +3,17 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using PpaSettlement.Data;
 
 #nullable disable
 
-namespace PpaSettlement.Data.Migrations
+namespace PpaSettlement.Migrations
 {
     [DbContext(typeof(SettlementDbContext))]
-    [Migration("20261213224400_Initial")]
-    partial class Initial
+    partial class SettlementDbContextModelSnapshot : ModelSnapshot
     {
-        /// <inheritdoc />
-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+        protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
@@ -54,9 +51,9 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SiteId");
+                    b.HasIndex("TenantId", "SettlementRunId");
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "SiteId");
 
                     b.HasIndex("SettlementRunId", "SiteId", "IntervalStartUtc")
                         .IsUnique();
@@ -88,7 +85,7 @@ namespace PpaSettlement.Data.Migrations
                     b.HasIndex("InvoiceId")
                         .IsUnique();
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "InvoiceId");
 
                     b.ToTable("Approvals");
                 });
@@ -116,7 +113,7 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "SiteId");
 
                     b.HasIndex("SiteId", "IntervalStartUtc", "Version")
                         .IsUnique();
@@ -161,11 +158,11 @@ namespace PpaSettlement.Data.Migrations
                     b.HasIndex("CustomerId")
                         .IsUnique();
 
-                    b.HasIndex("PlantId");
+                    b.HasIndex("Id", "RemainderSiteId");
 
-                    b.HasIndex("RemainderSiteId");
+                    b.HasIndex("TenantId", "CustomerId");
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "PlantId");
 
                     b.ToTable("Contracts", t =>
                         {
@@ -220,10 +217,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
-
                     b.HasIndex("SiteId", "BillingMonth")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "SiteId");
 
                     b.ToTable("FixedRatios");
                 });
@@ -251,7 +248,7 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "PlantId");
 
                     b.HasIndex("PlantId", "IntervalStartUtc", "Version")
                         .IsUnique();
@@ -294,14 +291,18 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CorrectsInvoiceId");
+                    b.HasIndex("CorrectsInvoiceId")
+                        .IsUnique()
+                        .HasFilter("[CorrectsInvoiceId] IS NOT NULL");
 
-                    b.HasIndex("CustomerId");
+                    b.HasIndex("TenantId", "CorrectsInvoiceId");
 
-                    b.HasIndex("SettlementRunId");
+                    b.HasIndex("TenantId", "CustomerId");
 
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "SettlementRunId");
 
                     b.ToTable("Invoices");
                 });
@@ -344,9 +345,9 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SiteId");
+                    b.HasIndex("TenantId", "InvoiceId");
 
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "SiteId");
 
                     b.HasIndex("InvoiceId", "SiteId", "Kind")
                         .IsUnique();
@@ -379,10 +380,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
-
                     b.HasIndex("InvoiceId", "TaxRatePercent")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "InvoiceId");
 
                     b.ToTable("InvoiceTaxLines");
                 });
@@ -432,10 +433,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
-
                     b.HasIndex("SettlementRunId", "IntervalStartUtc")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "SettlementRunId");
 
                     b.ToTable("SettlementIntervals");
                 });
@@ -466,9 +467,7 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CustomerId");
-
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "CustomerId");
 
                     b.ToTable("SettlementRuns");
                 });
@@ -496,10 +495,10 @@ namespace PpaSettlement.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
-
                     b.HasIndex("ContractId", "Code")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "ContractId");
 
                     b.ToTable("Sites");
                 });
@@ -533,77 +532,84 @@ namespace PpaSettlement.Data.Migrations
 
             modelBuilder.Entity("PpaSettlement.Data.Allocation", b =>
                 {
+                    b.HasOne("PpaSettlement.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("PpaSettlement.Data.SettlementRun", null)
                         .WithMany()
-                        .HasForeignKey("SettlementRunId")
+                        .HasForeignKey("TenantId", "SettlementRunId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("PpaSettlement.Data.Site", null)
                         .WithMany()
-                        .HasForeignKey("SiteId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("PpaSettlement.Data.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
+                        .HasForeignKey("TenantId", "SiteId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.Approval", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Invoice", null)
-                        .WithMany()
-                        .HasForeignKey("InvoiceId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "InvoiceId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.ConsumptionReading", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Site", null)
-                        .WithMany()
-                        .HasForeignKey("SiteId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Site", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SiteId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.Contract", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Customer", null)
+                    b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
-                        .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("PpaSettlement.Data.Plant", null)
-                        .WithMany()
-                        .HasForeignKey("PlantId")
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("PpaSettlement.Data.Site", null)
                         .WithMany()
-                        .HasForeignKey("RemainderSiteId")
+                        .HasForeignKey("Id", "RemainderSiteId")
+                        .HasPrincipalKey("ContractId", "Id")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("PpaSettlement.Data.Tenant", null)
+                    b.HasOne("PpaSettlement.Data.Customer", null)
                         .WithMany()
-                        .HasForeignKey("TenantId")
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Plant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PlantId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -619,92 +625,100 @@ namespace PpaSettlement.Data.Migrations
 
             modelBuilder.Entity("PpaSettlement.Data.FixedRatio", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Site", null)
-                        .WithMany()
-                        .HasForeignKey("SiteId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Site", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SiteId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.GenerationReading", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Plant", null)
-                        .WithMany()
-                        .HasForeignKey("PlantId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Plant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PlantId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.Invoice", b =>
                 {
+                    b.HasOne("PpaSettlement.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("PpaSettlement.Data.Invoice", null)
                         .WithMany()
-                        .HasForeignKey("CorrectsInvoiceId")
+                        .HasForeignKey("TenantId", "CorrectsInvoiceId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("PpaSettlement.Data.Customer", null)
                         .WithMany()
-                        .HasForeignKey("CustomerId")
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("PpaSettlement.Data.SettlementRun", null)
                         .WithMany()
-                        .HasForeignKey("SettlementRunId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("PpaSettlement.Data.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
+                        .HasForeignKey("TenantId", "SettlementRunId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.InvoiceLine", b =>
                 {
+                    b.HasOne("PpaSettlement.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("PpaSettlement.Data.Invoice", null)
                         .WithMany()
-                        .HasForeignKey("InvoiceId")
+                        .HasForeignKey("TenantId", "InvoiceId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("PpaSettlement.Data.Site", null)
                         .WithMany()
-                        .HasForeignKey("SiteId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("PpaSettlement.Data.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
+                        .HasForeignKey("TenantId", "SiteId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.InvoiceTaxLine", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Invoice", null)
-                        .WithMany()
-                        .HasForeignKey("InvoiceId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "InvoiceId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -720,45 +734,48 @@ namespace PpaSettlement.Data.Migrations
 
             modelBuilder.Entity("PpaSettlement.Data.SettlementInterval", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.SettlementRun", null)
-                        .WithMany()
-                        .HasForeignKey("SettlementRunId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.SettlementRun", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SettlementRunId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.SettlementRun", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Customer", null)
-                        .WithMany()
-                        .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("PpaSettlement.Data.Site", b =>
                 {
-                    b.HasOne("PpaSettlement.Data.Contract", null)
-                        .WithMany()
-                        .HasForeignKey("ContractId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("PpaSettlement.Data.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PpaSettlement.Data.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContractId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

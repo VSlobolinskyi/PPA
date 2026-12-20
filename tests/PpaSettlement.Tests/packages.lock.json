@@ -879,6 +879,12 @@
           "PpaSettlement.Core": "[1.0.0, )"
         }
       },
+      "ppasettlement.migrations": {
+        "type": "Project",
+        "dependencies": {
+          "PpaSettlement.Data": "[1.0.0, )"
+        }
+      },
       "Azure.Monitor.OpenTelemetry.AspNetCore": {
         "type": "CentralTransitive",
         "requested": "[1.6.0, 1.6.0]",

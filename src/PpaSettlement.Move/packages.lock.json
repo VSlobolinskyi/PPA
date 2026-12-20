@@ -303,6 +303,12 @@
           "PpaSettlement.Core": "[1.0.0, )"
         }
       },
+      "ppasettlement.migrations": {
+        "type": "Project",
+        "dependencies": {
+          "PpaSettlement.Data": "[1.0.0, )"
+        }
+      },
       "FluentValidation": {
         "type": "CentralTransitive",
         "requested": "[12.2.0, 12.2.0]",

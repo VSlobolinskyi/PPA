@@ -85,13 +85,14 @@ tests need Docker running.
 ### A migration
 
 `dotnet ef` is a local tool, at the version the repository's tool manifest (`.config/dotnet-tools.json`) pins.
-`src/PpaSettlement.Data` is both the migrations project and the startup project. The EF tools build the context
-through its design-time factory, `SettlementDbContextFactory`, whose server is under the reserved `.invalid` domain,
-so the tools connect to no database.
+`src/PpaSettlement.Migrations` is both the migrations project and the startup project: it holds the migrations, the
+model snapshot and the design-time factory, `SettlementDbContextFactory`, and references `src/PpaSettlement.Data`,
+where the model is. The EF tools build the context through that factory, whose server is under the reserved
+`.invalid` domain, so the tools connect to no database.
 
 ```sh
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data
+dotnet ef migrations add <Name> --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations
 ```
 
 A migration adds two files to `src/PpaSettlement.Data/Migrations/`, `<timestamp>_<Name>.cs` and
@@ -99,7 +100,7 @@ A migration adds two files to `src/PpaSettlement.Data/Migrations/`, `<timestamp>
 before it is committed, delete its two files and restore the snapshot:
 
 ```sh
-git restore -- src/PpaSettlement.Data/Migrations/SettlementDbContextModelSnapshot.cs
+git restore -- src/PpaSettlement.Migrations/SettlementDbContextModelSnapshot.cs
 ```
 
 `dotnet ef migrations remove` is not the way back here: it cannot reach a database through the design-time factory,

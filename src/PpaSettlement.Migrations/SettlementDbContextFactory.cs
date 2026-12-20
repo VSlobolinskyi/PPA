@@ -1,7 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using PpaSettlement.Data;
 
-namespace PpaSettlement.Data;
+namespace PpaSettlement.Migrations;
 
 /// <summary>
 /// Makes the context at design time: for the migrations, the model conformance test and the tools that read the
@@ -13,5 +14,7 @@ public sealed class SettlementDbContextFactory : IDesignTimeDbContextFactory<Set
     public const string DesignTimeConnection = "Server=design-time.invalid;Database=PpaSettlement";
 
     public SettlementDbContext CreateDbContext(string[] args) =>
-        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(DesignTimeConnection).Options);
+        new(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSqlServer(DesignTimeConnection, sql => sql.MigrationsAssembly(SettlementDbContext.MigrationsAssembly))
+            .Options);
 }

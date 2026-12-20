@@ -34,7 +34,9 @@ public sealed class TestDatabase : IAsyncDisposable
     /// reads no row (rule T1). Its connection string holds the password: never print it.
     /// </summary>
     public SettlementDbContext NewContext(Guid? tenant = null) =>
-        new(new DbContextOptionsBuilder<SettlementDbContext>().UseSqlServer(_connectionString).Options)
+        new(new DbContextOptionsBuilder<SettlementDbContext>()
+            .UseSqlServer(_connectionString, sql => sql.MigrationsAssembly(SettlementDbContext.MigrationsAssembly))
+            .Options)
         {
             CurrentTenantId = tenant,
         };

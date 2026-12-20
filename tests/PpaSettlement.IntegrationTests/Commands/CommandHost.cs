@@ -32,7 +32,8 @@ public sealed class CommandHost : IAsyncDisposable
         {
             if (retry is null)
             {
-                options.UseSqlServer(database.ConnectionString);
+                options.UseSqlServer(
+                    database.ConnectionString, sql => sql.MigrationsAssembly(SettlementDbContext.MigrationsAssembly));
             }
             else
             {

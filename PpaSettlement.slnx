@@ -3,6 +3,7 @@
     <Project Path="src/PpaSettlement.Api/PpaSettlement.Api.csproj" />
     <Project Path="src/PpaSettlement.Core/PpaSettlement.Core.csproj" />
     <Project Path="src/PpaSettlement.Data/PpaSettlement.Data.csproj" />
+    <Project Path="src/PpaSettlement.Migrations/PpaSettlement.Migrations.csproj" />
     <Project Path="src/PpaSettlement.Move/PpaSettlement.Move.csproj" />
     <Project Path="src/PpaSettlement.Seed/PpaSettlement.Seed.csproj" />
   </Folder>

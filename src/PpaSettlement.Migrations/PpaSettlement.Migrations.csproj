@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The EF Core migrations, their model snapshot and the design-time factory, kept out of PpaSettlement.Data so the
+    hosts that never apply a migration (the API, the seed job) do not carry them. It is both the migrations project and
+    the startup project of dotnet-ef.
+  -->
+  <PropertyGroup>
+    <!--
+      The deployment's migrations bundle restores this project for linux-x64, the runner's runtime; naming it here keeps
+      that runtime's packages in packages.lock.json, so the bundle's restore runs in locked mode too.
+    -->
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -384,8 +384,8 @@ password. In order:
 1. Checks the environment's values are set.
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
    digest.
-3. Builds the migrations bundle and the seed job from the locked restore, with `dotnet-ef` checked against its pinned
-   SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
+3. Builds the migrations bundle from `src/PpaSettlement.Migrations`, the project that holds the migrations, and the
+   seed job, from the locked restore, with `dotnet-ef` checked against its pinned SHA-512, and installs the Bicep CLI at its pin, checked against its checksum.
 4. Signs in to Azure by OIDC as the deploy identity.
 5. Reads the SQL server's databases and the one the app's connection setting names (only the database's name is taken
    from the setting, and the setting itself is never printed), then previews `infra/` with what-if and creates or
