@@ -1,7 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
-using PpaSettlement.Api.Vault;
+using PpaSettlement.Api.Infrastructure.Vault;
 
 namespace PpaSettlement.Tests.Api;
 

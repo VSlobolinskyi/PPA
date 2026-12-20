@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using PpaSettlement.Api.Telemetry;
-using PpaSettlement.Api.Vault;
+using PpaSettlement.Api.Infrastructure.Telemetry;
+using PpaSettlement.Api.Infrastructure.Vault;
 using PpaSettlement.Data;
 
 namespace PpaSettlement.Tests.Api;

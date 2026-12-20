@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Primitives;
-using PpaSettlement.Api.Health;
-using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Api.Robots;
+using PpaSettlement.Api.Features.Health;
+using PpaSettlement.Api.Features.Robots;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 
 namespace PpaSettlement.IntegrationTests;
 

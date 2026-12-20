@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.IntegrationTests;
 

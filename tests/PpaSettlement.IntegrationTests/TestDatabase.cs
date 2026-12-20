@@ -1,7 +1,9 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.Data.Seeding;
 using PpaSettlement.IntegrationTests.Commands;
 
 namespace PpaSettlement.IntegrationTests;

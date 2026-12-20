@@ -4,11 +4,11 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Api.Invoices;
-using PpaSettlement.Api.Pipeline;
+using PpaSettlement.Api.Features.Invoices;
+using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Core;
-using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Testing;
 

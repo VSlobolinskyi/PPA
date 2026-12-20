@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core.Energy;
 using PpaSettlement.Core.Time;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data.Commands;
 

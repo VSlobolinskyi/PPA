@@ -4,11 +4,11 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
-using PpaSettlement.Api.Health;
-using PpaSettlement.Api.Robots;
-using PpaSettlement.Api.Telemetry;
-using PpaSettlement.Api.Tenancy;
-using PpaSettlement.Data;
+using PpaSettlement.Api.Features.Health;
+using PpaSettlement.Api.Features.Robots;
+using PpaSettlement.Api.Infrastructure.Telemetry;
+using PpaSettlement.Api.Infrastructure.Tenancy;
+using PpaSettlement.Data.Seeding;
 
 namespace PpaSettlement.IntegrationTests;
 

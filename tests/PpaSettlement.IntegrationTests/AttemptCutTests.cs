@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
 namespace PpaSettlement.IntegrationTests;

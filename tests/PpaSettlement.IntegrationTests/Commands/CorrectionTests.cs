@@ -2,8 +2,8 @@ using System.Data.Common;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Core;
-using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
+using PpaSettlement.Data.Entities;
 using static PpaSettlement.IntegrationTests.Commands.MonthOfReadings;
 
 namespace PpaSettlement.IntegrationTests.Commands;

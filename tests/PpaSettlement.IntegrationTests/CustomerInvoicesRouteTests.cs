@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using PpaSettlement.Api.CustomerInvoices;
-using PpaSettlement.Api.Invoices;
+using PpaSettlement.Api.Features.CustomerInvoices;
+using PpaSettlement.Api.Features.Invoices;
 using PpaSettlement.Testing;
 
 namespace PpaSettlement.IntegrationTests;

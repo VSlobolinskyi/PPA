@@ -1,7 +1,8 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
-using PpaSettlement.Data;
+using PpaSettlement.Data.Queries;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.Data.Seeding;
 using PpaSettlement.IntegrationTests.Commands;
 
 namespace PpaSettlement.IntegrationTests;
