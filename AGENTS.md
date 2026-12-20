@@ -95,9 +95,10 @@ dotnet tool restore
 dotnet ef migrations add <Name> --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations
 ```
 
-A migration adds two files to `src/PpaSettlement.Data/Migrations/`, `<timestamp>_<Name>.cs` and
-`<timestamp>_<Name>.Designer.cs`, and updates `SettlementDbContextModelSnapshot.cs`. To take back the last migration
-before it is committed, delete its two files and restore the snapshot:
+A migration adds two files to the project's root, `src/PpaSettlement.Migrations/`, beside the earlier ones:
+`<timestamp>_<Name>.cs` and `<timestamp>_<Name>.Designer.cs`, both in the namespace `PpaSettlement.Migrations`, so
+no `--output-dir` or `--namespace` is needed. It also updates `SettlementDbContextModelSnapshot.cs` there. To take back
+the last migration before it is committed, delete its two files and restore the snapshot:
 
 ```sh
 git restore -- src/PpaSettlement.Migrations/SettlementDbContextModelSnapshot.cs
