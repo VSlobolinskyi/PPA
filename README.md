@@ -75,17 +75,24 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | Path | What it holds |
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules: the JST half-hour and billing-month time model, the energy allocation rules (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed and the seed's chain through the commands (`Seeding/SeedChain.cs`) |
-| `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
+| `src/PpaSettlement.Data` | The EF Core model (`Entities/`, one file per entity, and `SettlementDbContext.cs`), the four commands (`Commands/`), the reference-data seed and the seed's chain through the commands (`Seeding/`), the query for a run's per-site totals (`Queries/`), and how a connection waits for the free database to wake (`Resilience/`) |
+| `src/PpaSettlement.Migrations` | The EF Core migrations, the model snapshot, the design-time factory the EF tools use, and `migrations.sql`, the committed idempotent SQL of every migration |
+| `src/PpaSettlement.Api` | The read-only HTTP API: one folder per route under `Features/` (the tenant routes, `/health`, `/robots.txt`), and under `Infrastructure/` the tenant from the route, the request pipeline and problem details, the telemetry and the Key Vault check |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
-| `tests/PpaSettlement.Tests` | Tests without a database |
-| `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container |
+| `tests/PpaSettlement.Tests` | Tests without a database, in a folder per area |
+| `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container, in a folder per area, with the fixtures they share in `Fixtures/` |
+| `tests/PpaSettlement.Testing` | The class library both test projects reference: the test kinds and their check, the `SPEC.md` section 2 parser, and the database faults the wake-up tests inject |
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
+| `tools/` | The scripts the workflows run, with their tests (`ci/`), and the leak scan the hooks and CI run (`git-leak-scan/`) |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
+| `.github/workflows/ci.yml` | The checks a merge needs, run on every pull request into the three long-lived branches, `development`, `integration` and `main`, and on every push to them: the build, the tests, the migrations' SQL, the leak scan, the Bicep, the workflows' lint and the image, and on a promotion that the head holds `main`'s commits |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `.github/workflows/db-move.yml` | The database move, run by hand on `main`: a new free-tier database, migrated, filled and compared by the copy job, the app switched to it and checked; switching back, and retiring the old database, as separate runs |
+| `.githooks/` | The tracked git hooks: the leak scan at commit and push |
 | `docs/` | `deployment.md`: the live service's resources and their cost, its telemetry and health check, the one-time setup, what a deploy runs, moving the database to a new one ("Moving the database"), the first deploy's measurements |
+| `PpaSettlement.slnx`, `global.json`, `nuget.config`, `Directory.Build.props`, `Directory.Packages.props` | The solution and the build's settings: the .NET SDK version, nuget.org as the only package source, the properties every project shares (the target framework, the committed lock files), and every package's exact version |
+| `LICENSE` | The MIT licence |
 | `SPEC.md`, `CONTRIBUTING.md`, `AGENTS.md` | The rules; how changes land; the full layout and every command |
 
 ## Quick start
