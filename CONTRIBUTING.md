@@ -63,7 +63,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 1. The checks pass, the jobs of `.github/workflows/ci.yml`: the build with every warning an error, and the format
    check; the tests of every kind, with passes and failures counted per kind (see "Testing"); the migrations, as one
    idempotent script applied twice to an empty SQL Server, written by the `dotnet-ef` tool, whose package the job
-   checks against its pinned SHA-512 whether or not a migration exists, and the migrations bundle the deployment runs,
+   checks against its pinned SHA-512 whether or not a migration exists, and compared byte for byte with the script
+   committed as `src/PpaSettlement.Migrations/migrations.sql`, so the SQL a pull request shows is the SQL its
+   migrations run; and the migrations bundle the deployment runs,
    built for linux-x64 from the lock files and not run; the leak scan over the pushed or proposed
    commits; and the Bicep check, with the Bicep CLI checked against its pinned SHA-256, `infra/main.bicep` and
    `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure; and
@@ -192,11 +194,11 @@ only, named last. How this repository does it today:
 - **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
   integrity hash.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
-  (`SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `TestcontainersSetup.cs`; gitleaks, at the
-  version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI; actionlint v1.7.12,
-  which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in `ci.yml`; the .NET SDK
-  10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the digest of its multi-arch
-  index, its tag beside it.
+  (`Fixtures/SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `Fixtures/TestcontainersSetup.cs`;
+  gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI;
+  actionlint v1.7.12, which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in
+  `ci.yml`; the .NET SDK 10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the
+  digest of its multi-arch index, its tag beside it.
 - **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
   its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest

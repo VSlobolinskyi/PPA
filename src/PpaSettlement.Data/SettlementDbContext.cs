@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data;
 
@@ -33,6 +34,15 @@ public sealed class SettlementDbContext(DbContextOptions<SettlementDbContext> op
     /// </summary>
     public const string RemainderSiteCheck =
         "([RemainderMode] = 1 AND [RemainderSiteId] IS NOT NULL) OR ([RemainderMode] = 0 AND [RemainderSiteId] IS NULL)";
+
+    /// <summary>
+    /// The assembly that holds the migrations and the model snapshot, the project <c>PpaSettlement.Migrations</c>,
+    /// named once here for every options builder that sets it: the design-time factory and
+    /// <c>UseSettlementSqlServer</c>. This project cannot reference it, since it references this one, so the name is a
+    /// string. EF Core loads the assembly only when a migrations service is asked for (applying or listing the
+    /// migrations), so a host that never asks, the API and the seed job, runs without it.
+    /// </summary>
+    public const string MigrationsAssembly = "PpaSettlement.Migrations";
 
     /// <summary>
     /// The tenant this context serves (rule T1): every query on a tenant-owned record reads only the rows whose

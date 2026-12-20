@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using PpaSettlement.Api.Tenancy;
+using PpaSettlement.Api.Infrastructure.Tenancy;
 using PpaSettlement.Data.Resilience;
 using PpaSettlement.Testing;
 

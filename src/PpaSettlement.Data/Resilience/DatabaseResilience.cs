@@ -225,7 +225,9 @@ public static class DatabaseResilienceExtensions
     /// The pool's blocking period is left at SqlClient's <c>Auto</c>: off for an Azure SQL host, as the deployed one
     /// is; on for any other host, where an open just after a failed connect is handed the stored failure without a new
     /// connect, which the strategy retries in the same way.
-    /// A missing connection string is passed on as it is, so a host that never opens the database needs none.
+    /// A missing connection string is passed on as it is, so a host that never opens the database needs none. The
+    /// migrations are read from <see cref="SettlementDbContext.MigrationsAssembly"/>, which only the hosts that apply or
+    /// list them ship.
     /// </summary>
     public static DbContextOptionsBuilder UseSettlementSqlServer(
         this DbContextOptionsBuilder options, string? connectionString, RetryPolicy policy, TimeProvider time)
@@ -239,8 +241,9 @@ public static class DatabaseResilienceExtensions
             }.ConnectionString;
         }
         return options
-            .UseSqlServer(connectionString, sql =>
-                sql.ExecutionStrategy(dependencies => new WakeUpRetryingExecutionStrategy(dependencies, policy, time)))
+            .UseSqlServer(connectionString, sql => sql
+                .MigrationsAssembly(SettlementDbContext.MigrationsAssembly)
+                .ExecutionStrategy(dependencies => new WakeUpRetryingExecutionStrategy(dependencies, policy, time)))
             .AddInterceptors(OpenFailures.Marker);
     }
 

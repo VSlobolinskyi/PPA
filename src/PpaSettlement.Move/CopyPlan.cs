@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using PpaSettlement.Core;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Move;
 

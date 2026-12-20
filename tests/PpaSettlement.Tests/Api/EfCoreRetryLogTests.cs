@@ -60,10 +60,10 @@ public sealed class EfCoreRetryLogTests
         Assert.True(leaks.Count == 0, $"{leaks.Count} exported records name the injected server or database; exported logs, by category, level and event id: {listing}");
         Assert.DoesNotContain(records, r => r.Category is RetryCategory or QueryCategory);
 
-        Assert.Contains(records, r => r.Category == "PpaSettlement.Api.Tenancy.TenantDirectory"
+        Assert.Contains(records, r => r.Category == "PpaSettlement.Api.Infrastructure.Tenancy.TenantDirectory"
             && r.Level == Microsoft.Extensions.Logging.LogLevel.Warning
             && r.Text.Contains("(RetryLimitExceededException, SQL error 40613)", StringComparison.Ordinal));
-        Assert.Contains(records, r => r.Category == "PpaSettlement.Api.Pipeline.ProblemExceptionHandler"
+        Assert.Contains(records, r => r.Category == "PpaSettlement.Api.Infrastructure.Pipeline.ProblemExceptionHandler"
             && r.Level == Microsoft.Extensions.Logging.LogLevel.Warning
             && r.Text.Contains("(SqlException, SQL error 40613)", StringComparison.Ordinal));
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Data.Entities;
 
 namespace PpaSettlement.Data.Commands;
 

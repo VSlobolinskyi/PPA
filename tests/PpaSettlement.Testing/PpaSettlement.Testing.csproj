@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test code both test projects reference: the list of test kinds and the check that every test has one, the SPEC.md
+    section 2 parser, the expected 404 body, the repository root finder, the telemetry recorder and the database
+    faults. A library, not a test project: it holds no test, and CI's test job, which runs every project whose
+    IsTestProject is true, does not run it. xUnit v3 refuses a non-test project that references xunit.v3, so it
+    references xUnit's extensibility and assertion packages instead, at the version the test projects' xunit.v3 pins.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The telemetry recorder hosts the API in memory. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

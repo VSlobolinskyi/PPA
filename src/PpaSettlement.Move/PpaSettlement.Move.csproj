@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The copy refuses unless both databases stand at the last migration, which it reads from the migrations. -->
+    <ProjectReference Include="..\PpaSettlement.Migrations\PpaSettlement.Migrations.csproj" />
   </ItemGroup>
 
   <ItemGroup>
