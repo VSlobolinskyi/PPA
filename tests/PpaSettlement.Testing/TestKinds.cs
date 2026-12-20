@@ -24,21 +24,11 @@ public static class TestKinds
 /// <summary>
 /// Every test carries exactly one <c>Kind</c> trait, one of <see cref="TestKinds.All"/>, so the test report can count
 /// passes per kind. A test's traits are those xUnit reports for it: the assembly's, its concrete test class's and
-/// every base class's, and the method's own. Compiled into each test project, where it checks that project's tests.
+/// every base class's, and the method's own. Each test project's <c>EveryTestHasOneKind</c> checks its own assembly
+/// with it.
 /// </summary>
-[Trait("Kind", "unit")]
-public sealed class TestKindTests
+public static class TestKindCheck
 {
-    [Fact]
-    public void EveryTestHasOneKind()
-    {
-        var wrong = TestsWithoutOneKind(typeof(TestKindTests).Assembly);
-
-        Assert.True(wrong.Count == 0,
-            "Each test needs exactly one Kind trait, one of " + string.Join(", ", TestKinds.All)
-            + "; these do not:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
-    }
-
     /// <summary>
     /// Each test, as xUnit runs it (its concrete class and method), whose Kind traits are not exactly one known kind,
     /// with the kinds it has.

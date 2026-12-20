@@ -28,10 +28,8 @@
     <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
     <!-- The database move's copy job, run on two container databases. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Move\PpaSettlement.Move.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- The test code both test projects share. -->
+    <ProjectReference Include="..\PpaSettlement.Testing\PpaSettlement.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

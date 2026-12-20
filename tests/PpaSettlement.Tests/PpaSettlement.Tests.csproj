@@ -32,10 +32,8 @@
     <ProjectReference Include="..\..\src\PpaSettlement.Migrations\PpaSettlement.Migrations.csproj" />
     <!-- The host's own tests run the API in memory, with no database reachable. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- The test code both test projects share. -->
+    <ProjectReference Include="..\PpaSettlement.Testing\PpaSettlement.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

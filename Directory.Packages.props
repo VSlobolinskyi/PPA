@@ -26,6 +26,8 @@
   <ItemGroup Label="Tests">
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[18.11.1]" />
     <PackageVersion Include="xunit.v3" Version="[4.0.3]" />
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="[4.0.3]" />
+    <PackageVersion Include="xunit.v3.assert" Version="[4.0.3]" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="[4.0.1]" />
     <PackageVersion Include="FsCheck.Xunit.v3" Version="[3.6.0]" />
     <PackageVersion Include="Testcontainers.MsSql" Version="[4.17.0]" />
