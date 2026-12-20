@@ -8,7 +8,7 @@ using PpaSettlement.Api.Health;
 using PpaSettlement.Api.Robots;
 using PpaSettlement.Api.Telemetry;
 using PpaSettlement.Api.Tenancy;
-using PpaSettlement.Data;
+using PpaSettlement.Data.Seeding;
 
 namespace PpaSettlement.IntegrationTests;
 

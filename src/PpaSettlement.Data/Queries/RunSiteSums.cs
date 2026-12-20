@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace PpaSettlement.Data;
+namespace PpaSettlement.Data.Queries;
 
 /// <summary>One site's month totals in a settlement run: the sums of its allocations over the run's half-hours.</summary>
 /// <param name="SiteId">The site's id.</param>

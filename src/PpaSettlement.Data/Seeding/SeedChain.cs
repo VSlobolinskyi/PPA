@@ -4,7 +4,7 @@ using PpaSettlement.Core.Time;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
 
-namespace PpaSettlement.Data;
+namespace PpaSettlement.Data.Seeding;
 
 /// <summary>
 /// One step of the seed job done: the tenant it was for (none for the reference data), the step and its result. For a

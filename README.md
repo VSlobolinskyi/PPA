@@ -75,7 +75,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | Path | What it holds |
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules: the JST half-hour and billing-month time model, the energy allocation rules (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed and the seed's chain through the commands (`SeedChain.cs`) |
+| `src/PpaSettlement.Data` | The EF Core model and migrations, the four commands, the reference-data seed and the seed's chain through the commands (`Seeding/SeedChain.cs`) |
 | `src/PpaSettlement.Api` | The read-only HTTP API: tenant routes, problem details, `/health`, the telemetry |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |

@@ -3,9 +3,9 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
-using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
+using PpaSettlement.Data.Seeding;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Testing;
 

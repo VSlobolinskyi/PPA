@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PpaSettlement.Api.Pipeline;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Entities;
+using PpaSettlement.Data.Queries;
 
 namespace PpaSettlement.Api.Runs;
 

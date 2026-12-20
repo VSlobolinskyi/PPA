@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
+using PpaSettlement.Data.Seeding;
 using PpaSettlement.Testing;
 
 namespace PpaSettlement.IntegrationTests;

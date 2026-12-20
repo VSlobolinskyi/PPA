@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using PpaSettlement.Core;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.Data.Seeding;
 using PpaSettlement.IntegrationTests.Commands;
 using PpaSettlement.Testing;
 

@@ -5,7 +5,7 @@ using PpaSettlement.Core;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
-namespace PpaSettlement.Data;
+namespace PpaSettlement.Data.Seeding;
 
 /// <summary>What a run of <see cref="ReferenceDataSeed.RunAsync"/> did.</summary>
 public enum SeedResult

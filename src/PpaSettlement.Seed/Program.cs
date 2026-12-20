@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Resilience;
+using PpaSettlement.Data.Seeding;
 
 namespace PpaSettlement.Seed;
 

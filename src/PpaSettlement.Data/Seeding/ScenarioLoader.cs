@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
 
-namespace PpaSettlement.Data;
+namespace PpaSettlement.Data.Seeding;
 
 /// <summary>
 /// A scenario (SPEC.md section 2, "A scenario"): a test's loader, which writes one seeded tenant's configuration under a

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 using PpaSettlement.Core;
-using PpaSettlement.Data;
+using PpaSettlement.Data.Seeding;
 
 namespace PpaSettlement.Tests.Seed;
 
