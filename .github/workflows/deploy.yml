@@ -149,16 +149,17 @@ jobs:
       # The migrations bundle applies every migration the database lacks, each once; the seed job is the console
       # entry point. Both are built from the locked restore. dotnet-ef writes the bundle as a small project of its own
       # in a new folder under the system's temporary folder, with a copy of this repository's nuget.config (nuget.org
-      # only), and publishes it for linux-x64, which restores the Data and Core projects again for that runtime.
-      # ContinuousIntegrationBuild puts that restore in locked mode too (Directory.Build.props): the runtime's
-      # packages are in their packages.lock.json, since both projects name linux-x64 among their runtime identifiers.
+      # only), and publishes it for linux-x64, which restores the Migrations, Data and Core projects again for that
+      # runtime. ContinuousIntegrationBuild puts that restore in locked mode too (Directory.Build.props): the runtime's
+      # packages are in their packages.lock.json, since the three projects name linux-x64 among their runtime
+      # identifiers.
       - name: Build the migrations bundle and the seed job
         env:
           ContinuousIntegrationBuild: "true"
         run: |
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
-            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations \
             --output "$RUNNER_TEMP/efbundle"
           dotnet publish src/PpaSettlement.Seed --no-restore --configuration Release --output "$RUNNER_TEMP/seed"
 

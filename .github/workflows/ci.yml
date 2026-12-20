@@ -207,15 +207,15 @@ jobs:
           echo "$COMMITTED equals the SQL the migrations generate."
       # The migrations bundle the deployment builds and runs, built here the same way so a change that breaks it fails
       # the pull request rather than the deployment: the checked dotnet-ef above, for linux-x64, with
-      # ContinuousIntegrationBuild putting the bundle's own restore of the Data and Core projects in locked mode. It is
-      # built only, never run.
+      # ContinuousIntegrationBuild putting the bundle's own restore of the Migrations, Data and Core projects in locked
+      # mode. It is built only, never run.
       - name: Build the migrations bundle as the deployment does
         env:
           ContinuousIntegrationBuild: "true"
         run: |
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
-            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations \
             --output "$RUNNER_TEMP/efbundle"
       # An empty SQL Server with a password made for this run: masked before anything can print it, handed to Docker
       # and sqlcmd by name from the environment, never on a command line, and no port published. sqlcmd's -x leaves a
