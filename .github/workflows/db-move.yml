@@ -163,7 +163,7 @@ jobs:
         run: |
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
-            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations \
             --output "$RUNNER_TEMP/efbundle"
           dotnet publish src/PpaSettlement.Move --no-restore --configuration Release --output "$RUNNER_TEMP/move"
 

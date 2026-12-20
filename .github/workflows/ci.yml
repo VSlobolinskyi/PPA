@@ -112,7 +112,7 @@ jobs:
         with:
           persist-credentials: false
       # A migration is a class carrying [Migration(...)]. With none there is nothing to apply: the dotnet-ef check
-      # below still runs, the steps that write and apply the script do not.
+      # below still runs, the steps that write, compare and apply the script do not.
       - name: Find the migrations
         id: find
         run: |
@@ -182,21 +182,40 @@ jobs:
         if: steps.find.outputs.found == 'true'
         run: |
           dotnet restore PpaSettlement.slnx --locked-mode
-          dotnet build src/PpaSettlement.Data --no-restore
+          dotnet build src/PpaSettlement.Migrations --no-restore
           dotnet tool run dotnet-ef migrations script --idempotent --no-build \
-            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations \
             --output "$RUNNER_TEMP/migrations.sql"
+      # The SQL committed beside the migrations is what a pull request shows its reviewer, so it must be the script
+      # the migrations generate, byte for byte. Both files are LF here: dotnet-ef writes the script on Linux, and the
+      # checkout writes the committed file with LF (.gitattributes). Each file's first three bytes are printed, so the
+      # log shows whether each starts with a byte-order mark.
+      - name: Compare the committed SQL with the script the migrations generate
+        if: steps.find.outputs.found == 'true'
+        env:
+          GENERATED: ${{ runner.temp }}/migrations.sql
+          COMMITTED: src/PpaSettlement.Migrations/migrations.sql
+        run: |
+          for file in "$GENERATED" "$COMMITTED"; do
+            echo "$file starts with:$(head -c 3 "$file" | od -An -tx1)"
+          done
+          if ! cmp "$GENERATED" "$COMMITTED"; then
+            echo "::error::$COMMITTED differs from the SQL the migrations generate. Write it again with: dotnet tool run dotnet-ef migrations script --idempotent --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations --output src/PpaSettlement.Migrations/migrations.sql"
+            diff -u "$COMMITTED" "$GENERATED" | head -n 40 || true
+            exit 1
+          fi
+          echo "$COMMITTED equals the SQL the migrations generate."
       # The migrations bundle the deployment builds and runs, built here the same way so a change that breaks it fails
       # the pull request rather than the deployment: the checked dotnet-ef above, for linux-x64, with
-      # ContinuousIntegrationBuild putting the bundle's own restore of the Data and Core projects in locked mode. It is
-      # built only, never run.
+      # ContinuousIntegrationBuild putting the bundle's own restore of the Migrations, Data and Core projects in locked
+      # mode. It is built only, never run.
       - name: Build the migrations bundle as the deployment does
         env:
           ContinuousIntegrationBuild: "true"
         run: |
           dotnet restore PpaSettlement.slnx --locked-mode
           dotnet tool run dotnet-ef migrations bundle --configuration Release --target-runtime linux-x64 \
-            --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data \
+            --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations \
             --output "$RUNNER_TEMP/efbundle"
       # An empty SQL Server with a password made for this run: masked before anything can print it, handed to Docker
       # and sqlcmd by name from the environment, never on a command line, and no port published. sqlcmd's -x leaves a

@@ -27,8 +27,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PpaSettlement.Core\PpaSettlement.Core.csproj" />
-    <!-- The model-conformance test reads Data's design-time model, which needs no database. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Data\PpaSettlement.Data.csproj" />
+    <!-- The model-conformance test reads the design-time model, made by the migrations' factory with no database. -->
+    <ProjectReference Include="..\..\src\PpaSettlement.Migrations\PpaSettlement.Migrations.csproj" />
     <!-- The host's own tests run the API in memory, with no database reachable. -->
     <ProjectReference Include="..\..\src\PpaSettlement.Api\PpaSettlement.Api.csproj" />
   </ItemGroup>

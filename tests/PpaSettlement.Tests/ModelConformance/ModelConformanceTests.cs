@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using PpaSettlement.Data;
+using PpaSettlement.Migrations;
 using PpaSettlement.Testing;
 
 namespace PpaSettlement.Tests.ModelConformance;

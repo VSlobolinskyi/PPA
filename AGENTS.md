@@ -85,21 +85,28 @@ tests need Docker running.
 ### A migration
 
 `dotnet ef` is a local tool, at the version the repository's tool manifest (`.config/dotnet-tools.json`) pins.
-`src/PpaSettlement.Data` is both the migrations project and the startup project. The EF tools build the context
-through its design-time factory, `SettlementDbContextFactory`, whose server is under the reserved `.invalid` domain,
-so the tools connect to no database.
+`src/PpaSettlement.Migrations` is both the migrations project and the startup project: it holds the migrations, the
+model snapshot and the design-time factory, `SettlementDbContextFactory`, and references `src/PpaSettlement.Data`,
+where the model is. The EF tools build the context through that factory, whose server is under the reserved
+`.invalid` domain, so the tools connect to no database.
 
 ```sh
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data
+dotnet ef migrations add <Name> --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations
+dotnet tool run dotnet-ef migrations script --idempotent --project src/PpaSettlement.Migrations --startup-project src/PpaSettlement.Migrations --output src/PpaSettlement.Migrations/migrations.sql
 ```
 
-A migration adds two files to `src/PpaSettlement.Data/Migrations/`, `<timestamp>_<Name>.cs` and
-`<timestamp>_<Name>.Designer.cs`, and updates `SettlementDbContextModelSnapshot.cs`. To take back the last migration
-before it is committed, delete its two files and restore the snapshot:
+The second command writes again `src/PpaSettlement.Migrations/migrations.sql`, the idempotent SQL of every migration,
+committed with the migration it holds so that a pull request shows the SQL the migration runs. CI's `migrations` job
+writes the script from the migrations again and fails when it differs from the committed file by a byte.
+
+A migration adds two files to the project's root, `src/PpaSettlement.Migrations/`, beside the earlier ones:
+`<timestamp>_<Name>.cs` and `<timestamp>_<Name>.Designer.cs`, both in the namespace `PpaSettlement.Migrations`, so
+no `--output-dir` or `--namespace` is needed. It also updates `SettlementDbContextModelSnapshot.cs` there. To take back
+the last migration before it is committed, delete its two files and restore the snapshot and the SQL:
 
 ```sh
-git restore -- src/PpaSettlement.Data/Migrations/SettlementDbContextModelSnapshot.cs
+git restore -- src/PpaSettlement.Migrations/SettlementDbContextModelSnapshot.cs src/PpaSettlement.Migrations/migrations.sql
 ```
 
 `dotnet ef migrations remove` is not the way back here: it cannot reach a database through the design-time factory,
@@ -115,8 +122,9 @@ The seed job writes the reference data (tenants, customers, plants, contracts, s
 tenant's chain through the four commands (a month of readings, its settlement, invoice and approval, then one
 corrected reading and the correction's run, invoice and approval), to a SQL Server 2022 database that starts empty:
 step 2 creates it with no tables, and the migrations build them. On a database that already holds a tenant it writes
-nothing. The migrations are applied the way CI applies them: one idempotent script, written
-without a connection, applied with `sqlcmd`. No password goes on a command line.
+nothing. The migrations are applied the way CI applies them: one idempotent script, applied with `sqlcmd`. It is the
+committed `src/PpaSettlement.Migrations/migrations.sql`, which CI keeps equal to the script the migrations generate.
+No password goes on a command line.
 
 Requirements: `sqlcmd`, the ODBC one from Microsoft's Command Line Utilities for SQL Server (version 16 or later; on
 Linux the `mssql-tools18` package, which CI uses). It reads the password from the environment variable
@@ -146,29 +154,20 @@ connection is encrypted with the server's certificate validated (`Encrypt=True` 
    $env:ConnectionStrings__Settlement = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Connection string')).Password
    ```
 
-2. Create the database, write the script to a temporary file of its own and apply it. `<server>` is `<host>,<port>`
-   and `<login>` the SQL login, as in the connection string. `-C` trusts the server's certificate (a local container
-   only, as above), `-b` stops on the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves
-   a `$(` in the SQL as text.
+2. Create the database and apply the committed script. `<server>` is `<host>,<port>` and `<login>` the SQL login, as
+   in the connection string. `-C` trusts the server's certificate (a local container only, as above), `-b` stops on
+   the first error, `-I` turns on quoted identifiers as EF's SQL needs, and `-x` leaves a `$(` in the SQL as text.
 
    ```bash
    sqlcmd -C -b -S <server> -U <login> -Q "CREATE DATABASE PpaSettlement"
-   dotnet tool restore
-   script=$(mktemp)
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output "$script"
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < "$script"
-   rm -f "$script"
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement < src/PpaSettlement.Migrations/migrations.sql
    ```
 
    The bash form hands the script to `sqlcmd` on its input: Windows' `sqlcmd` reads a `/` in an `-i` path as the start
-   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the lines after `dotnet tool restore`
-   are:
+   of an option, so the path a Git Bash shell gives breaks there. In PowerShell, the second line is:
 
    ```powershell
-   $script = New-TemporaryFile
-   dotnet ef migrations script --idempotent --project src/PpaSettlement.Data --startup-project src/PpaSettlement.Data --output $script.FullName
-   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i $script.FullName
-   Remove-Item $script
+   sqlcmd -C -b -I -x -S <server> -U <login> -d PpaSettlement -i src\PpaSettlement.Migrations\migrations.sql
    ```
 
    The script is idempotent: applied again, it changes nothing.

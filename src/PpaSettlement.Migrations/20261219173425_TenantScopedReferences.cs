@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace PpaSettlement.Data.Migrations
+namespace PpaSettlement.Migrations
 {
     /// <inheritdoc />
     public partial class TenantScopedReferences : Migration

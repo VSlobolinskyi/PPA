@@ -3,17 +3,20 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using PpaSettlement.Data;
 
 #nullable disable
 
-namespace PpaSettlement.Data.Migrations
+namespace PpaSettlement.Migrations
 {
     [DbContext(typeof(SettlementDbContext))]
-    partial class SettlementDbContextModelSnapshot : ModelSnapshot
+    [Migration("20261219173425_TenantScopedReferences")]
+    partial class TenantScopedReferences
     {
-        protected override void BuildModel(ModelBuilder modelBuilder)
+        /// <inheritdoc />
+        protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
@@ -290,10 +293,6 @@ namespace PpaSettlement.Data.Migrations
                         .HasColumnType("decimal(18,0)");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CorrectsInvoiceId")
-                        .IsUnique()
-                        .HasFilter("[CorrectsInvoiceId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "CorrectsInvoiceId");
 

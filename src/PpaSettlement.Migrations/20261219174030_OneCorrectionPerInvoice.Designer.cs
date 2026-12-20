@@ -9,11 +9,11 @@ using PpaSettlement.Data;
 
 #nullable disable
 
-namespace PpaSettlement.Data.Migrations
+namespace PpaSettlement.Migrations
 {
     [DbContext(typeof(SettlementDbContext))]
-    [Migration("20261219173425_TenantScopedReferences")]
-    partial class TenantScopedReferences
+    [Migration("20261219174030_OneCorrectionPerInvoice")]
+    partial class OneCorrectionPerInvoice
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -293,6 +293,10 @@ namespace PpaSettlement.Data.Migrations
                         .HasColumnType("decimal(18,0)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CorrectsInvoiceId")
+                        .IsUnique()
+                        .HasFilter("[CorrectsInvoiceId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "CorrectsInvoiceId");
 
