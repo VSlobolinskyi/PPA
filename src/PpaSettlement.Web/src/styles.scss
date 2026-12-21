@@ -4,6 +4,7 @@
 @use '@carbon/react' with (
   $font-path: '@ibm/plex'
 );
+@use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/type';
@@ -43,6 +44,14 @@
   align-self: center;
   width: auto;
   margin-right: $spacing-03;
+}
+
+// Carbon makes each of the switch's buttons 100% wide and lets them shrink, so two buttons share the switch's width
+// equally, and a label longer than the other is cut with an ellipsis (日本語 beside EN). Each button here is as wide as
+// its own label instead. The selector matches the specificity of Carbon's rule, and comes after it.
+.page__language.#{$prefix}--content-switcher .#{$prefix}--content-switcher-btn {
+  flex: none;
+  inline-size: auto;
 }
 
 .page__footer {
