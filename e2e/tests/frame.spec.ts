@@ -16,14 +16,14 @@ const customersUrl = (tenant: string) => `${apiOrigin}/t/${tenant}/customers`;
 const customersAnswer = (page: Page, tenant: string, status: number) =>
   page.waitForResponse((response) => response.url() === customersUrl(tenant) && response.status() === status);
 
-/** Asserts that the screen lists exactly the customers `answer` holds, in its order. */
+/** Asserts that the screen lists exactly the customers `answer` holds, in its order, each with its invoices' link. */
 async function expectCustomers(page: Page, answer: Response) {
   const customers = (await answer.json()) as { code: string; name: string }[];
   expect(customers.length).toBeGreaterThan(0);
   const rows = page.getByRole('table', { name: en('customers.title') }).locator('tbody tr');
   await expect(rows).toHaveCount(customers.length);
   for (const [index, { code, name }] of customers.entries()) {
-    await expect(rows.nth(index).getByRole('cell')).toHaveText([code, name]);
+    await expect(rows.nth(index).getByRole('cell')).toHaveText([code, name, en('customers.invoicesLink')]);
   }
 }
 

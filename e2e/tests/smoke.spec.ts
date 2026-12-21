@@ -40,7 +40,7 @@ test('the start screen opens, and tenant-a lists its customers from the API', as
   const rows = page.getByRole('table', { name: text('customers.title') }).locator('tbody tr');
   await expect(rows).toHaveCount(customers.length);
   for (const [index, { code, name }] of customers.entries()) {
-    await expect(rows.nth(index).getByRole('cell')).toHaveText([code, name]);
+    await expect(rows.nth(index).getByRole('cell')).toHaveText([code, name, text('customers.invoicesLink')]);
   }
 
   expect((await apiRequests.sent()).map((request) => request.path)).toEqual(['/t/tenant-a/customers']);
