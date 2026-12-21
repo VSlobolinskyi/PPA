@@ -24,7 +24,7 @@
   "table.selectRow": "この行を選択する",
   "table.unselectRow": "この行の選択を解除する",
   "notFound.title": "ページが見つかりません",
-  "notFound.body": "お探しのページは存在しないか、このテナントに該当するデータがありません。",
+  "notFound.body": "お探しのページまたはデータは存在しません。",
   "notFound.back": "トップへ戻る",
   "state.loading": "データを読み込んでいます",
   "state.loadingIcon": "読み込み中",
