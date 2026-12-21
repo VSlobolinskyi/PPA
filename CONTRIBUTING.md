@@ -15,8 +15,8 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan`,
-`bicep`, `actionlint`, `image` and `web` to pass; `integration` and `main` also require `promotion`, the promotion check,
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `web`, `leak-scan`,
+`migrations`, `bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the promotion check,
 which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The
 branch need not be up to date with its base first. None of the three can be deleted or force-pushed. No approving
 review is required: one account opens and merges every pull request, and GitHub lets no author approve their own; the
@@ -81,8 +81,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan`, `bicep`,
-   `actionlint`, `image` and `web` on that exact commit, so every suite, and the migrations applied to a scratch database when
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `web`, `leak-scan`, `migrations`,
+   `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch database when
    one exists (`promotion` runs on pull requests only).
 
 ## Versions

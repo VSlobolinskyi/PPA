@@ -370,8 +370,8 @@ jobs:
 
   # The page's own checks, in src/PpaSettlement.Web: Node at the version its .nvmrc names, the packages installed from
   # the lock file alone (npm ci fails when the lock and package.json disagree), then the lint, the types, the unit tests
-  # and the build. Carbon's packages run IBM's telemetry at install time; IBM_TELEMETRY_DISABLED turns it off. setup-node
-  # caches nothing: it caches npm only when package.json names npm as its packageManager, and it names none.
+  # and the build. Carbon's packages run IBM's telemetry at install time; the install's environment turns it off.
+  # setup-node caches nothing: it caches npm only when package.json names npm as its packageManager, and it names none.
   web:
     runs-on: ubuntu-24.04
     defaults:
@@ -395,8 +395,8 @@ jobs:
         run: npm run typecheck
       - name: Run the unit tests
         run: npm test
-      # The built page reads the API at VITE_API_ORIGIN. CI deploys nothing, so the build gets an address under the
-      # reserved .invalid domain, which never resolves.
+      # The built page reads the API at the origin the build is given. CI deploys nothing, so the build gets an address
+      # under the reserved .invalid domain, which never resolves.
       - name: Build
         env:
           VITE_API_ORIGIN: https://api.example.invalid
