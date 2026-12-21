@@ -1,45 +1,61 @@
 import react from '@vitejs/plugin-react';
-import { loadEnv, type Plugin } from 'vite';
+import { loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 /**
- * The built page's Content-Security-Policy, as a meta tag at the top of `dist/index.html`'s head: its own origin for
- * everything, and the API's origin for its reads. Applied to the build alone: the dev server's HTML carries the React
- * plugin's preamble, an inline script that `default-src 'self'` would block. A build without `VITE_API_ORIGIN` fails,
- * since a built page reads the API there and Vite would leave an unset value out without a word.
+ * The form an API origin must have: `https://`, a host of letters, digits, dots and hyphens, and an optional port. So
+ * nothing but one source expression reaches the policy: no `;` that would start another directive, no quote, comma,
+ * space or `*`.
  */
-function contentSecurityPolicy(apiOrigin: string | undefined): Plugin {
+const originForm = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+
+/**
+ * The built page's Content-Security-Policy for the API's origin, `VITE_API_ORIGIN`: its own origin for everything,
+ * and the API's origin for its reads. One trailing `/` is dropped, as the page's client drops it. Throws, naming the
+ * variable, when the value is unset or not an https origin alone in the form above.
+ */
+export function contentSecurityPolicyFor(apiOrigin: string | undefined): string {
+  const origin = (apiOrigin ?? '').replace(/\/$/, '');
+  if (!origin) {
+    throw new Error(
+      'VITE_API_ORIGIN is not set: a built page reads the API at that origin, such as https://api.example.com.',
+    );
+  }
+  // The form first, then the URL parser's own reading of it: a host in capitals or a default port (:443) would be
+  // written differently by the browser, and the policy names the origin as the browser does.
+  if (!originForm.test(origin) || new URL(origin).origin !== origin) {
+    throw new Error(
+      `VITE_API_ORIGIN must be an https origin alone, https://<host>[:port] in lower case, such as https://api.example.com: ${origin}`,
+    );
+  }
+  return `default-src 'self'; connect-src 'self' ${origin}`;
+}
+
+/** The meta tag that carries the policy, first in the built page's head. */
+export function contentSecurityPolicyTag(policy: string): HtmlTagDescriptor {
+  return {
+    tag: 'meta',
+    attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
+    injectTo: 'head-prepend',
+  };
+}
+
+/**
+ * The built page's Content-Security-Policy, as a meta tag at the top of `dist/index.html`'s head. Applied to the build
+ * alone: the dev server's HTML carries the React plugin's preamble, an inline script that `default-src 'self'` would
+ * block. A build without a valid `VITE_API_ORIGIN` fails before it starts, since a built page reads the API there and
+ * Vite would leave an unset value out without a word.
+ */
+export function contentSecurityPolicy(apiOrigin: string | undefined): Plugin {
   let policy = '';
   return {
     name: 'ppa-content-security-policy',
     apply: 'build',
     configResolved() {
-      const origin = (apiOrigin ?? '').replace(/\/$/, '');
-      if (!origin) {
-        throw new Error(
-          'VITE_API_ORIGIN is not set: a built page reads the API at that origin, such as https://api.example.com.',
-        );
-      }
-      let parsed: URL;
-      try {
-        parsed = new URL(origin);
-      } catch {
-        throw new Error(`VITE_API_ORIGIN is not a URL: ${origin}`);
-      }
-      // An origin alone, so the policy gets one source expression and nothing else of the value.
-      if (parsed.origin !== origin) {
-        throw new Error(`VITE_API_ORIGIN must be an origin alone, such as https://api.example.com: ${origin}`);
-      }
-      policy = `default-src 'self'; connect-src 'self' ${origin}`;
+      policy = contentSecurityPolicyFor(apiOrigin);
     },
     transformIndexHtml() {
-      return [
-        {
-          tag: 'meta',
-          attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
-          injectTo: 'head-prepend',
-        },
-      ];
+      return [contentSecurityPolicyTag(policy)];
     },
   };
 }
