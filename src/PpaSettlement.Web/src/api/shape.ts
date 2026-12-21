@@ -1,3 +1,4 @@
+import { isGuid } from '../routes/paths';
 import type { ApiRead } from './useApiRead';
 
 /** Whether a value from the API's JSON is what the page expects there. */
@@ -6,6 +7,11 @@ export type Check<T> = (value: unknown) => value is T;
 export const isText: Check<string> = (value) => typeof value === 'string';
 
 export const isNumber: Check<number> = (value) => typeof value === 'number';
+
+/** A record's id, a GUID: the page puts it in the path of a link. */
+export function isId(value: unknown): value is string {
+  return isText(value) && isGuid(value);
+}
 
 /** A date written `yyyy-MM-dd`. */
 export function isDate(value: unknown): value is string {

@@ -66,6 +66,7 @@ describe('the customers screen', () => {
   test.each([
     ['an object', { customers }],
     ['null', null],
+    ['an id that is not a GUID', [{ id: '../runs', code: 'C01', name: 'A' }]],
     ['a customer without a name', [{ id: '6f1d1c52-0d36-4c1e-9a43-1b2a3c4d5e60', code: 'C01' }]],
   ])('a 200 whose body is not the list, %s, shows the error state', async (_, body) => {
     fetchMock.mockResolvedValueOnce(answer(200, body));

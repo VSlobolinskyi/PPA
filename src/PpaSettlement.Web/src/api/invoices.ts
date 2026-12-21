@@ -1,4 +1,4 @@
-import { isDate, isListOf, isMonth, isNullOr, isNumber, isObject, isOneOf, isText, isUtcInstant } from './shape';
+import { isDate, isId, isListOf, isMonth, isNullOr, isNumber, isObject, isOneOf, isText, isUtcInstant } from './shape';
 
 /**
  * An invoice's status: a draft has no approval, an issued one has, and a superseded one is corrected by another issued
@@ -26,12 +26,12 @@ export interface CustomerInvoiceItem {
 /** Whether a body is a month's list of invoices. */
 export const isCustomerInvoiceList = isListOf(
   isObject<CustomerInvoiceItem>({
-    id: isText,
+    id: isId,
     number: isText,
     status: isInvoiceStatus,
     issueDate: isNullOr(isDate),
-    correctsInvoiceId: isNullOr(isText),
-    settlementRunId: isText,
+    correctsInvoiceId: isNullOr(isId),
+    settlementRunId: isId,
     createdAtUtc: isUtcInstant,
     totalYen: isNumber,
   }),
@@ -93,16 +93,16 @@ export interface InvoiceItem {
 
 /** Whether a body is an invoice. */
 export const isInvoice = isObject<InvoiceItem>({
-  id: isText,
-  customerId: isText,
+  id: isId,
+  customerId: isId,
   number: isText,
   status: isInvoiceStatus,
   issueDate: isNullOr(isDate),
   approval: isNullOr(isObject({ approvedBy: isText, approvedAtUtc: isUtcInstant })),
-  correctsInvoiceId: isNullOr(isText),
-  correctedByInvoiceId: isNullOr(isText),
+  correctsInvoiceId: isNullOr(isId),
+  correctedByInvoiceId: isNullOr(isId),
   billingMonth: isMonth,
-  settlementRunId: isText,
+  settlementRunId: isId,
   createdAtUtc: isUtcInstant,
   totalYen: isNumber,
   seller: isObject({ legalName: isText, registrationNumber: isText }),

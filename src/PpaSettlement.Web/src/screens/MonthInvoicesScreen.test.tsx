@@ -328,6 +328,8 @@ describe('what the screen cannot show', () => {
   test.each([
     ['an object', { invoices: [] }],
     ['null', null],
+    ['an id that is not a GUID', [{ ...second, id: '../runs' }]],
+    ["a corrected invoice's id that is not a GUID", [{ ...second, correctsInvoiceId: '../runs' }]],
     ['an invoice without its total', [{ ...second, totalYen: undefined }]],
     ['a status the page does not know', [{ ...second, status: 'void' }]],
     ['a date that is none', [{ ...second, issueDate: 'soon' }]],

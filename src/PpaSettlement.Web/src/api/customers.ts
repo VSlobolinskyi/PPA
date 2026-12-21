@@ -1,4 +1,4 @@
-import { isListOf, isObject, isText } from './shape';
+import { isId, isListOf, isObject, isText } from './shape';
 
 /** One customer, as `GET /t/{key}/customers` answers it, ordered by code. */
 export interface CustomerItem {
@@ -9,4 +9,4 @@ export interface CustomerItem {
 }
 
 /** Whether a body is the customers' list. */
-export const isCustomerList = isListOf(isObject<CustomerItem>({ id: isText, code: isText, name: isText }));
+export const isCustomerList = isListOf(isObject<CustomerItem>({ id: isId, code: isText, name: isText }));

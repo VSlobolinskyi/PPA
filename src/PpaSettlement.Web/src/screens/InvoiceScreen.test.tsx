@@ -271,6 +271,11 @@ describe('what the screen cannot show', () => {
   test.each([
     ['a list', [issued]],
     ['an invoice without its customer', { ...issued, customerId: undefined }],
+    ['an id that is not a GUID', { ...issued, id: '../runs' }],
+    ["a customer's id that is not a GUID", { ...issued, customerId: '../runs' }],
+    ["a run's id that is not a GUID", { ...issued, settlementRunId: `${runId}/..` }],
+    ["a corrected invoice's id that is not a GUID", { ...issued, correctsInvoiceId: '' }],
+    ["a correction's id that is not a GUID", { ...issued, correctedByInvoiceId: 'tenant-a-202611-C01-3' }],
     ['an invoice without its lines', { ...issued, lines: null }],
     ['a line of a kind the page does not know', { ...issued, lines: [{ ...ppaLine, kind: 'Fee' }] }],
     ['an approval time not marked UTC', { ...issued, approval: { approvedBy: 'A', approvedAtUtc: '2026-12-19T15:30:00' } }],
