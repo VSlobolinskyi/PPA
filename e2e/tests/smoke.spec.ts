@@ -33,7 +33,7 @@ test('the start screen opens, and tenant-a lists its customers from the API', as
   await fulfilled;
 
   const answer = await answered;
-  expect(answer.status()).toBe(201);
+  expect(answer.status()).toBe(200);
   const customers = (await answer.json()) as { code: string; name: string }[];
   expect(customers.length).toBeGreaterThan(0);
 
