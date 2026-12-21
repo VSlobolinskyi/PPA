@@ -14,10 +14,11 @@ and when; and its chain, the invoice it corrects and the issued invoice that cor
 each invoice with its status, its issue date once issued and the invoice it corrects.
 
 Live: the page, **https://ambitious-dune-0d7bcff00.6.azurestaticapps.net**, in English and Japanese, deployed from
-`main`. It lists each tenant's customers, `tenant-a`'s and `tenant-b`'s, which it reads from the API's
-`/t/{key}/customers`. The API answers at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, also deployed from
-`main`. Its database holds the seed's chain for each tenant: November 2026's invoice, issued and then superseded by
-its issued correction, with the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a customer's
+`main`. For each of two tenants, `tenant-a` and `tenant-b`, it shows the customers, a customer's invoices of a month,
+an invoice, and the settlement run the invoice prices, each read from the API's own route, the four named below. The
+API answers at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, also deployed from `main`. Its database holds
+the seed's chain for each tenant: November 2026's invoice, issued and then superseded by its issued correction, with
+the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a customer's
 `/t/tenant-a/customers/{id}/invoices?month=2026-11`, an invoice's `/t/tenant-a/invoices/{id}` and its run's
 `/t/tenant-a/runs/{id}`, each id from the answer before; `/health` reads no database. Each client address may send
 the data routes 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5). The free database
