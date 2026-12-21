@@ -392,9 +392,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   either way, since one address's 31st request is refused in both cases.
 
 **R6. Only the page's origin reads the data routes across origins.**
-- Rule: on the public deployment, the data routes answer a cross-origin request from one origin alone, the page's:
+- Rule: on the public deployment, the data routes allow a cross-origin read from one origin alone, the page's:
   `https://<the page's host>`, set at deploy from the Static Web Apps resource, with no trailing slash, and never a
-  wildcard. Where no origin is set, no origin is allowed.
+  wildcard. `Access-Control-Allow-Origin` names that origin and no other. Where no origin is set, no origin is
+  allowed.
   - The method allowed is `GET`.
   - `Retry-After` is exposed, so the page reads the wait on a 429 (rule R5) and a 503 (rule R4).
   - The CORS headers are on every answer of the data routes to the page's origin: 200, 404, 429 and 503 alike.
