@@ -16,7 +16,11 @@ describe('the formats, in English and in Japanese', () => {
     expect(ja.yen(0)).toBe('￥0');
   });
 
-  test('a unit price has 2 decimals', () => {
+  test('a unit price has at least 2 decimals, and up to the 4 it can hold', () => {
+    expect(en.unitPrice(18.405)).toBe('¥18.405');
+    expect(ja.unitPrice(18.405)).toBe('￥18.405');
+    expect(en.unitPrice(18.4055)).toBe('¥18.4055');
+    expect(ja.unitPrice(18.4055)).toBe('￥18.4055');
     expect(en.unitPrice(18.4)).toBe('¥18.40');
     expect(ja.unitPrice(18.4)).toBe('￥18.40');
     expect(en.unitPrice(24.85)).toBe('¥24.85');

@@ -4,7 +4,10 @@ import type { Language } from '../i18n';
 export interface Formats {
   /** Whole yen, such as an invoice's total. */
   yen(amount: number): string;
-  /** A price in yen for one kWh, with 2 decimals. */
+  /**
+   * A price in yen for one kWh, with 2 decimals, or up to the 4 a price can hold (SPEC.md section 2): never rounded, so
+   * a reader can work out a line's amount from it (rule M1).
+   */
   unitPrice(yenPerKwh: number): string;
   /** Whole Wh as kWh with 3 decimals, so no Wh is lost; the unit is the page's own text. */
   kwh(wh: number): string;
@@ -29,7 +32,7 @@ function formatsOf(language: Language): Formats {
     style: 'currency',
     currency: 'JPY',
     minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   });
   // A plain decimal: Intl's list of units has no kilowatt-hour.
   const kwh = new Intl.NumberFormat(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
