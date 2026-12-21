@@ -10,6 +10,18 @@ import { defineConfig } from 'vitest/config';
 const originForm = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 
 /**
+ * Whether the URL parser reads the value as an origin and writes it back unchanged; false where it cannot parse it,
+ * such as a port above 65535.
+ */
+function parsesAsItself(origin: string): boolean {
+  try {
+    return new URL(origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The built page's Content-Security-Policy for the API's origin, `VITE_API_ORIGIN`: its own origin for everything,
  * and the API's origin for its reads. One trailing `/` is dropped, as the page's client drops it. Throws, naming the
  * variable, when the value is unset or not an https origin alone in the form above.
@@ -23,7 +35,7 @@ export function contentSecurityPolicyFor(apiOrigin: string | undefined): string 
   }
   // The form first, then the URL parser's own reading of it: a host in capitals or a default port (:443) would be
   // written differently by the browser, and the policy names the origin as the browser does.
-  if (!originForm.test(origin) || new URL(origin).origin !== origin) {
+  if (!originForm.test(origin) || !parsesAsItself(origin)) {
     throw new Error(
       `VITE_API_ORIGIN must be an https origin alone, https://<host>[:port] in lower case, such as https://api.example.com: ${origin}`,
     );

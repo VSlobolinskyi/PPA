@@ -41,6 +41,7 @@ describe('contentSecurityPolicyFor', () => {
     ['a user name', 'https://user@api.example.com'],
     ['a host in capitals', 'https://API.example.com'],
     ['the default port', 'https://api.example.com:443'],
+    ['a port out of range', 'https://a:99999'],
   ])('fails, naming the variable, on %s', (_case, value) => {
     expect(() => contentSecurityPolicyFor(value)).toThrow('VITE_API_ORIGIN must be an https origin alone');
   });
