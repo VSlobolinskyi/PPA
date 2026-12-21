@@ -40,3 +40,8 @@ export function monthInvoicesPath(tenant: string, customerId: string, month: str
 export function invoicePath(tenant: string, invoiceId: string): string {
   return `/t/${tenant}/invoices/${invoiceId}`;
 }
+
+/** One settlement run. */
+export function runPath(tenant: string, runId: string): string {
+  return `/t/${tenant}/runs/${runId}`;
+}

@@ -232,6 +232,232 @@
   justify-items: start;
 }
 
+.invoice__breadcrumb {
+  margin-bottom: $spacing-05;
+  overflow-wrap: anywhere;
+}
+
+// The document's width, and its notices'.
+.invoice,
+.invoice__notice {
+  max-width: 55rem;
+}
+
+.invoice__notice {
+  inline-size: 100%;
+  margin-bottom: $spacing-05;
+}
+
+// Carbon sets a notice's title, text and children in one wrapping row; here each has its own line, the link last.
+.invoice__notice .#{$prefix}--actionable-notification__text-wrapper {
+  display: block;
+}
+
+.invoice__notice .page__link {
+  margin-block-start: $spacing-03;
+}
+
+.invoice {
+  @include type.type-style('body-compact-01');
+  padding: $spacing-07;
+}
+
+.invoice__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 2px solid $border-inverse;
+  gap: $spacing-05 $spacing-07;
+  padding-block-end: $spacing-06;
+}
+
+.invoice__label {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+
+.invoice__title {
+  @include type.type-style('heading-04');
+}
+
+// A Japanese invoice sets its title with space between the characters.
+.invoice__title:lang(ja) {
+  letter-spacing: 0.25em;
+}
+
+.invoice__facts {
+  display: grid;
+  gap: $spacing-02 $spacing-05;
+  grid-template-columns: auto auto;
+}
+
+.invoice__facts dt {
+  color: $text-secondary;
+  white-space: nowrap;
+}
+
+.invoice__facts dd {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.invoice__facts--approval {
+  grid-template-columns: auto 1fr;
+  margin-block-start: $spacing-03;
+}
+
+.invoice__facts--approval dd {
+  text-align: start;
+}
+
+.invoice__parties {
+  display: grid;
+  gap: $spacing-07;
+  grid-template-columns: 1fr 1fr;
+  overflow-wrap: anywhere;
+  padding-block: $spacing-06;
+}
+
+.invoice__party {
+  @include type.type-style('heading-compact-01');
+  margin-block-end: $spacing-02;
+}
+
+.invoice__buyer {
+  @include type.type-style('heading-03');
+  border-block-end: 1px solid $border-strong;
+  padding-block-end: $spacing-03;
+}
+
+.invoice__seller {
+  @include type.type-style('heading-compact-02');
+  margin-block-end: $spacing-03;
+}
+
+.invoice__due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-03 $spacing-05;
+  margin-block-end: $spacing-06;
+}
+
+.invoice__due-label {
+  @include type.type-style('heading-compact-01');
+}
+
+// The largest figure on the page.
+.invoice__due-amount {
+  @include type.type-style('heading-05');
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.invoice__lines {
+  min-width: 42rem;
+}
+
+.invoice__lines td {
+  padding-block: $spacing-04;
+  vertical-align: top;
+}
+
+.invoice__lines .invoice__site-start td {
+  border-block-start: 1px solid $border-strong;
+}
+
+.invoice__kind {
+  display: block;
+  color: $text-primary;
+  font-weight: 600;
+}
+
+.invoice__description {
+  @include type.type-style('label-01');
+  display: block;
+  color: $text-secondary;
+}
+
+.invoice__tax {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-05 $spacing-07;
+  margin-block-start: $spacing-06;
+}
+
+.invoice__rounding {
+  @include type.type-style('helper-text-01');
+  flex: 1 1 15rem;
+  max-width: 25rem;
+  color: $text-helper;
+}
+
+.invoice__tax-table {
+  flex: 0 1 22.5rem;
+  inline-size: 22.5rem;
+}
+
+.invoice__tax-table caption {
+  @include type.type-style('heading-compact-01');
+  padding-block-end: $spacing-03;
+  text-align: start;
+}
+
+.invoice__tax-table th,
+.invoice__tax-table td {
+  border-block-start: 1px solid $border-subtle;
+  padding-block: $spacing-03;
+  text-align: start;
+}
+
+.invoice__tax-table td {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.invoice__tax-table tfoot th,
+.invoice__tax-table tfoot td {
+  @include type.type-style('heading-compact-02');
+  border-block-start: 2px solid $border-inverse;
+}
+
+.invoice__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-block-start: 1px solid $border-subtle;
+  gap: $spacing-05 $spacing-07;
+  margin-block-start: $spacing-07;
+  padding-block-start: $spacing-05;
+}
+
+// On a phone the parties stack, and the facts line up at the left, so the Japanese period keeps to one line.
+@media (max-width: 41.98rem) {
+  .invoice {
+    padding: $spacing-05;
+  }
+
+  .invoice__facts {
+    column-gap: $spacing-04;
+    grid-template-columns: auto 1fr;
+  }
+
+  .invoice__facts dd {
+    text-align: start;
+  }
+
+  .invoice__parties {
+    gap: $spacing-06;
+    grid-template-columns: 1fr;
+  }
+}
+
 // A read's waiting, not-found and error states: as wide as the column, never wider.
 .read-state {
   max-width: 100%;

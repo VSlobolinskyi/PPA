@@ -12,6 +12,11 @@ export function isDate(value: unknown): value is string {
   return isText(value) && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
+/** A month written `yyyy-MM`. */
+export function isMonth(value: unknown): value is string {
+  return isText(value) && /^\d{4}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
 /** An instant in UTC, marked so by its `Z`: without the mark a browser would read it in the reader's own zone. */
 export function isUtcInstant(value: unknown): value is string {
   return isText(value) && /^\d{4}-\d{2}-\d{2}T.+Z$/.test(value) && !Number.isNaN(Date.parse(value));
