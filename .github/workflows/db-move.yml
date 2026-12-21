@@ -10,11 +10,12 @@
 # - retire: delete the target, refused while the app's connection setting names it. A deleted database can be
 #   restored from its backups for their retention, as a new, billed database (docs/deployment.md).
 #
-# It runs in the production environment and the deploy's concurrency group, so it never overlaps a deployment, and
-# signs in to Azure by OIDC as deploy.yml does. Nothing here holds a password: the databases are reached with the
-# deploy identity's Entra sign-in. Each condition a reviewer checks has its own plain line in the log: the preview's
-# counts and the new database's sku ("what-if counts:", "what-if: the new database"), the database as created ("new
-# database"), each table's comparison ("compare:"), the setting read back ("switch:") and the smoke test ("smoke:").
+# It runs in the production environment and holds the deploy's concurrency group for its whole run, as deploy.yml
+# does, so it never overlaps a deployment, and signs in to Azure by OIDC as deploy.yml does. Nothing here holds a
+# password: the databases are reached with the deploy identity's Entra sign-in. Each condition a reviewer checks has
+# its own plain line in the log: the preview's counts and the new database's sku ("what-if counts:", "what-if: the new
+# database"), the database as created ("new database"), each table's comparison ("compare:"), the setting read back
+# ("switch:") and the smoke test ("smoke:").
 name: db-move
 
 on:
@@ -32,6 +33,15 @@ on:
         description: "The database's name: a new one for move, an existing one for switch and retire"
         type: string
         required: true
+
+# deploy.yml's group, held for the whole run as deploy.yml holds it, so both workflows hold it at the same level: a
+# move waits for a running deployment, and a deployment for a running move. GitHub keeps one waiting: a move or a push
+# that starts waiting cancels the one already waiting, so dispatch a move when no deployment runs or waits ("Moving the
+# database", docs/deployment.md). The group is joined before the job's branch check, so a dispatch on another branch,
+# which moves nothing, takes a group of its own and never cancels a deployment of main waiting its turn.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy-production' || format('db-move-skipped-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -58,10 +68,6 @@ jobs:
   database:
     # Only main runs a move. The production environment admits main alone already.
     if: github.ref == 'refs/heads/main'
-    # deploy.yml's group: a move waits for a running deployment, and a deployment for a running move.
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment:
       name: production

@@ -4,6 +4,11 @@
 bin/
 obj/
 TestResults/
+dist/
+
+# Installed packages and interpreter caches
+node_modules/
+__pycache__/
 
 # Editors and IDEs
 .vs/

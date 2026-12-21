@@ -7,6 +7,8 @@
 !Directory.Build.props
 !Directory.Packages.props
 !src/
+# The page is built and hosted apart from the API's image: its sources and its node_modules stay out.
+src/PpaSettlement.Web/
 
 # Build output and local settings inside src/ stay out too.
 **/bin/
