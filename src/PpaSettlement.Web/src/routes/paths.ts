@@ -41,7 +41,7 @@ export function invoicePath(tenant: string, invoiceId: string): string {
   return `/t/${tenant}/invoices/${invoiceId}`;
 }
 
-/** One settlement run. */
+/** One settlement run. The API's own route reads the same, so this is also the read's path. */
 export function runPath(tenant: string, runId: string): string {
   return `/t/${tenant}/runs/${runId}`;
 }

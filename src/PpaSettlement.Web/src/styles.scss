@@ -4,6 +4,7 @@
 @use '@carbon/react' with (
   $font-path: '@ibm/plex'
 );
+@use '@carbon/react/scss/colors';
 @use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
@@ -128,13 +129,20 @@
   word-break: keep-all; // A Japanese header is not broken inside a word.
 }
 
-// Text that is never broken: a date in a table, or the bracket in a header.
+// Text that is never broken: a date or a short header in a table, or the bracket in a header.
 .page__whole {
   white-space: nowrap;
 }
 
 .#{$prefix}--data-table td.page__figure {
   white-space: nowrap;
+}
+
+// A header for a screen reader only is placed within its own column. Placed from further out, it would lie outside the
+// box that scrolls, and widen the page by the part of the table that is out of sight.
+.page__hidden-header {
+  position: relative;
+  display: block;
 }
 
 // A table wider than the screen scrolls in its own box, inside Carbon's wrapper. Where it is cut off at the right, a
@@ -522,6 +530,146 @@
     gap: $spacing-06;
     grid-template-columns: 1fr;
   }
+}
+
+// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes. The dark ones follow
+// the system's setting, as the page's theme does.
+.run {
+  --run-ppa: #{colors.$blue-60};
+  --run-topup: #{colors.$gray-40};
+  --run-surplus: #{colors.$blue-20};
+}
+
+@media (prefers-color-scheme: dark) {
+  .run {
+    --run-ppa: #{colors.$blue-50};
+    --run-topup: #{colors.$gray-60};
+    --run-surplus: #{colors.$blue-80};
+  }
+}
+
+.run__breadcrumb {
+  overflow-wrap: anywhere;
+}
+
+.run__title {
+  margin-block-end: $spacing-02;
+}
+
+.run__calculated {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+  margin-block-end: $spacing-06;
+  word-break: keep-all; // A Japanese date is never broken.
+  overflow-wrap: anywhere;
+}
+
+.run__totals {
+  display: grid;
+  gap: $spacing-05;
+  grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr));
+  margin-block-end: $spacing-05;
+}
+
+.run__total-label {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+
+.run__total {
+  @include type.type-style('heading-04');
+  font-variant-numeric: tabular-nums;
+  margin-block-start: $spacing-03;
+}
+
+.run__unit {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+}
+
+.run__split {
+  margin-block-end: $spacing-07;
+}
+
+.run__rule {
+  @include type.type-style('helper-text-01');
+  color: $text-helper;
+  margin-block-start: $spacing-03;
+}
+
+.run__legend {
+  @include type.type-style('label-01');
+  display: flex;
+  flex-wrap: wrap;
+  color: $text-secondary;
+  gap: $spacing-03 $spacing-05;
+  margin-block-end: $spacing-03;
+}
+
+.run__swatch {
+  display: inline-block;
+  block-size: $spacing-04;
+  inline-size: $spacing-04;
+  margin-inline-end: $spacing-03;
+  vertical-align: -1px;
+}
+
+.run__swatch--ppa {
+  background: var(--run-ppa);
+}
+
+.run__swatch--topup {
+  background: var(--run-topup);
+}
+
+.run__swatch--surplus {
+  background: var(--run-surplus);
+}
+
+.run__bar {
+  display: block;
+  block-size: $spacing-05;
+  inline-size: 100%;
+}
+
+.run__part--track {
+  fill: $layer-02;
+}
+
+.run__part--ppa {
+  fill: var(--run-ppa);
+}
+
+.run__part--topup {
+  fill: var(--run-topup);
+}
+
+.run__part--surplus {
+  fill: var(--run-surplus);
+}
+
+.run__sites-head {
+  display: grid;
+  background: $layer;
+  gap: $spacing-03;
+  padding: $spacing-05;
+}
+
+.run__sites-title {
+  @include type.type-style('heading-03');
+}
+
+.run__sites {
+  min-width: 35rem;
+}
+
+.run__sites .run__bar-cell {
+  inline-size: 36%;
+  vertical-align: middle;
+}
+
+.run__back {
+  margin-block-start: $spacing-06;
 }
 
 // A read's waiting, not-found and error states: as wide as the column, never wider.

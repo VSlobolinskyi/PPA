@@ -83,6 +83,21 @@ export const keys = [
   'invoice.jstTime',
   'invoice.run',
 
+  // A settlement run, from top to bottom.
+  'run.title',
+  'run.calculated',
+  'run.generation',
+  'run.allocated',
+  'run.surplus',
+  'run.splitBar',
+  'run.rule',
+  'run.bySite',
+  'run.consumption',
+  'run.ppaShare',
+  'run.topUp',
+  'run.siteBar',
+  'run.back',
+
   // Carbon's DataTable, its translateWithId ids.
   'table.expandAll',
   'table.collapseAll',
@@ -133,4 +148,7 @@ export const placeholders: Partial<Record<Key, readonly string[]>> = {
   'invoice.taxableAt': ['rate'],
   'invoice.taxAt': ['rate'],
   'invoice.jstTime': ['time'],
+  'run.calculated': ['month', 'time'],
+  'run.splitBar': ['allocated', 'surplus'],
+  'run.back': ['month'],
 };
