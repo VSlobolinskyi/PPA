@@ -40,9 +40,11 @@
   @include type.type-style('code-01');
 }
 
+// A key too long for the header is shortened in its tag, so the language switch always has its room.
 .page__tenant {
-  flex: none;
+  flex: 0 1 auto;
   align-self: center;
+  min-inline-size: 0;
 }
 
 // On a narrow phone the header has room for the tenant's key, not for the word before it, which a screen reader keeps.
@@ -61,6 +63,15 @@
 .page .#{$prefix}--header__name {
   flex: none;
   white-space: nowrap;
+}
+
+// Below 360 px, which is also a wider window zoomed in, one line has no room for the name: it wraps between its words.
+@media (max-width: 22.48rem) {
+  .page .#{$prefix}--header__name {
+    inline-size: min-content;
+    padding-inline: $spacing-03;
+    white-space: normal;
+  }
 }
 
 // The breadcrumb's steps follow one another and wrap at any width; below 672 px Carbon gives each a line of its own.
