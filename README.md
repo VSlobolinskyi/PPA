@@ -130,8 +130,11 @@ npm ci
 npm run lint
 npm run typecheck
 npm test
-npm run build
+VITE_API_ORIGIN=https://api.example.invalid npm run build
 ```
+
+The build writes the API's origin, `VITE_API_ORIGIN`, into the page and its Content-Security-Policy, and fails
+without it; `https://api.example.invalid` is CI's placeholder, which never resolves.
 
 `npm run dev` serves the page and forwards the API's routes to the origin in the environment variable
 `PPA_API_ORIGIN`.
