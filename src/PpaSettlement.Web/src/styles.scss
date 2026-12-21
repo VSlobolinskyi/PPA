@@ -1,0 +1,6 @@
+// Carbon's styles, compiled from its Sass sources with the page's build. Carbon's default font path starts with `~`,
+// webpack's prefix for a package, which Vite does not resolve; the package's own name resolves through node_modules,
+// so the build bundles the IBM Plex files the styles name.
+@use '@carbon/react' with (
+  $font-path: '@ibm/plex'
+);

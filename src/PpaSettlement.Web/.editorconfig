@@ -1,0 +1,5 @@
+# The page's own settings. The repository's .editorconfig still applies beneath them wherever this file says nothing.
+
+[*.{ts,tsx,js,mjs,json,scss,html}]
+indent_style = space
+indent_size = 2
