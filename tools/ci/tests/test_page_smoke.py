@@ -216,21 +216,22 @@ class PageSmokeTests(unittest.TestCase):
         self.assertIn(f"The page's / is built for {API_ORIGIN}: connect-src 'self' {API_ORIGIN}.", out)
 
     def test_page_built_for_another_origin_fails(self):
-        # A stale upload, or a build given another VITE_API_ORIGIN: the page answers 200, but not as this deploy built it.
+        # An upload built with another VITE_API_ORIGIN: the page answers 200, but is not built for this API origin.
         routes = page_routes()
         page = INDEX.replace(csp_meta(API_ORIGIN), csp_meta("https://api.example.invalid"))
         routes["/"] = [(200, NOINDEX, page)]
         routes[CUSTOMERS] = [(200, NOINDEX, page)]
-        self.assert_fails(f"The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not "
-                          f"name {API_ORIGIN} (it reads 'connect-src 'self' https://api.example.invalid').", routes=routes)
+        self.assert_fails(f"The page's / is not built for this API origin: its Content-Security-Policy's connect-src "
+                          f"does not name {API_ORIGIN} (it reads 'connect-src 'self' https://api.example.invalid').",
+                          routes=routes)
 
     def test_page_without_policy_fails(self):
         routes = page_routes()
         page = INDEX.replace(csp_meta(API_ORIGIN), "")
         routes["/"] = [(200, NOINDEX, page)]
         routes[CUSTOMERS] = [(200, NOINDEX, page)]
-        self.assert_fails(f"The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not "
-                          f"name {API_ORIGIN} (it reads 'none').", routes=routes)
+        self.assert_fails(f"The page's / is not built for this API origin: its Content-Security-Policy's connect-src "
+                          f"does not name {API_ORIGIN} (it reads 'none').", routes=routes)
 
     def test_origin_as_a_prefix_fails(self):
         # The origin must be a whole source expression: https://api.example.test.evil.invalid does not name it.
@@ -238,7 +239,7 @@ class PageSmokeTests(unittest.TestCase):
         page = INDEX.replace(csp_meta(API_ORIGIN), csp_meta(API_ORIGIN + ".evil.invalid"))
         routes["/"] = [(200, NOINDEX, page)]
         routes[CUSTOMERS] = [(200, NOINDEX, page)]
-        self.assert_fails("The page's / is not this deploy's build", routes=routes)
+        self.assert_fails("The page's / is not built for this API origin", routes=routes)
 
     def test_no_meta_tag_fails(self):
         routes = page_routes()

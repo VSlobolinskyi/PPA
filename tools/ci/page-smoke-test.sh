@@ -3,8 +3,9 @@
 # prints the page's URL first, so the deploy's log names it. A page just uploaded may not answer at once, so it asks for
 # the page's / until it answers 200: at most 15 tries, each cut off after 10 seconds, 10 seconds apart, so the wait
 # ends within 290 seconds, under five minutes, however the page answers. Then:
-# - / is this deploy's build: its Content-Security-Policy meta tag names the API's origin, https://$API_HOST, in
-#   connect-src, the origin deploy.yml builds the page with, so a page built for another origin fails;
+# - / is built for this API origin: its Content-Security-Policy meta tag names the API's origin, https://$API_HOST, in
+#   connect-src, the origin deploy.yml builds the page with, so a page built for another origin fails (an earlier
+#   upload built for the same origin passes: the check cannot tell it from this run's);
 # - / carries X-Robots-Tag: noindex and the page's noindex meta tag;
 # - /robots.txt disallows everything;
 # - a deep link, /t/tenant-a/customers, answers 200 with the same HTML as /, which the configuration's fallback serves;
@@ -12,7 +13,9 @@
 #   it and Retry-After among Access-Control-Expose-Headers;
 # - the same route, asked with another origin, answers 200 with no Access-Control-Allow-Origin.
 # The API's database may be waking up: a 503 is waited out once, for its Retry-After, then the request is sent again.
-# Any other answer fails with a line naming the check, never a body.
+# Any other answer fails with a line naming the check. Of the answers it prints the statuses, the page's X-Robots-Tag,
+# the API's CORS headers and, of the page's HTML, only the connect-src directive of its Content-Security-Policy; no
+# other part of a body.
 #
 # Data requests to the API: 2, or 4 if both answer 503 at first. SPEC.md's rule R5 limits one client address to 30
 # data requests in 60 seconds. The page's requests are not the API's.
@@ -71,8 +74,8 @@ policy="$(grep -io '<meta http-equiv="Content-Security-Policy" content="[^"]*"' 
   sed 's/^.*content="//; s/"$//; s/&#39;/'"'"'/g; s/&#x27;/'"'"'/g; s/&amp;/\&/g' || true)"
 connect="$(tr ';' '\n' <<< "$policy" | sed 's/^ *//; s/ *$//' | grep -i '^connect-src ' | head -n 1 || true)"
 if [[ " $connect " != *" $api_origin "* ]]; then
-  echo "::error::The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not name" \
-    "$api_origin (it reads '${connect:-none}')."
+  echo "::error::The page's / is not built for this API origin: its Content-Security-Policy's connect-src" \
+    "does not name $api_origin (it reads '${connect:-none}')."
   exit 1
 fi
 echo "The page's / is built for $api_origin: $connect."
