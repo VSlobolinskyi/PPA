@@ -1,0 +1,70 @@
+import type { Language } from '../i18n';
+
+/** The page's figures and dates as one language writes them. Every value comes as the API answers it. */
+export interface Formats {
+  /** Whole yen, such as an invoice's total. */
+  yen(amount: number): string;
+  /** A price in yen for one kWh, with 2 decimals. */
+  unitPrice(yenPerKwh: number): string;
+  /** Whole Wh as kWh with 3 decimals, so no Wh is lost; the unit is the page's own text. */
+  kwh(wh: number): string;
+  /** A tax rate given as a whole number of percent: 10 is 10%. */
+  taxRate(percent: number): string;
+  /** A calendar date written `yyyy-MM-dd`. */
+  date(date: string): string;
+  /** A billing month written `yyyy-MM`. */
+  month(month: string): string;
+  /** The days from one `yyyy-MM-dd` date to another, both included. */
+  period(from: string, to: string): string;
+  /** A UTC instant as its date and time in Japan; the label JST is the page's own text. */
+  jstTime(instant: string): string;
+}
+
+const locales: Record<Language, string> = { en: 'en', ja: 'ja-JP' };
+
+function formatsOf(language: Language): Formats {
+  const locale = locales[language];
+  const yen = new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY' });
+  const unitPrice = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'JPY',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  // A plain decimal: Intl's list of units has no kilowatt-hour.
+  const kwh = new Intl.NumberFormat(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const percent = new Intl.NumberFormat(locale, { style: 'percent' });
+  // A date with no time parses as midnight UTC, so it is formatted in UTC too: its day never moves with the reader's
+  // own time zone.
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' });
+  const month = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' });
+  // Field by field, not `timeStyle`, whose Japanese form drops the hour's leading zero (0:30).
+  const jstTime = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Asia/Tokyo',
+  });
+
+  return {
+    yen: (amount) => yen.format(amount),
+    unitPrice: (yenPerKwh) => unitPrice.format(yenPerKwh),
+    kwh: (wh) => kwh.format(wh / 1000),
+    taxRate: (value) => percent.format(value / 100),
+    date: (value) => date.format(new Date(value)),
+    month: (value) => month.format(new Date(value)),
+    // English takes Intl's own range, which names the month and the year once. Intl's Japanese range turns the dates
+    // into 2026/11/01 form, unlike every other date on the page, so there the two long dates are joined.
+    period: (from, to) =>
+      language === 'ja'
+        ? `${date.format(new Date(from))}～${date.format(new Date(to))}`
+        : date.formatRange(new Date(from), new Date(to)),
+    jstTime: (instant) => jstTime.format(new Date(instant)),
+  };
+}
+
+/** Each language's formats, made once. */
+export const formats: Record<Language, Formats> = { en: formatsOf('en'), ja: formatsOf('ja') };
