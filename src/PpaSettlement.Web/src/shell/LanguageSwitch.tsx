@@ -1,6 +1,6 @@
 import { ContentSwitcher, Switch } from '@carbon/react';
 import { useTranslation } from 'react-i18next';
-import { languages, type Language } from '../i18n';
+import { chooseLanguage, languages, type Language } from '../i18n';
 import { languageLabels } from './constants';
 
 function isLanguage(value: unknown): value is Language {
@@ -9,7 +9,7 @@ function isLanguage(value: unknown): value is Language {
 
 /**
  * The switch between English and Japanese. It changes the language at once: what is on screen renders again in the
- * other language, with no reload and no new request.
+ * other language, with no reload and no new request. The choice is kept for the next visit.
  */
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation();
@@ -23,7 +23,7 @@ export function LanguageSwitch() {
       selectedIndex={selectedIndex}
       onChange={({ name }) => {
         if (isLanguage(name)) {
-          void i18n.changeLanguage(name);
+          void chooseLanguage(name);
         }
       }}
     >

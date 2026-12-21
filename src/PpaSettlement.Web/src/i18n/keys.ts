@@ -36,10 +36,29 @@ export const keys = [
   'table.selectRow',
   'table.unselectRow',
 
-  // Not found: an unknown path.
+  // Not found: an unknown path, or a tenant or record the API does not know.
   'notFound.title',
   'notFound.body',
   'notFound.back',
+
+  // The states of a read: loading, the database waking up, the rate limit, an error.
+  'state.loading',
+  'state.loadingIcon',
+  'state.waking.title',
+  'state.waking.body',
+  'state.waking.retrying',
+  'state.waking.paused',
+  'state.limited.title',
+  'state.limited.body',
+  'state.limited.waiting',
+  'state.error.title',
+  'state.error.body',
+  'state.error.retry',
+
+  // Carbon's InlineNotification, its statusIconDescription for each kind.
+  'state.icon.info',
+  'state.icon.warning',
+  'state.icon.error',
 ] as const;
 
 /** One text key of the page. */

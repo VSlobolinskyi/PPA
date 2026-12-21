@@ -25,5 +25,20 @@
   "table.unselectRow": "table.unselectRow",
   "notFound.title": "notFound.title",
   "notFound.body": "notFound.body",
-  "notFound.back": "notFound.back"
+  "notFound.back": "notFound.back",
+  "state.loading": "state.loading",
+  "state.loadingIcon": "state.loadingIcon",
+  "state.waking.title": "state.waking.title",
+  "state.waking.body": "state.waking.body",
+  "state.waking.retrying": "state.waking.retrying",
+  "state.waking.paused": "state.waking.paused",
+  "state.limited.title": "state.limited.title",
+  "state.limited.body": "state.limited.body",
+  "state.limited.waiting": "state.limited.waiting",
+  "state.error.title": "state.error.title",
+  "state.error.body": "state.error.body",
+  "state.error.retry": "state.error.retry",
+  "state.icon.info": "state.icon.info",
+  "state.icon.warning": "state.icon.warning",
+  "state.icon.error": "state.icon.error"
 }

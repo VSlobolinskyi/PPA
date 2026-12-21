@@ -31,7 +31,7 @@ export async function showPayloads(language: Language): Promise<void> {
 
 /** Shows the path the router is at, so a test can see where a link or a redirect went. */
 function PathProbe() {
-  return <output data-testid="path">{useLocation().pathname}</output>;
+  return <div data-testid="path">{useLocation().pathname}</div>;
 }
 
 /** Renders the page's routes at `path`, in memory, with the path shown beside them. */

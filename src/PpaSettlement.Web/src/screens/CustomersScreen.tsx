@@ -16,7 +16,8 @@ import type { CustomerItem } from '../api/customers';
 import { useApiRead } from '../api/useApiRead';
 import { translateTableId } from '../shell/carbonText';
 import { Page } from '../shell/Page';
-import { NotFoundScreen } from './NotFound';
+import { NotFoundNotice, NotFoundScreen } from './NotFound';
+import { ReadStates } from './ReadStates';
 
 /** A tenant's key as a path segment can hold it: letters, digits, `-` and `_`. Anything else is no tenant. */
 const tenantKeyPattern = /^[A-Za-z0-9_-]+$/;
@@ -30,7 +31,15 @@ export function CustomersScreen() {
 function TenantCustomers({ tenant }: { tenant: string }) {
   const { t } = useTranslation();
   const read = useApiRead<CustomerItem[]>(`/t/${tenant}/customers`);
-  const { state } = read;
+
+  // A tenant the API does not know is not found: the page names it nowhere, the header's Tag included.
+  if (read.state.kind === 'notFound') {
+    return (
+      <Page>
+        <NotFoundNotice />
+      </Page>
+    );
+  }
 
   return (
     <Page tenant={tenant}>
@@ -43,7 +52,7 @@ function TenantCustomers({ tenant }: { tenant: string }) {
       <h1 id="customers-title" className="page__title">
         {t('customers.title')}
       </h1>
-      {state.kind === 'ok' && <CustomersTable customers={state.body} />}
+      <ReadStates read={read}>{(customers) => <CustomersTable customers={customers} />}</ReadStates>
     </Page>
   );
 }

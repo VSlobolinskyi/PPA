@@ -33,7 +33,7 @@ describe('the customers screen', () => {
     fetchMock.mockResolvedValueOnce(answer(200, customers));
 
     renderAt('/t/tenant-a/customers');
-    await screen.findByRole('table');
+    await screen.findByRole('table', { name: 'customers.title' });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/t/tenant-a/customers');
@@ -54,7 +54,7 @@ describe('the customers screen', () => {
     fetchMock.mockResolvedValueOnce(answer(200, customers));
 
     renderAt('/t/tenant-a/customers');
-    await screen.findByRole('table');
+    await screen.findByRole('table', { name: 'customers.title' });
 
     expect(within(screen.getByRole('banner')).getByText('tenant-a')).toBeTruthy();
     const breadcrumb = screen.getByRole('navigation', { name: 'customers.breadcrumb' });
@@ -67,9 +67,9 @@ describe('the customers screen', () => {
     fetchMock.mockResolvedValueOnce(answer(200, []));
 
     renderAt('/t/tenant-b/customers');
-    await screen.findByRole('table');
+    const table = await screen.findByRole('table', { name: 'customers.title' });
 
-    expect(within(screen.getByRole('table')).getByText('customers.empty')).toBeTruthy();
+    expect(within(table).getByText('customers.empty')).toBeTruthy();
   });
 
   test('a path segment that cannot be a tenant key is not found, with no request', async () => {
