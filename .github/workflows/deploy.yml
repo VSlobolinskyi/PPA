@@ -1,13 +1,18 @@
 # The deployment: every push to `main` (a release or a hotfix, CONTRIBUTING.md, "Branches") takes that commit to the
-# one production environment. One job, in the `production` environment, so it signs in to Azure by OIDC as
+# one production environment, in three jobs. The two that sign in to Azure, `deploy` and `deploy-page`, run in the
+# `production` environment, so each signs in by OIDC as
 # `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, the subject of the deploy identity's federated
-# credential. That is GitHub's immutable subject form, which this repository issues (its OIDC subject setting
-# `use_immutable_subject`); a credential naming the classic `repo:<owner>/<repo>:environment:production` is refused at
-# the sign-in. It builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations,
-# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Then it
-# builds the page, uploads it to its Static Web App and checks the page and the API's answer to its origin. Nothing
-# here holds a password: the database is reached with the deploy identity's Entra sign-in, GHCR with the run's own
-# GITHUB_TOKEN, and the page's upload with its deployment token, which the deploy identity reads at run time and the
+# credential. That is GitHub's immutable subject form, which this
+# repository issues (its OIDC subject setting `use_immutable_subject`); a credential naming the classic
+# `repo:<owner>/<repo>:environment:production` is refused at the sign-in.
+# - `deploy` builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations, makes
+#   the app's database user, runs the seed job, moves the app to the new image and checks the live URL.
+# - `build-page` builds the page for the API's origin, with read access to the repository alone, and keeps dist/ as an
+#   artifact of the run.
+# - `deploy-page` reads the page's deployment token, uploads dist/ to its Static Web App and checks the page and the
+#   API's answer to its origin.
+# Nothing here holds a password: the database is reached with the deploy identity's Entra sign-in, GHCR with the run's
+# own GITHUB_TOKEN, and the page's upload with its deployment token, which the deploy identity reads at run time and the
 # log masks.
 name: deploy
 
@@ -56,6 +61,11 @@ jobs:
       # Pushing the image to GHCR.
       packages: write
     timeout-minutes: 60
+    # The host names the page's jobs need, from the infrastructure step. None holds a secret, so GitHub passes them on.
+    outputs:
+      api-host: ${{ steps.infra.outputs.host }}
+      page-name: ${{ steps.infra.outputs.page-name }}
+      page-host: ${{ steps.infra.outputs.page-host }}
     steps:
       # The four Azure ids are the production environment's secrets, not its variables: this repository's logs are
       # public, a variable's value is printed in clear in each step header that names it, and the preview and the
@@ -536,8 +546,27 @@ jobs:
           EXPECT_COMMIT: ${{ github.sha }}
         run: bash tools/ci/smoke-test.sh
 
-      # The page's steps run after the API's smoke test, so the API already answers the page's origin, which the
-      # infrastructure step set as its Cors__PageOrigin, before the new page is live.
+  # The page is built in a job of its own, after the API's smoke test, so the API already answers the page's origin,
+  # which the infrastructure step set as its Cors__PageOrigin, before the new page is live. The page's packages and
+  # their install scripts run here with the repository's read access alone: no OIDC token, no Azure sign-in, no
+  # environment and none of its secrets. The built dist/ goes to the next job as an artifact of this run, kept one day.
+  # A skipped deploy job (a run by hand on another branch) skips this job and the next.
+  build-page:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/PpaSettlement.Web
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -548,17 +577,56 @@ jobs:
       # Content-Security-Policy. Carbon's packages run IBM's telemetry at install time; the install's environment turns
       # it off.
       - name: Build the page
-        working-directory: src/PpaSettlement.Web
         env:
           IBM_TELEMETRY_DISABLED: "true"
-          VITE_API_ORIGIN: https://${{ steps.infra.outputs.host }}
+          VITE_API_ORIGIN: https://${{ needs.deploy.outputs.api-host }}
         run: |
           npm ci
           npm run build
 
-      # The first sign-in's OIDC token has expired by now, as for the database steps: a third sign-in gives the token
-      # step a fresh one.
-      - name: Sign in to Azure again for the page's token
+      - name: Keep the built page for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: src/PpaSettlement.Web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The page's upload: in the production environment, since reading the page's deployment token needs the deploy
+  # identity, whose federated credential trusts this environment's subject, the same as the deploy job's. The
+  # environment has no required reviewer, so the job asks no approval; GitHub records it as a deployment of its own,
+  # at the page's URL. It joins the deploy job's concurrency group, which the database move shares too, so one of them
+  # runs at a time, never cancelled half-way. As with two deploy jobs, a job that waits in the group is replaced by one
+  # queued after it: the newer push's page is the one uploaded.
+  deploy-page:
+    needs: [deploy, build-page]
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://${{ needs.deploy.outputs.page-host }}
+    permissions:
+      # The OIDC token azure/login exchanges for an Azure token, to read the page's deployment token.
+      id-token: write
+      contents: read
+    timeout-minutes: 20
+    steps:
+      # The repository for the page's smoke test, tools/ci/page-smoke-test.sh.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the built page
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: src/PpaSettlement.Web/dist
+
+      # A fresh sign-in, in this job, for the token step.
+      - name: Sign in to Azure for the page's token
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -573,7 +641,7 @@ jobs:
       - name: Read the page's deployment token
         id: page-token
         env:
-          PAGE_NAME: ${{ steps.infra.outputs.page-name }}
+          PAGE_NAME: ${{ needs.deploy.outputs.page-name }}
         run: |
           # A failed read leaves the token empty, so the sign-out below runs before the step fails on it.
           token="$(az staticwebapp secrets list --name "$PAGE_NAME" --resource-group "$RESOURCE_GROUP" \
@@ -586,7 +654,7 @@ jobs:
           fi
           echo "token=$token" >> "$GITHUB_OUTPUT"
 
-      # The deploy action uploads the built page, staticwebapp.config.json and robots.txt among it, as the build put
+      # The deploy action uploads the built page, staticwebapp.config.json and robots.txt among it, as the build job put
       # them in dist/, and builds nothing itself.
       - name: Deploy the page
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
@@ -601,6 +669,6 @@ jobs:
       # deep link, and the API's CORS answer to the page's origin and to another one (tools/ci/page-smoke-test.sh).
       - name: Smoke test the page
         env:
-          PAGE_HOST: ${{ steps.infra.outputs.page-host }}
-          API_HOST: ${{ steps.infra.outputs.host }}
+          PAGE_HOST: ${{ needs.deploy.outputs.page-host }}
+          API_HOST: ${{ needs.deploy.outputs.api-host }}
         run: bash tools/ci/page-smoke-test.sh

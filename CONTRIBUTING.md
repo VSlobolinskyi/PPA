@@ -204,7 +204,9 @@ only, named last. How this repository does it today:
   restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
   not hold. `nuget.config` takes packages from nuget.org only.
 - **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
-  commit SHA, its version in a comment. `Azure/static-web-apps-deploy`, which uploads the page, is pinned by SHA too,
+  commit SHA, its version in a comment. The deploy's page jobs hand the built page from one job to the next with
+  GitHub's own `actions/upload-artifact` (v7.0.2) and `actions/download-artifact` (v8.0.2), tier 1, each pinned the
+  same way. `Azure/static-web-apps-deploy`, which uploads the page, is pinned by SHA too,
   but it is a container action whose `Dockerfile` starts `FROM mcr.microsoft.com/appsvc/staticappsclient:stable`, a
   moving tag of Microsoft's image (tier 1) that the SHA does not fix. That image is the one unpinned image, accepted:
   the action's SHA cannot pin the image it pulls, and running the image without the action is undocumented.

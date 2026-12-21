@@ -391,10 +391,13 @@ On GitHub:
 
 ## What a deploy runs
 
-`deploy.yml` runs on every push to `main` and by hand on `main`, one deployment at a time, in one job in the
-`production` environment. A push to `main` is either a release, the tested `integration` branch promoted, or a hotfix,
-a fix branched from `main` and merged straight back (`CONTRIBUTING.md`, "Branches"). Nothing in the workflow holds a
-password. In order:
+`deploy.yml` runs on every push to `main` and by hand on `main`, one deployment at a time, in three jobs: `deploy`, the
+API's steps 1 to 9, in the `production` environment; `build-page`, the page's build, step 10, with read access to the
+repository alone and in no environment; and `deploy-page`, steps 11 to 13, in the `production` environment again. The
+two jobs in the environment share one concurrency group with the database move; the environment asks no approval, and
+GitHub records each as a deployment, the API's and the page's. A push to `main` is either a release, the tested
+`integration` branch promoted, or a hotfix, a fix branched from `main` and merged straight back (`CONTRIBUTING.md`,
+"Branches"). Nothing in the workflow holds a password. In order:
 
 1. Checks the environment's values are set.
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
@@ -471,28 +474,34 @@ password. In order:
    image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's reason, not a
    measurement. Measured, the first `/health` waited 22 seconds ("The cold start").
 
-The page's steps follow, after the API's smoke test, so the API already answers the page's origin when the new page
-goes live:
+The page's jobs follow, after the API's smoke test, so the API already answers the page's origin when the new page
+goes live. The `deploy` job hands them the web app's host name and the page's name and host name as its outputs:
 
-10. Sets up Node at the version `src/PpaSettlement.Web/.nvmrc` names, and builds the page in `src/PpaSettlement.Web`
-    (`npm ci`, then `npm run build`) with `IBM_TELEMETRY_DISABLED=true` and `VITE_API_ORIGIN` set to the web app's
-    origin, which the built page reads the API at and its Content-Security-Policy names.
-11. Signs in to Azure again, since the first sign-in's OIDC token has expired by then, and reads the page's deployment
-    token with `az staticwebapp secrets list`. The same step masks it in the log before anything else is done with it,
-    and passes it to the next step alone; it is never stored. Then it signs the Azure CLI out, since no later step
-    needs Azure, so the deploy action's container runs with no signed-in Azure CLI session on the runner.
+10. `build-page`: checks out the commit, sets up Node at the version `src/PpaSettlement.Web/.nvmrc` names, and builds
+    the page in `src/PpaSettlement.Web` (`npm ci`, then `npm run build`) with `IBM_TELEMETRY_DISABLED=true` and
+    `VITE_API_ORIGIN` set to the web app's origin, which the built page reads the API at and its
+    Content-Security-Policy names. The page's packages and their install scripts run with the repository's read access
+    alone: no OIDC token, no Azure sign-in and none of the environment's secrets. It keeps `dist/` as the run's artifact
+    `page` (`actions/upload-artifact`, kept one day, failing when the folder is empty).
+11. `deploy-page`: checks out the commit for the smoke test's script, fetches the artifact into
+    `src/PpaSettlement.Web/dist` (`actions/download-artifact`), signs in to Azure by OIDC, and reads the page's
+    deployment token with `az staticwebapp secrets list`. The same step masks it in the log before anything else is
+    done with it, and passes it to the next step alone; it is never stored. Then it signs the Azure CLI out, since no
+    later step needs Azure, so the deploy action's container runs with no signed-in Azure CLI session on the runner.
 12. Uploads `src/PpaSettlement.Web/dist`, the built page with its `staticwebapp.config.json` and `robots.txt`, with
     `Azure/static-web-apps-deploy`, which builds nothing itself (`skip_app_build`).
 13. Smoke-tests the page (`tools/ci/page-smoke-test.sh`). Its first line names the page's URL,
     `The page is at https://<host>`. It asks for the page's `/` until it answers 200, at most 15 tries, each cut off
-    after 10 seconds, 10 seconds apart, so the wait ends within 290 seconds. Then it checks that `/` is this deploy's
-    build, its Content-Security-Policy meta tag naming the web app's origin in `connect-src`, that `/` carries
+    after 10 seconds, 10 seconds apart, so the wait ends within 290 seconds. Then it checks that `/` is built for this
+    API origin, its Content-Security-Policy meta tag naming the web app's origin in `connect-src`, that `/` carries
     `X-Robots-Tag: noindex` and the `noindex` meta tag, that `/robots.txt` answers `Disallow: /`, and that a
     deep link, `/t/tenant-a/customers`, answers 200 with the same HTML as `/`. Then it asks the API's
     `/t/tenant-a/customers` with the page's origin, which must answer 200 with `Access-Control-Allow-Origin` equal to
     it and `Retry-After` in `Access-Control-Expose-Headers`, and with `https://example.invalid`, which must answer 200
     with no `Access-Control-Allow-Origin`. A 503 is waited out once, for its `Retry-After`, and sent again: 2 data
-    requests, 4 at most. Any other answer fails the step with a line naming the check, never a body.
+    requests, 4 at most. Any other answer fails the step with a line naming the check. Of the answers it prints the
+    statuses, the page's `X-Robots-Tag`, the API's CORS headers and, of the page's HTML, only the `connect-src`
+    directive of its Content-Security-Policy; no other part of a body.
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
@@ -504,7 +513,8 @@ one the app uses, migrated, filled by the copy job (`src/PpaSettlement.Move`), w
 sides, and the app is switched to it and checked. The old database stays until a second run retires it. All of it is
 `.github/workflows/db-move.yml`, dispatched by hand on `main`, in the `production` environment and in the deploy's
 concurrency group (GitHub runs one job of the group at a time and holds the other until it ends), so a move and a deploy
-never run at once.
+never run at once: the group holds the deploy's `deploy` and `deploy-page` jobs (the page's build, `build-page`, needs
+no Azure and is not in it).
 
 **When.** To replace the database the app uses with a fresh free-tier one holding the same data: a database that is
 damaged or set up wrongly, or to show the move itself. Once built, the way back from the paid profile would be a move
