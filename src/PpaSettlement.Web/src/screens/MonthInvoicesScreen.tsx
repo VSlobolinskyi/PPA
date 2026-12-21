@@ -148,7 +148,7 @@ function InvoicesTable({ tenant, month, invoices }: InvoicesTableProps) {
       columns={[
         { key: 'number', header: t('invoices.number') },
         { key: 'status', header: t('invoices.status') },
-        { key: 'issueDate', header: t('invoices.issueDate') },
+        { key: 'issueDate', header: t('invoices.issueDate'), className: 'page__whole' },
         { key: 'chain', header: t('invoices.chain') },
         { key: 'total', header: t('invoices.total'), className: 'page__figure' },
       ]}

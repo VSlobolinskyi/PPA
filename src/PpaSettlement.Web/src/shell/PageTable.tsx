@@ -39,6 +39,15 @@ export interface PageTableProps<K extends string> {
   children?: ReactNode;
 }
 
+/** A header's words, where a Japanese bracket's part stays whole: a header too long for one line breaks before it. */
+function HeaderText({ text }: { text: string }) {
+  return text.split(/(?=（)/).map((part) => (
+    <span key={part} className={part.startsWith('（') ? 'page__whole' : undefined}>
+      {part}
+    </span>
+  ));
+}
+
 /** A table of the page: Carbon's DataTable, in a box that scrolls on its own when the screen is narrower. */
 export function PageTable<K extends string>({
   labelledBy,
@@ -69,7 +78,7 @@ export function PageTable<K extends string>({
                     const { key, ...headerProps } = getHeaderProps({ header });
                     return (
                       <TableHeader key={key} {...headerProps} className={columnClass.get(header.key)}>
-                        {header.header}
+                        <HeaderText text={String(header.header)} />
                       </TableHeader>
                     );
                   })}
