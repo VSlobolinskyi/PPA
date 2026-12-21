@@ -3,14 +3,22 @@ import { useTranslation } from 'react-i18next';
 import { afterEach, describe, expect, test } from 'vitest';
 import i18n, { payloads, type Language } from '.';
 import { showPayloads } from '../test/page';
-import { keys, type Key } from './keys';
+import { keys, placeholders, type Key } from './keys';
 
 afterEach(async () => {
   cleanup();
   await showPayloads('en');
 });
 
-/** What is wrong with one language's payload against keys.ts: keys missing or extra, values empty or still a key. */
+/** The names of the values a text takes, in order of name: each written `{{name}}`. */
+function placeholdersIn(text: unknown): string[] {
+  return [...String(text).matchAll(/\{\{(.*?)\}\}/g)].map(([, name = '']) => name).sort();
+}
+
+/**
+ * What is wrong with one language's payload against keys.ts: keys missing or extra, values empty or still a key, and
+ * values that do not hold exactly their key's placeholders.
+ */
 function payloadFaults(language: Language) {
   const payload: Record<string, unknown> = payloads[language];
   const listed = new Set<string>(keys);
@@ -19,20 +27,23 @@ function payloadFaults(language: Language) {
     extra: Object.keys(payload).filter((key) => !listed.has(key)),
     empty: keys.filter((key) => typeof payload[key] !== 'string' || payload[key].trim() === ''),
     equalToKey: keys.filter((key) => payload[key] === key),
+    placeholders: keys.filter(
+      (key) => placeholdersIn(payload[key]).join() !== [...(placeholders[key] ?? [])].sort().join(),
+    ),
   };
 }
 
-const noFaults = { missing: [], extra: [], empty: [], equalToKey: [] };
+const noFaults = { missing: [], extra: [], empty: [], equalToKey: [], placeholders: [] };
 
 test('keys.ts names each key once', () => {
   expect(new Set(keys).size).toBe(keys.length);
 });
 
-test('en.json holds exactly the keys of keys.ts, none empty and none equal to its key', () => {
+test('en.json holds exactly the keys of keys.ts, none empty or equal to its key, each with its placeholders', () => {
   expect(payloadFaults('en'), 'en.json against keys.ts').toEqual(noFaults);
 });
 
-test('ja.json holds exactly the keys of keys.ts, none empty and none equal to its key', () => {
+test('ja.json holds exactly the keys of keys.ts, none empty or equal to its key, each with its placeholders', () => {
   expect(payloadFaults('ja'), 'ja.json against keys.ts').toEqual(noFaults);
 });
 

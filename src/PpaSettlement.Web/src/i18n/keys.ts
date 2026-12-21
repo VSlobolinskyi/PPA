@@ -24,7 +24,64 @@ export const keys = [
   'customers.title',
   'customers.code',
   'customers.name',
+  'customers.invoices',
+  'customers.invoicesLink',
   'customers.empty',
+
+  // A customer's invoices of a month.
+  'invoices.title',
+  'invoices.howCorrectionsWork',
+  'invoices.previousMonth',
+  'invoices.nextMonth',
+  'invoices.number',
+  'invoices.status',
+  'invoices.issueDate',
+  'invoices.chain',
+  'invoices.total',
+  'invoices.corrects',
+  'invoices.supersededBy',
+  'invoices.empty',
+
+  // An invoice's status, on its Tags.
+  'invoiceStatus.draft',
+  'invoiceStatus.issued',
+  'invoiceStatus.superseded',
+  'invoiceStatus.current',
+
+  // An invoice: the notices on its correction chain, then the document from top to bottom.
+  'invoice.correction.title',
+  'invoice.correction.body',
+  'invoice.correction.link',
+  'invoice.superseded.title',
+  'invoice.superseded.body',
+  'invoice.superseded.link',
+  'invoice.qualified',
+  'invoice.title',
+  'invoice.period',
+  'invoice.billedTo',
+  'invoice.buyerName',
+  'invoice.from',
+  'invoice.registrationNumber',
+  'invoice.amountDue',
+  'invoice.lines',
+  'invoice.site',
+  'invoice.item',
+  'invoice.kindPpa',
+  'invoice.kindTopUp',
+  'invoice.energy',
+  'invoice.unitPrice',
+  'invoice.taxRate',
+  'invoice.amount',
+  'invoice.rounding',
+  'invoice.byTaxRate',
+  'invoice.taxableAt',
+  'invoice.taxAt',
+  'invoice.total',
+  'invoice.approval',
+  'invoice.approvedBy',
+  'invoice.approvedAt',
+  'invoice.jstTime',
+  'invoice.run',
 
   // Carbon's DataTable, its translateWithId ids.
   'table.expandAll',
@@ -63,3 +120,17 @@ export const keys = [
 
 /** One text key of the page. */
 export type Key = (typeof keys)[number];
+
+/**
+ * The values each text takes, written `{{name}}` in it, for the keys that take any. Both languages' texts must hold
+ * exactly these (the parity tests), so no text loses a number or a month.
+ */
+export const placeholders: Partial<Record<Key, readonly string[]>> = {
+  'invoices.corrects': ['number'],
+  'invoices.supersededBy': ['number'],
+  'invoices.empty': ['month'],
+  'invoice.buyerName': ['name'],
+  'invoice.taxableAt': ['rate'],
+  'invoice.taxAt': ['rate'],
+  'invoice.jstTime': ['time'],
+};

@@ -17,3 +17,6 @@ export const languageLabels: Record<Language, string> = {
 
 /** The tenants the start screen offers, in order. No API route lists them, so the page holds its own list. */
 export const tenants = ['tenant-a', 'tenant-b'] as const;
+
+/** The month a customer's invoices open on: the one the demo's data fills, so the first list a reader sees has rows. */
+export const openingMonth = '2026-11';
