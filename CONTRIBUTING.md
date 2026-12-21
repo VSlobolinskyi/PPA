@@ -15,12 +15,12 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `migrations`, `leak-scan`,
-`bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the promotion check,
-which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The
-branch need not be up to date with its base first. None of the three can be deleted or force-pushed. No approving
-review is required: one account opens and merges every pull request, and GitHub lets no author approve their own; the
-independent review is the agents' (see "What a merge needs").
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `web`, `leak-scan`,
+`migrations`, `bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the
+promotion check, which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check
+counts as passed. The branch need not be up to date with its base first. None of the three can be deleted or
+force-pushed. No approving review is required: one account opens and merges every pull request, and GitHub lets no
+author approve their own; the independent review is the agents' (see "What a merge needs").
 
 Work branches start from `development` and are named `<type>/<short-slug>`, for example
 `feat/largest-remainder-allocation`; the types are those of the pull request title below. A hotfix starts from `main`
@@ -71,7 +71,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    `infra/main.bicepparam` compiled, and `infra/main.bicep` and its modules linted with every warning a failure; and
    the workflow lint, every file in `.github/workflows/` checked by actionlint, its archive checked against its pinned
    SHA-256; and the container image, built from the `Dockerfile` and started once, never pushed: `/health` answers
-   200 naming the commit, and the process does not run as root.
+   200 naming the commit, and the process does not run as root; and the page's job, `web`: `src/PpaSettlement.Web`
+   installed from its lock file with `npm ci`, linted, type-checked, unit-tested by Vitest and built.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -80,9 +81,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `migrations`, `leak-scan`, `bicep`,
-   `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch database when
-   one exists (`promotion` runs on pull requests only).
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `web`, `leak-scan`, `migrations`,
+   `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch
+   database when one exists (`promotion` runs on pull requests only).
 
 ## Versions
 
@@ -111,8 +112,10 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 The rule is [`SPEC.md` section 10](SPEC.md#10-testing-rule); this section does not restate it. It names the kinds as
 the tests carry them, and how to run each.
 
-Every test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower case
-and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values.
+Every .NET test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower
+case and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values. The
+page's Vitest tests, in `src/PpaSettlement.Web`, carry no kind: they are outside section 10's kinds, which are the
+service's.
 
 | Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
 |---|---|---|
@@ -159,6 +162,11 @@ Code this repository did not write (packages, GitHub Actions, container images, 
 on it) is trusted by tier and pinned. The two exceptions today are named below: the SDK's roll-forward to later
 patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash).
 
+**Carbon's install-time telemetry:** Carbon's packages (`@carbon/*` and the IBM Plex fonts) run IBM's telemetry,
+`@ibm/telemetry-js`, from their `postinstall` scripts. Its README says collection runs on CI servers and in containers,
+and that setting the environment variable `IBM_TELEMETRY_DISABLED` to `true` prevents "any and all" data from being
+collected. Every install this repository runs sets it: CI's `web` job, and the commands in `AGENTS.md`, "The page".
+
 ### Trust tiers
 
 | Tier | What | Before it is used |
@@ -166,6 +174,10 @@ patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by v
 | 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned. The SDK is the exception: `global.json` names 10.0.405 as the floor and rolls forward to the newest installed patch of the 10.0.4xx band (`latestPatch`) |
 | 2, established | Open-source packages, actions and tools with a public repository, a known maintainer, a licence that allows this use, and active releases | Its pull request names why it is needed and its licence; pinned |
 | 3, everything else | Anything that does not meet tier 2: a new or single-maintainer project, a fork, a copied script | Its source is read before use; it enters the build only once it meets tier 2 |
+
+The page's npm packages: Microsoft's TypeScript is tier 1. React and its tools are tier 2: React, React Router,
+i18next and react-i18next, Carbon React, Vite and its React plugin, Sass, Vitest, jsdom, Testing Library, ESLint and its
+plugins, and the React types. Each is named with its licence in the pull request that adds it.
 
 **MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
 with the developer's or the agent's access, outside the build and its checks. So:
@@ -191,8 +203,11 @@ only, named last. How this repository does it today:
   not hold. `nuget.config` takes packages from nuget.org only.
 - **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
   commit SHA, its version in a comment.
-- **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
-  integrity hash.
+- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and
+  `.npmrc`'s `save-exact` keeps a new one exact. `package-lock.json` is committed beside it and records every package
+  in the resolved graph with its integrity hash. CI installs with `npm ci`, which installs what the lock file holds and
+  fails when the lock file and `package.json` disagree, rather than update the lock file. The repository's root has no
+  `package.json`.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`Fixtures/SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `Fixtures/TestcontainersSetup.cs`;
   gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI;

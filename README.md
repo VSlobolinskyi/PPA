@@ -42,7 +42,8 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 ## How it is built
 
 - **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, OpenTelemetry to Application Insights,
-  xUnit v3 with FsCheck, Testcontainers.
+  xUnit v3 with FsCheck, Testcontainers. The page: TypeScript, React with Carbon React, React Router, react-i18next,
+  Vite, and Vitest.
 - **Hosting:** Azure, in Japan West: the API's container on App Service's free F1 plan, the Azure SQL Database free
   tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, under
   their free allowance. The API sends its traces, metrics and logs there through OpenTelemetry when the platform gives
@@ -80,13 +81,14 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `src/PpaSettlement.Api` | The read-only HTTP API: one folder per route under `Features/` (the tenant routes, `/health`, `/robots.txt`), and under `Infrastructure/` the tenant from the route, the request pipeline and problem details, the telemetry and the Key Vault check |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
+| `src/PpaSettlement.Web` | The page, its own Node project beside the .NET projects, with its own `package.json`, lock file (`package-lock.json`) and `.nvmrc`: Vite, React and TypeScript with Carbon React, and in `src/api/` the one way it reads the API, which waits out a 503 or a 429 and sends again by itself |
 | `tests/PpaSettlement.Tests` | Tests without a database, in a folder per area |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container, in a folder per area, with the fixtures they share in `Fixtures/` |
 | `tests/PpaSettlement.Testing` | The class library both test projects reference: the test kinds and their check, the `SPEC.md` section 2 parser, and the database faults the wake-up tests inject |
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, and the Key Vault holding the demonstration value |
 | `tools/` | The scripts the workflows run, with their tests (`ci/`), and the leak scan the hooks and CI run (`git-leak-scan/`) |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
-| `.github/workflows/ci.yml` | The checks a merge needs, run on every pull request into the three long-lived branches, `development`, `integration` and `main`, and on every push to them: the build, the tests, the migrations' SQL, the leak scan, the Bicep, the workflows' lint and the image, and on a promotion that the head holds `main`'s commits |
+| `.github/workflows/ci.yml` | The checks a merge needs, run on every pull request into the three long-lived branches, `development`, `integration` and `main`, and on every push to them: the build, the tests, the migrations' SQL, the leak scan, the Bicep, the workflows' lint, the image and the page (`web`), and on a promotion that the head holds `main`'s commits |
 | `.github/workflows/deploy.yml` | The deployment, run on every push to `main`: the image to GHCR, the Bicep, the migrations, the seed, a smoke test |
 | `.github/workflows/db-move.yml` | The database move, run by hand on `main`: a new free-tier database, migrated, filled and compared by the copy job, the app switched to it and checked; switching back, and retiring the old database, as separate runs |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
@@ -119,6 +121,21 @@ command line, applying the migrations with `sqlcmd`, then:
 dotnet run --project src/PpaSettlement.Seed
 ```
 
+The page needs Node at the version `src/PpaSettlement.Web/.nvmrc` names, 24.24.0 (its `package.json` accepts 24.22.0
+or a later 24.x). Run from `src/PpaSettlement.Web`, with Carbon's install-time telemetry turned off:
+
+```sh
+export IBM_TELEMETRY_DISABLED=true
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run dev` serves the page and forwards the API's routes to the origin in the environment variable
+`PPA_API_ORIGIN`.
+
 ## Testing
 
 The rule is `SPEC.md` section 10. Wrong numbers often fail silently, so every test carries one named kind as an xUnit
@@ -131,3 +148,7 @@ code's formula; one pinned run per tenant whose outputs change only in a pull re
 kinds. The isolation test, `CrossTenantLeak`, sends each tenant's data routes and commands every customer, invoice,
 run, plant and site id of the other tenant on the seed job's whole chain, and expects the answers an id that does not
 exist gets, and no changed row. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.
+
+The page's unit tests are Vitest's, run by `npm test` in `src/PpaSettlement.Web`, outside section 10's kinds, which are
+the service's. They stub `fetch` and run the waits on fake timers: a 503 waited out and sent again by itself, a 429's
+wait, a 404, and an error that is not sent again.
