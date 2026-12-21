@@ -22,8 +22,8 @@ env:
   SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
 
 # The job names are the branch rules' required checks (CONTRIBUTING.md, "Branches"): `build`, `test`,
-# `web`, `leak-scan`, `migrations`, `bicep`, `actionlint` and `image` on all three branches, `promotion` on `integration`
-# and `main` only.
+# `web`, `leak-scan`, `migrations`, `bicep`, `actionlint` and `image` on all three branches, `promotion` on
+# `integration` and `main` only.
 # Renaming a job needs the rules changed too.
 jobs:
   build:
