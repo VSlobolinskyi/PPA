@@ -257,9 +257,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   (the items of rule I2: seller name and registration number, period, buyer name, and the issue date once issued; with
   the lines, tax lines, approval and correction chain); `/t/{key}/runs/{id}` (month totals per site and the surplus);
   and `/health` and `/robots.txt`. A missing record is 404 with a problem-details body. Only the data routes read the
-  database. What `/health` and `/robots.txt` answer, the header on every response, and a data route's answer while the
-  database is paused are rule R4's; how many data requests one client address may send, and the answer past that,
-  are rule R5's.
+  database. The page, the service's reader in a browser, is a separate site on Static Web Apps, at its own host, so
+  its reads of the data routes cross origins. What `/health` and `/robots.txt` answer, the header on every response,
+  and a data route's answer while the database is paused are rule R4's; how many data requests one client address may
+  send, and the answer past that, are rule R5's; which origin may read the data routes from a browser is rule R6's.
 - **A scenario** is a test's loader: it writes reference data and runs the commands under a given tenant, through the
   same code as the seed job but without its empty-database check. Customer and plant codes are unique per tenant, so
   a loader prefixes every code it writes with the scenario's name, which no seeded code uses.
@@ -389,6 +390,36 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   peer falls inside the three ranges above. If it does not, every caller sent through the same front end shares one
   count, so one caller's 30 in a window answer the others 429 until the window ends; this reading looks the same
   either way, since one address's 31st request is refused in both cases.
+
+**R6. Only the page's origin reads the data routes across origins.**
+- Rule: on the public deployment, the data routes answer a cross-origin request from one origin alone, the page's:
+  `https://<the page's host>`, set at deploy from the Static Web Apps resource, with no trailing slash, and never a
+  wildcard. Where no origin is set, no origin is allowed.
+  - The method allowed is `GET`.
+  - `Retry-After` is exposed, so the page reads the wait on a 429 (rule R5) and a 503 (rule R4).
+  - The CORS headers are on every answer of the data routes to the page's origin: 200, 404, 429 and 503 alike.
+  - A request from any other origin gets no `Access-Control-Allow-Origin` header. A request with no `Origin` header
+    gets the same answer it gets without this rule.
+- Invariant: no answer allows an origin other than the configured one; with none configured, no answer allows any.
+- Prevents: another site's script reading the API's answers through its visitors' browsers, and a page that cannot
+  read the wait on a 429 or a 503. Outside the bound:
+  - CORS is enforced by the browser, not by the service: "The server executes the request and returns the response,
+    it's the client that returns an error and blocks the response" [ASPNET-CORS]. A request from a disallowed origin
+    is still answered and still reads the database; rule R5's per-address limit is what bounds that cost;
+  - a caller outside a browser is not held by CORS at all, and reads every answer as it does without this rule; the
+    routes are public, with no sign-in (section 11).
+- Test: integration `PageOriginIsAllowedOnEveryDataAnswer` (from the page's origin, on each data route's 200, 404, 429
+  and 503: `Access-Control-Allow-Origin` naming that origin, and `Retry-After` exposed),
+  `OtherOriginGetsNoCorsHeaders` (another origin, and a request with no `Origin` header: no CORS header on the
+  answer).
+- Source: design choice, because the page is served from its own host (this section, the public deployment), so the
+  browser's same-origin policy keeps its script from reading the API's answers unless the API names the page's
+  origin, with ASP.NET Core's CORS middleware [ASPNET-CORS]. One origin and never a wildcard, because any site that
+  could read the answers could build on the API in its visitors' browsers; none when none is set, so a deployment
+  without the page's host allows no one. The origin is written without a trailing slash, since one with it matches
+  no request [ASPNET-CORS]. `Retry-After` is named because a browser shows a script only `Cache-Control`,
+  `Content-Language`, `Content-Type`, `Expires`, `Last-Modified` and `Pragma` by default [ASPNET-CORS]. The
+  middleware's place in the pipeline is the page's: after routing, before authorization [ASPNET-CORS].
 
 ## 3. Time
 
@@ -716,6 +747,7 @@ All money is `decimal`; no floating-point type holds a price, an amount or a tax
 | Section 2 matches the EF Core model | R3 | model conformance | `SpecRecordsMatchModel` |
 | Only data routes read the database; noindex on every response; a paused database is never 500 | R4 | unit, integration | `HealthNeverTouchesTheDatabase`, `PausedDatabaseAnswers503`, `CappedConnectIsRetriedWithinTheBudget`, `RobotsTxtAndUnknownPathReadNoDatabase`, `EveryResponseIsNoindex`, `LaterAttemptGetsAFreshConnect` |
 | At most 30 data requests per client address in 60 seconds, 429 past it; a client-written `X-Forwarded-For` never chooses the address; `/health` and `/robots.txt` not limited | R5 | integration | `DataRoutesAnswer429PastTheLimit`, `EachClientIpHasItsOwnLimit`, `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` |
+| Only the configured page origin is allowed across origins, on every data-route answer, with `Retry-After` exposed; another origin gets no CORS header | R6 | integration | `PageOriginIsAllowedOnEveryDataAnswer`, `OtherOriginGetsNoCorsHeaders` |
 | Section 9.1 by hand: tenant A, tie, surplus | E1, E2, E4, E5 | anchor | `AnchorTenantA` |
 | Section 9.2 by hand: tenant B, cap, surplus | E1, E3, E4, E5, E6 | anchor | `AnchorTenantB` |
 | Section 9.3 by hand: lines, tax on the total | M1, M2, M3 | anchor | `AnchorInvoice` |
@@ -828,7 +860,8 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 ## 12. Sources
 
 Each was opened and read on 2026-12-10, except the entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW],
-which were opened and read on 2026-12-18. Labels are cited in the rules above. English lines are the agents'
+which were opened and read on 2026-12-18, and the entry for rule R6, [ASPNET-CORS], opened and read on 2026-12-21.
+Labels are cited in the rules above. English lines are the agents'
 readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
 PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
 where the source breaks lines.
@@ -1012,3 +1045,16 @@ https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.Threadi
   - Quote: `int replenishWindow = Math.Max(replenishAmount / _options.PermitLimit, 1);` and
     `return new FixedWindowLease(false, TimeSpan.FromTicks(_options.Window.Ticks * replenishWindow));`
   - Reading: a refused request for one permit, with no queue, gets one whole window as its retry time.
+
+**Microsoft Learn, Enable Cross-Origin Requests (CORS) in ASP.NET Core** (ASP.NET Core 10, updated 2026-12-04),
+https://learn.microsoft.com/en-us/aspnet/core/security/cors?view=aspnetcore-10.0.
+
+- **[ASPNET-CORS]** "CORS with named policy and middleware", "Set the exposed response headers" and "How CORS
+  works". In English; no reading needed.
+  - Quote: "The call to `UseCors` must be placed after `UseRouting`, but before `UseAuthorization`."
+  - Quote: "The specified URL must **not** contain a trailing slash (`/`). If the URL terminates with `/`, the
+    comparison returns `false` and no header is returned."
+  - Quote: "The response headers that are available by default are:" `Cache-Control`, `Content-Language`,
+    `Content-Type`, `Expires`, `Last-Modified` and `Pragma`.
+  - Quote: "It's up to the client (browser) to enforce CORS. The server executes the request and returns the
+    response, it's the client that returns an error and blocks the response."
