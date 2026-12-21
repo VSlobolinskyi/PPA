@@ -16,11 +16,11 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 Nothing is committed directly to these three; every change reaches them by pull request.
 
 GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `web`, `leak-scan`,
-`migrations`, `bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the promotion check,
-which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check counts as passed. The
-branch need not be up to date with its base first. None of the three can be deleted or force-pushed. No approving
-review is required: one account opens and merges every pull request, and GitHub lets no author approve their own; the
-independent review is the agents' (see "What a merge needs").
+`migrations`, `bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the
+promotion check, which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check
+counts as passed. The branch need not be up to date with its base first. None of the three can be deleted or
+force-pushed. No approving review is required: one account opens and merges every pull request, and GitHub lets no
+author approve their own; the independent review is the agents' (see "What a merge needs").
 
 Work branches start from `development` and are named `<type>/<short-slug>`, for example
 `feat/largest-remainder-allocation`; the types are those of the pull request title below. A hotfix starts from `main`
@@ -82,8 +82,8 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
    on the push a promotion's merge makes to `integration`: `build`, `test`, `web`, `leak-scan`, `migrations`,
-   `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch database when
-   one exists (`promotion` runs on pull requests only).
+   `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch
+   database when one exists (`promotion` runs on pull requests only).
 
 ## Versions
 
@@ -112,8 +112,10 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 The rule is [`SPEC.md` section 10](SPEC.md#10-testing-rule); this section does not restate it. It names the kinds as
 the tests carry them, and how to run each.
 
-Every test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower case
-and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values.
+Every .NET test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower
+case and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values. The
+page's Vitest tests, in `src/PpaSettlement.Web`, carry no kind: they are outside section 10's kinds, which are the
+service's.
 
 | Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
 |---|---|---|

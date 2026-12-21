@@ -104,12 +104,13 @@ export IBM_TELEMETRY_DISABLED=true
 `npm ci` installs exactly what `package-lock.json` holds and fails when it and `package.json` disagree. A package is
 added or changed only with its pull request (`CONTRIBUTING.md`, "Third-party code"), at an exact version, and the lock
 file committed with it. A built page reads the API at `VITE_API_ORIGIN`, which Vite writes into the code at build time;
-unset, it reads its own origin. The dev server forwards `/t/` and `/health` to the origin in `PPA_API_ORIGIN`, so the page on
-the dev server reads the API as its own origin and needs no CORS.
+unset, it reads its own origin. The dev server forwards `/t/` and `/health` to the origin in `PPA_API_ORIGIN`, so the
+page on the dev server reads the API as its own origin and needs no CORS.
 
 ### Tests by kind
 
-Every test carries one xUnit trait `Kind`; `<kind>` above is its value, such as `unit` or `model-conformance`.
+Every .NET test carries one xUnit trait `Kind`; `<kind>` above is its value, such as `unit` or `model-conformance`.
+The page's Vitest tests carry none ("The page" above).
 `CONTRIBUTING.md`, "Testing", lists the kinds, maps each to its name in `SPEC.md` section 10, and says which have
 tests today. `dotnet test` runs on VSTest here, so `--filter` takes VSTest's syntax (`Kind=unit`). The integration
 tests need Docker running.
