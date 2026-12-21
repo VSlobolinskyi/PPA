@@ -159,8 +159,10 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The two exceptions today are named below: the SDK's roll-forward to later
-patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash).
+on it) is trusted by tier and pinned. The three exceptions today are named below: the SDK's roll-forward to later
+patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); and the
+Static Web Apps deploy action's container image, which the action pulls by a moving tag that its pinned SHA does not
+fix.
 
 **Carbon's install-time telemetry:** Carbon's packages (`@carbon/*` and the IBM Plex fonts) run IBM's telemetry,
 `@ibm/telemetry-js`, from their `postinstall` scripts. Its README says collection runs on CI servers and in containers,
@@ -202,7 +204,10 @@ only, named last. How this repository does it today:
   restores in locked mode (`dotnet restore --locked-mode`), which fails rather than resolve anything the lock files do
   not hold. `nuget.config` takes packages from nuget.org only.
 - **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
-  commit SHA, its version in a comment.
+  commit SHA, its version in a comment. `Azure/static-web-apps-deploy`, which uploads the page, is pinned by SHA too,
+  but it is a container action whose `Dockerfile` starts `FROM mcr.microsoft.com/appsvc/staticappsclient:stable`, a
+  moving tag of Microsoft's image (tier 1) that the SHA does not fix. That image is the one unpinned image, accepted:
+  the action's SHA cannot pin the image it pulls, and running the image without the action is undocumented.
 - **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and
   `.npmrc`'s `save-exact` keeps a new one exact. `package-lock.json` is committed beside it and records every package
   in the resolved graph with its integrity hash. CI installs with `npm ci`, which installs what the lock file holds and

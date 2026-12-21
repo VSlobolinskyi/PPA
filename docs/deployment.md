@@ -25,24 +25,30 @@ first deploy. The template is `infra/`
 ## The resources and what each costs
 
 Every resource is in one resource group, `rg-ppa`, and in the region Japan West, which `infra/main.bicepparam` sets
-whatever the group's own region. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
+whatever the group's own region, but one: the page's Static Web App is in East Asia, which the same file sets. Static
+Web Apps does not offer Japan West, and East Asia is the region nearest Japan it offers. Its region matters little:
+Microsoft's FAQ says "Azure Static Web Apps is a global service. Your app's static assets are globally distributed.
+When you create your app, you select a region where the managed Azure Functions app is deployed", and the page uses no
+managed Functions. The template has two **profiles**, sets of skus chosen by one parameter: `free`, the
 one deployed, costs nothing a month while the use stays inside the free allowances below, beyond Key Vault's charge per
 operation, an estimated fraction of a cent a month at this use.
 
-The web app's, the SQL server's and the vault's names must be unique across Azure, so the template adds a `<suffix>`:
+The web app's, the SQL server's and the vault's names must be unique across Azure, so the template adds a `<suffix>`
+(the Static Web App's host name is Azure's own, assigned when it is created, so its name needs none):
 `uniqueString()` of the resource group's id, 13 characters that differ for each subscription and group. A copy deployed
 elsewhere gets its own.
 
 | Resource | What it is | A month |
 |---|---|---|
 | App Service plan `plan-ppa`, F1 (Free), Linux | Hosts the one container. Free: 60 CPU-minutes a day, 1 GB of memory, no always-on, the `azurewebsites.net` host name only | $0 |
-| Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no database password. Its settings also give the API the Application Insights connection string, and App Service's health check calls `/health` ("Telemetry and the health check") | in the plan |
+| Web app `app-ppa-<suffix>` | Runs the API's image from GHCR by digest, HTTPS only, FTP and basic-auth publishing off; its system-assigned managed identity signs in to the database, so its settings hold no database password. Its settings also give the API the Application Insights connection string and the page's origin, `Cors__PageOrigin`, `https://` and the Static Web App's host name, the one origin the API answers across origins; App Service's health check calls `/health` ("Telemetry and the health check") | in the plan |
 | SQL server `sql-ppa-<suffix>` | Microsoft Entra sign-in only: its administrator is an Entra group and no SQL login works. Its firewall admits Azure services | $0 |
 | SQL database `sqldb-ppa`, free tier | Serverless General Purpose, 2 vCores at most. Free each calendar month: 100,000 vCore-seconds, 32 GB of data and 32 GB of backup. Set to pause when that allowance runs out (`AutoPause`), so the overage is never billed: the database then stays paused until the next calendar month begins. This is not the short pause after idle, which the next data request ends in about a minute ("The cold start") | $0 |
 | Log Analytics workspace `log-ppa` | Stores the API's telemetry, which Application Insights writes to it, and holds one saved query ("Telemetry and the health check"). 30 days kept; a daily cap of 0.16 GB keeps a 31-day month at 4.96 GB, under the free 5 GB a month | $0 |
 | Application Insights `appi-ppa` | Receives the API's traces, metrics and logs; it bills through the workspace | $0 |
 | Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
 | Key Vault `kv-ppa-<suffix>`, Standard | Holds one demonstration value, the secret `demo-value`: a new GUID generated at each deploy, so each deploy adds a version and no file holds it. The service needs no secret; the value shows a vault read by the app's own identity. RBAC mode with no access policy: the web app's managed identity holds Key Vault Secrets User on this vault alone, and App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference. The API logs at start-up only whether it resolved ("The vault's demonstration value"). A deleted vault, and its name, are kept 7 days; purge protection is off | $0.03 per 10,000 operations. Estimated: one secret write per deploy, plus App Service's reads at each app start, every 24 hours and at the deploy's refresh (step 8 of "What a deploy runs"), about a thousand at most, under $0.01; not measured on a bill yet |
+| Static Web App `stapp-ppa`, Free, East Asia | Serves the page: the built files, `staticwebapp.config.json` and `robots.txt`, from Static Web Apps' "globally distributed static content". No managed Functions (the page calls the API on App Service), staging environments off, no linked repository: `deploy.yml` uploads the page with the resource's deployment token, read at run time. Free, by Microsoft's pages: SLA "None", custom domains "2 per app", included bandwidth "100 GB" a month and overage bandwidth "Unavailable", so past 100 GB a month the page is not billed | $0 |
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -51,10 +57,15 @@ The prices, read 2026-12-16 from the Azure Retail Prices API (`https://prices.az
 `japanwest`, USD): App Service "Free Plan - Linux", meter "F1 App", 0.0 an hour; SQL Database General Purpose -
 Serverless, meter "2 vCore - Free", 0.0 an hour (past the allowance a vCore-hour would cost 0.64698, which `AutoPause`
 prevents); Log Analytics "Analytics Logs Data Ingestion", 0.0 a GB for the first 5 GB, then 3.57; Key Vault Standard,
-meter "Operations", 0.03 per 10,000, with no free amount. The allowances are
-Microsoft's: [the free SQL database](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer), [App
-Service's limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits)
-and [Azure Monitor's pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/).
+meter "Operations", 0.03 per 10,000, with no free amount. Static Web Apps has no Free meter: read 2026-12-21 from
+the same API (filter `contains(productName, 'Static Web')`), its 84 rows are all the Standard sku ("Standard App", 9.0
+a month in `eastasia`; "Standard Bandwidth Usage"; "Standard Azure Front Door Add-on"), so the Free plan has no price
+to bill. The allowances are Microsoft's: [the free SQL
+database](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer), [App Service's
+limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits),
+[Azure Monitor's pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/), and Static Web Apps' [hosting
+plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans) (updated 2026-01-23) and
+[quotas](https://learn.microsoft.com/en-us/azure/static-web-apps/quotas) (updated 2026-09-28).
 
 The second profile, `paid`, is for a period of steady use and is not deployed. It makes the plan B1 and the database
 Basic (5 DTUs, never paused), turns the database's free allowance off (`useFreeLimit: false`) and sets its size to 2 GB,
@@ -282,7 +293,7 @@ These steps come before the first deploy and are not in the repository's code, s
 cannot make them. The commands below make them with the Azure CLI and `gh`, each signed in as the owner. The names in
 angle brackets are the ones a copy chooses: `<identity group>` and `<deploy identity>` for the deploy identity and
 its group, `<admin group>` for the SQL administrators, `<region>` for the two groups' region (a group's region holds
-only its own metadata; the resources go to Japan West whatever it is), `<owner>/<repo>` for the GitHub repository.
+only its own metadata; the resources go to the regions `infra/main.bicepparam` sets whatever it is), `<owner>/<repo>` for the GitHub repository.
 `rg-ppa` is fixed: `deploy.yml` names it.
 
 The rights the owner needs, by Microsoft's pages: on the subscription, Owner ("full access to manage all resources,
@@ -339,6 +350,10 @@ On Azure:
      --role "Role Based Access Control Administrator" --scope "$scope" --condition-version 2.0 \
      --condition "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {4633458b-17de-408a-b874-0445c86b69e6} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {4633458b-17de-408a-b874-0445c86b69e6} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}))"
    ```
+
+   The page's Static Web App needs no step of its own: Contributor on `rg-ppa` lets the deploy identity create it and
+   read its deployment token (`az staticwebapp secrets list`), and `Microsoft.Web`, registered in step 1, is its
+   provider. No token is stored as a secret.
 
 5. A Microsoft Entra group, the SQL server's administrator, holding the owner and the deploy identity, so the
    deployment applies the migrations and creates the app's database user with no person in the run:
@@ -398,7 +413,8 @@ password. In order:
    `sqldb-ppa`. The one exception is the first deploy: no app exists yet, so this step
    creates it set to the new image before the migrations. On the first deploy the container did not start then, but
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
-   the smoke test.
+   the smoke test. The same deployment creates or updates the page's Static Web App and sets the app's
+   `Cors__PageOrigin` from its host name; the step's outputs give the page's name and host name to steps 11 and 13.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, then reads the database's snapshot settings, read-only, and prints them in one line:
    `Database <name>: is_read_committed_snapshot_on=<0 or 1>, snapshot_isolation_state=<0 to 3>`. The invoice routes
@@ -454,6 +470,26 @@ password. In order:
    app's, read from the deployment's outputs, so a copy checks its own. The step waits up to ten minutes for the new
    image's `/health`; its comment's "a free plan's cold start can take minutes" is that bound's reason, not a
    measurement. Measured, the first `/health` waited 22 seconds ("The cold start").
+
+The page's steps follow, after the API's smoke test, so the API already answers the page's origin when the new page
+goes live:
+
+10. Sets up Node at the version `src/PpaSettlement.Web/.nvmrc` names, and builds the page in `src/PpaSettlement.Web`
+    (`npm ci`, then `npm run build`) with `IBM_TELEMETRY_DISABLED=true` and `VITE_API_ORIGIN` set to the web app's
+    origin, which the built page reads the API at and its Content-Security-Policy names.
+11. Signs in to Azure again, since the first sign-in's OIDC token has expired by then, and reads the page's deployment
+    token with `az staticwebapp secrets list`. The same step masks it in the log before anything else is done with it,
+    and passes it to the next step alone; it is never stored.
+12. Uploads `src/PpaSettlement.Web/dist`, the built page with its `staticwebapp.config.json` and `robots.txt`, with
+    `Azure/static-web-apps-deploy`, which builds nothing itself (`skip_app_build`).
+13. Smoke-tests the page (`tools/ci/page-smoke-test.sh`). Its first line names the page's URL,
+    `The page is at https://<host>`. It waits up to five minutes for the page's `/` to answer 200, then checks that `/`
+    carries `X-Robots-Tag: noindex` and the `noindex` meta tag, that `/robots.txt` answers `Disallow: /`, and that a
+    deep link, `/t/tenant-a/customers`, answers 200 with the same HTML as `/`. Then it asks the API's
+    `/t/tenant-a/customers` with the page's origin, which must answer 200 with `Access-Control-Allow-Origin` equal to
+    it and `Retry-After` in `Access-Control-Expose-Headers`, and with `https://example.invalid`, which must answer 200
+    with no `Access-Control-Allow-Origin`. A 503 is waited out once, for its `Retry-After`, and sent again: 2 data
+    requests, 4 at most. Any other answer fails the step with a line naming the check, never a body.
 
 The first deploy's successful run, 2026-12-16, took 6 minutes 8 seconds; creating the infrastructure took 3 minutes
 13 seconds of it.
