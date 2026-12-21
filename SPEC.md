@@ -412,8 +412,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
     routes are public, with no sign-in (section 11).
 - Test: integration `PageOriginIsAllowedOnEveryDataAnswer` (from the page's origin, on each data route's 200, 404, 429
   and 503: `Access-Control-Allow-Origin` naming that origin, and `Retry-After` exposed),
-  `OtherOriginGetsNoCorsHeaders` (another origin, and a request with no `Origin` header: no CORS header on the
-  answer; and with no origin configured, a request from the page's origin gets no CORS header either).
+  `OtherOriginGetsNoCorsHeaders` (another origin, a near miss of the page's: its host under a longer name, which a
+  match by prefix would allow, or on `http://`, which a match that ignores the scheme would allow; and a request with
+  no `Origin` header: no CORS header on the answer; and with no origin configured, a request from the page's origin
+  gets no CORS header either).
 - Source: design choice, because the page is served from its own host (this section, the public deployment), so the
   browser's same-origin policy keeps its script from reading the API's answers unless the API names the page's
   origin, with ASP.NET Core's CORS middleware [ASPNET-CORS]. One origin and never a wildcard, because any site that
