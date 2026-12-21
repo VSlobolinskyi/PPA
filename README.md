@@ -60,8 +60,9 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   globally); the same workflow builds it with the API's origin and uploads it after the API's smoke test, with a
   deployment token the deploy identity reads at run time and never stores. Its configuration serves every route the
   page, and puts `X-Robots-Tag: noindex` on every response beside a `robots.txt` that disallows everything. The
-  hosting costs nothing a month beyond Key Vault's charge per operation, an estimated fraction of a cent a month at this use. Bicep describes the hosting (`infra/`), and GitHub
-  Actions deploys every push to `main` through OIDC, with no stored password. `docs/deployment.md` gives each
+  hosting costs nothing a month beyond Key Vault's charge per operation, an estimated fraction of a cent a month at
+  this use. Bicep describes the hosting (`infra/`), and GitHub Actions deploys every push to `main` through OIDC, with
+  no stored password. `docs/deployment.md` gives each
   resource's cost, the one-time setup, the deploy's steps, the move to a new free-tier database by
   `.github/workflows/db-move.yml` ("Moving the database") and the first deploy's measurements.
 - **Who did what:** Claude Code agents wrote the code and the documents, `SPEC.md` among them, from the owner's
