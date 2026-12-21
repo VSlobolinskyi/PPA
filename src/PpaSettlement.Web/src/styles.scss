@@ -129,7 +129,7 @@
   word-break: keep-all; // A Japanese header is not broken inside a word.
 }
 
-// Text that is never broken: a date in a table, or the bracket in a header.
+// Text that is never broken: a date or a short header in a table, or the bracket in a header.
 .page__whole {
   white-space: nowrap;
 }
@@ -560,6 +560,8 @@
   @include type.type-style('body-compact-01');
   color: $text-secondary;
   margin-block-end: $spacing-06;
+  word-break: keep-all; // A Japanese date is never broken.
+  overflow-wrap: anywhere;
 }
 
 .run__totals {

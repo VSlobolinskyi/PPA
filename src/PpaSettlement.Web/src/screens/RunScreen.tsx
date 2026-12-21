@@ -211,7 +211,7 @@ function SitesTable({ sites }: { sites: RunSiteItem[] }) {
       labelledBy="run-sites"
       className="run__sites"
       columns={[
-        { key: 'site', header: t('invoice.site') },
+        { key: 'site', header: t('invoice.site'), className: 'page__whole' },
         { key: 'consumption', header: t('run.consumption'), className: 'page__figure' },
         { key: 'ppaShare', header: t('run.ppaShare'), className: 'page__figure' },
         { key: 'topUp', header: t('run.topUp'), className: 'page__figure' },
