@@ -419,8 +419,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   could read the answers could build on the API in its visitors' browsers; none when none is set, so a deployment
   without the page's host allows no one. The origin is written without a trailing slash, since one with it matches
   no request [ASPNET-CORS]. `Retry-After` is named because a browser shows a script only `Cache-Control`,
-  `Content-Language`, `Content-Type`, `Expires`, `Last-Modified` and `Pragma` by default [ASPNET-CORS]. The
-  middleware's place in the pipeline is the page's: after routing, before authorization [ASPNET-CORS].
+  `Content-Language`, `Content-Type`, `Expires`, `Last-Modified` and `Pragma` by default [ASPNET-CORS]. The CORS
+  middleware runs after routing, as [ASPNET-CORS] requires, and before the per-address limit (rule R5) and the
+  tenant's key being looked up: each of those answers a request without running the steps after it, so the CORS
+  step comes first and every answer they write, the 429 and the 404 among them, carries the headers.
 
 ## 3. Time
 
