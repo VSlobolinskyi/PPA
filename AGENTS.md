@@ -1,7 +1,8 @@
 # AGENTS.md
 
 The commands and the layout of this repository, for an agent new to it. The rules themselves are in `SPEC.md` and
-`CONTRIBUTING.md`; this file points to them and does not restate them. Run every command from the repository's root.
+`CONTRIBUTING.md`; this file points to them and does not restate them. Run every command from the repository's root,
+except the page's ("The page" below), which run in `src/PpaSettlement.Web`.
 
 ## Layout
 
@@ -13,11 +14,12 @@ The commands and the layout of this repository, for an agent new to it. The rule
 | `src/PpaSettlement.Api` | The read-only HTTP API on FastEndpoints, `Program.cs` its host. `Features/`: one folder per route, its endpoint in one file with its request, its handler and any validator, each request's properties bound as "A route's request" below says: the tenant's customers (`Features/Customers/`), a customer's invoices of a month (`Features/CustomerInvoices/`), an invoice (`Features/Invoices/`), a run (`Features/Runs/`), `/health` as an ASP.NET Core health check with one liveness check (`Features/Health/`) and `/robots.txt` (`Features/Robots/`). `Infrastructure/`: the tenant from the route and the tenants kept once a load has found them, loaded again until then (`Infrastructure/Tenancy/`); the request pipeline from route to handler through MediatR and its validation, problem details, the 503 of a database that did not answer in time, the `X-Robots-Tag: noindex` header, and the data routes' group with its per-address request limit (`Infrastructure/Pipeline/`); the OpenTelemetry export to Application Insights, registered only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (`Infrastructure/Telemetry/`); the start-up line saying whether the Key Vault's demonstration value `Demo:VaultValue` resolved, never the value (`Infrastructure/Vault/`) |
 | `src/PpaSettlement.Seed` | The seed job's console entry point |
 | `src/PpaSettlement.Move` | The database move's copy job, a console run with `ConnectionStrings__Source` and `ConnectionStrings__Target` in its environment: it refuses unless both databases stand at its own last migration and the target holds no row, copies every table of the model in foreign-key order inside one transaction on the target (`CopyPlan.cs`: the order read from the model, each cycle of foreign keys broken at its key that holds a nullable column, that column written empty and set in a second pass), and compares each table's row count and SHA-256 (each row's JSON hashed, the hashes joined in key order and hashed again) on both sides before and after the commit (`DatabaseMove.cs`); a retry that finds the target filled after its commit started, whose answer was lost, compares instead of refusing. Exit codes: 0 every table equal; 1 a table differs, nothing committed; 2 refused, nothing written; 3 another failure, nothing committed; 4 the copy is committed (or its commit's outcome is unknown) and its check after the commit failed or found a difference |
+| `src/PpaSettlement.Web` | The page, its own Node project, apart from the .NET solution: `package.json` (every package at an exact version, `engines.node`, the scripts), `package-lock.json`, `.nvmrc` (the Node version CI uses), `.npmrc` (`engine-strict`, `save-exact`), `.editorconfig` (its two-space files, beneath the repository's), `index.html` (the `noindex` meta tag and the title), `vite.config.ts` (the React plugin, the dev server's proxy of `/t/` and `/health` to `PPA_API_ORIGIN`, and Vitest's `jsdom` environment), `tsconfig.json` (strict), `eslint.config.js`. `src/`: `main.tsx`, the entry point; `App.tsx`, the shell inside Carbon's theme; `styles.scss`, Carbon's styles compiled from Sass; `vite-env.d.ts`, typing `VITE_API_ORIGIN`; `api/`, the one way the page reads the API (`client.ts`'s `getJson`, `useApiRead.ts`'s hook, which waits out a 503 or a 429 and sends again by itself, and `customers.ts`'s types), with its Vitest tests beside it (`*.test.ts`) |
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, anchor, model conformance |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker, in a folder per area (`Api/`, `Commands/`, `Data/`, `Isolation/`, `Move/`, `PinnedRuns/`, `Seed/`, `Tenancy/`), with the helpers the areas share in `Fixtures/` (the SQL Server fixture, the test database, the seeded host, the Testcontainers setup, the database activity reader and the relay), while `Commands/` keeps the command host, the month of readings, the seeded ids, the session reader and the interleavings (`CommandHost`, `MonthOfReadings`, `Seeded`, `SessionOf`, `Interleaving.cs`), the first three of which other areas use too, as `Fixtures/TestDatabase.cs` uses the command host; also two unit tests that start no container, both in `Fixtures/`: `TestcontainersSetupTests` and this project's `EveryTestHasOneKind` |
 | `tests/PpaSettlement.Testing` | The class library both test projects reference, not a test project itself: the list of test kinds and the check that every test has one, which each test project's `EveryTestHasOneKind` runs on its own tests, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder, the recorder of what the telemetry exporter would send, and the database faults the wake-up tests inject (`DatabaseFault.cs`: an error at a connect or a command; `WakeUpError.cs`: the paused database's error 40613, a SQL error of any number (`SqlErrors`: the -2 timeout, 208) and a clock a test moves; `FailsWhenCancelled.cs`: an error of its own just after a try's deadline) |
 | `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics with one saved query, and Application Insights; `app`: the Linux plan and the web app running the image, its health check path, the Application Insights connection string and the Key Vault reference `Demo__VaultValue`; `sql`: the Entra-only SQL server and the free-tier database; `alerts`: the action group to the owner's address and, on the free profile, the alert at half the database's monthly free allowance; `keyvault`: the vault in RBAC mode, its one demonstration value generated at each deploy, and the web app identity's Key Vault Secrets User role on it), and `main.bicepparam`, which reads every id and the alerts' address from the environment |
-| `Dockerfile`, `.dockerignore` | The API's container image, in two stages: the .NET SDK image restores in locked mode and publishes `src/PpaSettlement.Api`; the ASP.NET Core runtime image holds only the published output and runs it as its non-root user on port 8080, `/health` naming the commit given as the `BUILD_COMMIT` build argument. Both base images are pinned by digest. The build context is the build's own files and `src/` alone (`.dockerignore`). `docker build -t ppa .` builds it |
+| `Dockerfile`, `.dockerignore` | The API's container image, in two stages: the .NET SDK image restores in locked mode and publishes `src/PpaSettlement.Api`; the ASP.NET Core runtime image holds only the published output and runs it as its non-root user on port 8080, `/health` naming the commit given as the `BUILD_COMMIT` build argument. Both base images are pinned by digest. The build context is the build's own files and `src/` alone, without the page's `src/PpaSettlement.Web/` (`.dockerignore`). `docker build -t ppa .` builds it |
 | `.github/` | The CI workflow (`workflows/ci.yml`), run on every pull request into the three long-lived branches and on every push to them; the deployment (`workflows/deploy.yml`), run on every push to `main` and by hand, which pushes the image to GHCR, previews and applies `infra/`, applies the migrations, makes the app's database user, runs the seed job, has App Service resolve the app's Key Vault reference again, moves the app to the new image and smoke-tests the live URL, keeping the databases that exist and the one the app's connection setting names; the database move (`workflows/db-move.yml`), run by hand on `main` only, in the deployment's environment and concurrency group, with an action and a target database: `move` makes the target on the free tier (refused unless its preview creates that one database and deletes none), migrates it, runs the copy job, and only when every table is equal switches the app to it and smoke-tests it; `switch` points the app at an existing database, the way back; `retire` deletes the target, refused while the app's connection setting names it; the pull request template (`pull_request_template.md`) |
 | `docs/` | Documents beside the rules: `deployment.md`, the live service's Azure resources and what each costs, what its telemetry sends and never records, the saved query and App Service's health check, what the owner set up once, what a deploy runs, the database move's runbook ("Moving the database": when, the inputs and commands, what each step checks, the way back before and after retiring, the cost), and the first deploy's measurements with the commands that read them |
 | `.githooks/` | The tracked git hooks: the leak scan at commit and push |
@@ -78,6 +80,32 @@ one installed); Docker for the integration tests.
 The restore fails rather than rewrite a lock file. A plain `dotnet restore`, without `--locked-mode`, updates the lock
 files: run it only when a package changes, and commit the lock files with the change. The format check exits non-zero
 on any file `dotnet format` would change; `dotnet format PpaSettlement.slnx` fixes them.
+
+### The page
+
+Requirements: Node at the version `src/PpaSettlement.Web/.nvmrc` names, 24.24.0, which CI uses; `package.json`'s
+`engines.node` accepts 24.22.0 or a later 24.x, and `.npmrc`'s `engine-strict` refuses any other. Run in
+`src/PpaSettlement.Web`. Carbon's packages run IBM's telemetry at install time; every install sets
+`IBM_TELEMETRY_DISABLED=true`, which turns it off:
+
+```sh
+export IBM_TELEMETRY_DISABLED=true
+```
+
+| Step | Command |
+|---|---|
+| Install from the lock file | `npm ci` |
+| Lint | `npm run lint` |
+| Check the types | `npm run typecheck` |
+| Unit tests (Vitest) | `npm test` |
+| Build to `dist/` | `npm run build` |
+| The dev server | `npm run dev` |
+
+`npm ci` installs exactly what `package-lock.json` holds and fails when it and `package.json` disagree. A package is
+added or changed only with its pull request (`CONTRIBUTING.md`, "Third-party code"), at an exact version, and the lock
+file committed with it. A built page reads the API at `VITE_API_ORIGIN`, which Vite writes into the code at build time;
+unset, it reads its own origin. The dev server forwards `/t/` and `/health` to the origin in `PPA_API_ORIGIN`, so the page on
+the dev server reads the API as its own origin and needs no CORS.
 
 ### Tests by kind
 

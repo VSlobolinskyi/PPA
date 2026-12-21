@@ -160,6 +160,11 @@ Code this repository did not write (packages, GitHub Actions, container images, 
 on it) is trusted by tier and pinned. The two exceptions today are named below: the SDK's roll-forward to later
 patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash).
 
+**Carbon's install-time telemetry:** Carbon's packages (`@carbon/*` and the IBM Plex fonts) run IBM's telemetry,
+`@ibm/telemetry-js`, from their `postinstall` scripts. Its README says collection runs on CI servers and in containers,
+and that setting the environment variable `IBM_TELEMETRY_DISABLED` to `true` prevents "any and all" data from being
+collected. Every install this repository runs sets it: CI's `web` job, and the commands in `AGENTS.md`, "The page".
+
 ### Trust tiers
 
 | Tier | What | Before it is used |
@@ -167,6 +172,10 @@ patches, and the `dotnet-ef` tool, which a local `dotnet tool restore` pins by v
 | 1, platform | The .NET SDK and Microsoft's packages and container images; GitHub's own actions (`actions/*`) | Pinned. The SDK is the exception: `global.json` names 10.0.405 as the floor and rolls forward to the newest installed patch of the 10.0.4xx band (`latestPatch`) |
 | 2, established | Open-source packages, actions and tools with a public repository, a known maintainer, a licence that allows this use, and active releases | Its pull request names why it is needed and its licence; pinned |
 | 3, everything else | Anything that does not meet tier 2: a new or single-maintainer project, a fork, a copied script | Its source is read before use; it enters the build only once it meets tier 2 |
+
+The page's npm packages: Microsoft's TypeScript is tier 1. React and its tools are tier 2: React, React Router,
+i18next and react-i18next, Carbon React, Vite and its React plugin, Sass, Vitest, jsdom, Testing Library, ESLint and its
+plugins, and the React types. Each is named with its licence in the pull request that adds it.
 
 **MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
 with the developer's or the agent's access, outside the build and its checks. So:
@@ -192,8 +201,11 @@ only, named last. How this repository does it today:
   not hold. `nuget.config` takes packages from nuget.org only.
 - **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
   commit SHA, its version in a comment.
-- **npm:** no npm package yet. The first one comes with its committed lock file, which records each package's
-  integrity hash.
+- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and
+  `.npmrc`'s `save-exact` keeps a new one exact. `package-lock.json` is committed beside it and records every package
+  in the resolved graph with its integrity hash. CI installs with `npm ci`, which installs what the lock file holds and
+  fails when the lock file and `package.json` disagree, rather than update the lock file. The repository's root has no
+  `package.json`.
 - **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
   (`Fixtures/SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `Fixtures/TestcontainersSetup.cs`;
   gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI;
