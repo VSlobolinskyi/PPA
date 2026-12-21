@@ -42,6 +42,23 @@ describe('getJson', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://api.example.test/t/acme/customers', { signal: controller.signal });
   });
 
+  test('one trailing slash on the API origin is dropped', async () => {
+    vi.stubEnv('VITE_API_ORIGIN', 'https://api.example.test/');
+    fetchMock.mockResolvedValueOnce(answer(200, []));
+
+    await getJson('/t/acme/customers');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://api.example.test/t/acme/customers', { signal: undefined });
+  });
+
+  test('a path that does not start with a single slash is not sent, and answers error', async () => {
+    for (const path of ['//elsewhere.example/t/acme/customers', '/\\elsewhere.example/t', 't/acme/customers', '']) {
+      expect(await getJson(path)).toEqual({ kind: 'error' });
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test('a 503 answers waking with its Retry-After seconds', async () => {
     fetchMock.mockResolvedValueOnce(answer(503, { title: 'The database is unavailable' }, { 'Retry-After': '30' }));
 

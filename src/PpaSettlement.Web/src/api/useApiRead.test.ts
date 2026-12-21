@@ -110,6 +110,24 @@ describe('useApiRead', () => {
     expect(result.current.waitedSeconds).toBe(60);
   });
 
+  test('a Retry-After past the cap waits the cap, an hour, before sending again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(answer(503, undefined, { 'Retry-After': '99999999999' }))
+      .mockResolvedValueOnce(answer(200, customers));
+
+    const { result } = renderHook(() => useApiRead<CustomerItem[]>(path));
+    await advance(0);
+    expect(result.current.state).toEqual({ kind: 'waking', retryAfterSeconds: 3600 });
+
+    await advance(3_599_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.state.kind).toBe('ok');
+    expect(result.current.waitedSeconds).toBe(3600);
+  });
+
   test('successive 503s keep waiting and count the time waited', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(answer(503, undefined, { 'Retry-After': '30' })));
 
