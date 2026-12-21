@@ -567,15 +567,19 @@ jobs:
 
       # The page's deployment token is read here, with the deploy identity's Contributor role on the resource group, and
       # never stored: the repository holds no copy of it. The log masks it before anything else is done with it, and it
-      # goes to the deploy step alone, as this step's output.
+      # goes to the deploy step alone, as this step's output. Then the step signs the Azure CLI out: no later step needs
+      # Azure (the deploy action uses the token, the page's smoke test curl), and the deploy action runs a container
+      # image pulled by a moving tag, which should find no signed-in Azure session in the runner.
       - name: Read the page's deployment token
         id: page-token
         env:
           PAGE_NAME: ${{ steps.infra.outputs.page-name }}
         run: |
+          # A failed read leaves the token empty, so the sign-out below runs before the step fails on it.
           token="$(az staticwebapp secrets list --name "$PAGE_NAME" --resource-group "$RESOURCE_GROUP" \
-            --query properties.apiKey -o tsv)"
+            --query properties.apiKey -o tsv)" || token=""
           echo "::add-mask::$token"
+          az logout
           if [ -z "$token" ]; then
             echo "::error::The page's deployment token could not be read."
             exit 1

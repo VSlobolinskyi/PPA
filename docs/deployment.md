@@ -479,7 +479,8 @@ goes live:
     origin, which the built page reads the API at and its Content-Security-Policy names.
 11. Signs in to Azure again, since the first sign-in's OIDC token has expired by then, and reads the page's deployment
     token with `az staticwebapp secrets list`. The same step masks it in the log before anything else is done with it,
-    and passes it to the next step alone; it is never stored.
+    and passes it to the next step alone; it is never stored. Then it signs the Azure CLI out, since no later step
+    needs Azure, so the deploy action's container runs with no signed-in Azure CLI session on the runner.
 12. Uploads `src/PpaSettlement.Web/dist`, the built page with its `staticwebapp.config.json` and `robots.txt`, with
     `Azure/static-web-apps-deploy`, which builds nothing itself (`skip_app_build`).
 13. Smoke-tests the page (`tools/ci/page-smoke-test.sh`). Its first line names the page's URL,
