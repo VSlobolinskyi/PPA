@@ -36,7 +36,8 @@ export function Page({ tenant, footer = true, wide = false, children }: PageProp
           </HeaderName>
           {tenant !== undefined && (
             <Tag className="page__tenant" type="gray" size="sm">
-              <span>{t('shell.tenantTag')}</span> <span className="page__code">{tenant}</span>
+              <span className="page__tenant-word">{t('shell.tenantTag')}</span>{' '}
+              <span className="page__code">{tenant}</span>
             </Tag>
           )}
           <HeaderGlobalBar>

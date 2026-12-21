@@ -41,7 +41,36 @@
 }
 
 .page__tenant {
+  flex: none;
   align-self: center;
+}
+
+// On a narrow phone the header has room for the tenant's key, not for the word before it, which a screen reader keeps.
+@media (max-width: 34.98rem) {
+  .page__tenant-word {
+    position: absolute;
+    overflow: hidden;
+    block-size: 1px;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    white-space: nowrap;
+  }
+}
+
+// The product's name keeps to one line.
+.page .#{$prefix}--header__name {
+  flex: none;
+  white-space: nowrap;
+}
+
+// The breadcrumb's steps follow one another and wrap at any width; below 672 px Carbon gives each a line of its own.
+.page__body .#{$prefix}--breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page__body .#{$prefix}--breadcrumb .#{$prefix}--link {
+  white-space: normal;
 }
 
 // The language switch sits at the header's right, as wide as its two labels.
@@ -78,11 +107,16 @@
   gap: $spacing-03;
 }
 
-// A column of figures: at the right, each digit as wide as the next. Carbon sets a header's alignment on its label.
+// A column of figures: at the right, each digit as wide as the next, and never broken; a long header wraps instead.
+// Carbon sets a header's alignment on its label.
 .#{$prefix}--data-table .page__figure,
 .#{$prefix}--data-table .page__figure .#{$prefix}--table-header-label {
   text-align: end;
+  text-wrap: balance;
   font-variant-numeric: tabular-nums;
+}
+
+.#{$prefix}--data-table td.page__figure {
   white-space: nowrap;
 }
 
@@ -194,6 +228,7 @@
 .invoice-status {
   display: inline-flex;
   flex-wrap: wrap;
+  gap: $spacing-02;
 }
 
 .invoices__head {
@@ -365,8 +400,21 @@
   vertical-align: top;
 }
 
-.invoice__lines .invoice__site-start td {
-  border-block-start: 1px solid $border-strong;
+// A stronger rule after a site's last line, where another site follows.
+.invoice__lines .invoice__site-end td {
+  border-block-end-color: $border-strong;
+}
+
+.invoice__lines .invoice__site,
+.invoice__lines .invoice__kind {
+  white-space: nowrap;
+}
+
+// Where the table fits the screen, a description keeps to one line, and the headers of the figures wrap for it.
+@media (min-width: 66rem) {
+  .invoice__lines .invoice__description {
+    white-space: nowrap;
+  }
 }
 
 .invoice__kind {

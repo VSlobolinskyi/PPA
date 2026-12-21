@@ -219,10 +219,11 @@ function LinesTable({ lines }: { lines: InvoiceLineItem[] }) {
   const format = useFormats();
 
   const rows = lines.map((line, index): PageRow<LineColumn> => {
-    const sameSite = index > 0 && lines[index - 1]?.siteCode === line.siteCode;
+    const sameSite = lines[index - 1]?.siteCode === line.siteCode;
+    const next = lines[index + 1];
     return {
       id: String(index),
-      className: index > 0 && !sameSite ? 'invoice__site-start' : undefined,
+      className: next && next.siteCode !== line.siteCode ? 'invoice__site-end' : undefined,
       cells: {
         // A repeated code is hidden from the eye only: a screen reader reads each row on its own.
         site: <span className={sameSite ? 'cds--visually-hidden' : 'page__code'}>{line.siteCode}</span>,
@@ -245,7 +246,7 @@ function LinesTable({ lines }: { lines: InvoiceLineItem[] }) {
       labelledBy="invoice-lines"
       className="invoice__lines"
       columns={[
-        { key: 'site', header: t('invoice.site') },
+        { key: 'site', header: t('invoice.site'), className: 'invoice__site' },
         { key: 'item', header: t('invoice.item') },
         { key: 'energy', header: t('invoice.energy'), className: 'page__figure' },
         { key: 'unitPrice', header: t('invoice.unitPrice'), className: 'page__figure' },
