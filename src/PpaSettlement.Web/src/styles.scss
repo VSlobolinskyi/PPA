@@ -119,6 +119,11 @@
   gap: $spacing-03;
 }
 
+// Where a link's words wrap, its arrow keeps its size: Carbon's link is a flex row, which would shrink the arrow too.
+.page__body .#{$prefix}--link > svg {
+  flex: none;
+}
+
 // A column of figures: at the right, each digit as wide as the next, and never broken; a long header wraps instead.
 // Carbon sets a header's alignment on its label.
 .#{$prefix}--data-table .page__figure,
