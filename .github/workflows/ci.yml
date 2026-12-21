@@ -394,8 +394,9 @@ jobs:
         run: npm run lint
       - name: Check the types
         run: npm run typecheck
+      # The verbose reporter names each test as it passes or fails, so the run's log lists the tests, not only the files.
       - name: Run the unit tests
-        run: npm test
+        run: npm test -- --reporter=verbose
       # The built page reads the API at the origin the build is given. CI deploys nothing, so the build gets an address
       # under the reserved .invalid domain, which never resolves.
       - name: Build

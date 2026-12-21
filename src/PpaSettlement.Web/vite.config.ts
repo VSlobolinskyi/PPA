@@ -70,7 +70,17 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), contentSecurityPolicy(loadEnv(mode, '.', 'VITE_').VITE_API_ORIGIN)],
     server: {
-      proxy: toApi ? { '/t/': toApi, '/health': toApi } : undefined,
+      proxy: toApi
+        ? {
+            // The page's own routes share the API's /t/ prefix. A browser opening or reloading one of them asks for
+            // HTML and gets the page; the fetch layer's reads never ask for HTML, and go to the API.
+            '/t/': {
+              ...toApi,
+              bypass: (request) => (request.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+            },
+            '/health': toApi,
+          }
+        : undefined,
     },
     test: {
       environment: 'jsdom',

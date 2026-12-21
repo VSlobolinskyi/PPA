@@ -141,7 +141,7 @@ The build writes the API's origin, `VITE_API_ORIGIN`, into the page and its Cont
 without it; `https://api.example.invalid` is CI's placeholder, which never resolves.
 
 `npm run dev` serves the page and forwards the API's routes to the origin in the environment variable
-`PPA_API_ORIGIN`.
+`PPA_API_ORIGIN`; a browser's load of one of the page's own routes under `/t/` gets the page.
 
 ## Testing
 
