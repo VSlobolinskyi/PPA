@@ -2,10 +2,15 @@
 // before it starts.
 using 'main.bicep'
 
-// Every resource is created in Japan West. The region is set here rather than taken from the resource group, since
-// the group may be in another region: a resource group's region is where Azure keeps the group's own metadata, not
-// where its resources must be.
+// Every resource but the page's is created in Japan West. The region is set here rather than taken from the resource
+// group, since the group may be in another region: a resource group's region is where Azure keeps the group's own
+// metadata, not where its resources must be.
 param location = 'japanwest'
+
+// The page's Static Web App is in East Asia, the region nearest Japan that Static Web Apps offers: Japan West is not
+// among its regions. Static Web Apps is a global service whose static content is served worldwide; its region holds
+// only the managed Azure Functions, which the page does not use.
+param pageLocation = 'eastasia'
 
 // The hosting profile, free unless PPA_PROFILE says paid.
 param profile = readEnvironmentVariable('PPA_PROFILE', 'free')
