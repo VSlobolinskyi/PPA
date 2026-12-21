@@ -45,6 +45,10 @@ builder.Services.AddHostHealth();
 // Each client address limited on the data routes, the address read from App Service's front ends (rule R5).
 builder.Services.AddClientAddressLimit();
 
+// The data routes allow a cross-origin read from the page's origin alone, Cors:PageOrigin, and from none when it is
+// unset (rule R6).
+builder.Services.AddPageOriginCors(builder.Configuration);
+
 // Traces, metrics and logs to Application Insights, only when the platform sets its connection string.
 builder.AddTelemetry();
 
@@ -60,11 +64,13 @@ app.UseNoIndex();
 app.UseClientAddress();
 app.UseExceptionHandler();
 app.UseStatusCodePages(ProblemResponses.WriteStatusAsync);
-// Routing first, so the tenant is read from the matched route before the endpoint runs. Between them, the
-// per-address limit of the data routes (rule R5): it reads the matched endpoint's policy, so it runs after routing,
-// and it refuses before route tenancy looks the tenant's key up and before the endpoint reads the database, so a 429
-// opens no connection.
+// Routing first, so the tenant is read from the matched route before the endpoint runs. Between them, the page's
+// CORS policy (rule R6), then the per-address limit of the data routes (rule R5). Each reads the matched endpoint's
+// policy, so each runs after routing. The CORS step comes before the limit and route tenancy, since each of those
+// answers without running the steps after it, so their 429 and 404 carry its headers. The limit refuses before route
+// tenancy looks the tenant's key up and before the endpoint reads the database, so a 429 opens no connection.
 app.UseRouting();
+app.UsePageOriginCors();
 app.UseClientAddressLimit();
 app.UseRouteTenancy();
 app.UseFastEndpoints(config =>
