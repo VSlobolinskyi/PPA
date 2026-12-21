@@ -9,6 +9,7 @@ import {
   databaseName,
   databasePort,
   dotnetBuildEnvironment,
+  dotnetRun,
   root,
 } from './run.ts';
 
@@ -63,7 +64,7 @@ export default async function globalSetup(): Promise<void> {
     await docker('cp', migrations, `${containerName}:/migrations.sql`);
     await sqlcmd('-d', databaseName, '-i', '/migrations.sql');
 
-    await run('dotnet', ['run', '--project', 'src/PpaSettlement.Seed'], {
+    await run('dotnet', dotnetRun('src/PpaSettlement.Seed'), {
       cwd: root,
       env: {
         ...environment,

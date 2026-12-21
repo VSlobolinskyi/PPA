@@ -5,6 +5,7 @@ import {
   apiOrigin,
   connectionString,
   dotnetBuildEnvironment,
+  dotnetRun,
   outputFolder,
   pageOrigin,
   pagePort,
@@ -37,7 +38,7 @@ export default defineConfig({
   webServer: [
     {
       name: 'api',
-      command: `dotnet run --project src/PpaSettlement.Api -- --urls ${apiOrigin}`,
+      command: `dotnet ${dotnetRun('src/PpaSettlement.Api').join(' ')} -- --urls ${apiOrigin}`,
       cwd: root,
       env: {
         ...dotnetBuildEnvironment,

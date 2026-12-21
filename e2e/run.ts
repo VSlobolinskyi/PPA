@@ -48,6 +48,14 @@ export function connectionString(password: string): string {
 export const containerName = (process.env.E2E_CONTAINER ??= `ppa-settlement-e2e-${process.pid}`);
 
 /**
+ * The options of a `dotnet run` of the project in `folder`, from the repository's root. On CI the job has built the
+ * solution already, in the configuration `dotnet run` takes by default too, Debug, so that build runs as it is.
+ */
+export function dotnetRun(folder: string): string[] {
+  return ['run', ...(process.env.CI ? ['--no-build'] : []), '--project', folder];
+}
+
+/**
  * Build settings for a `dotnet run` that has the connection string in its environment: no MSBuild node and no
  * compiler server stays behind after it, holding that environment.
  */
