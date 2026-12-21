@@ -3,11 +3,18 @@ import { loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 /**
- * The form an API origin must have: `https://`, a host of letters, digits, dots and hyphens, and an optional port. So
- * nothing but one source expression reaches the policy: no `;` that would start another directive, no quote, comma,
+ * The form of a deployed API's origin: `https://`, a host of letters, digits, dots and hyphens, and an optional port.
+ * So nothing but one source expression reaches the policy: no `;` that would start another directive, no quote, comma,
  * space or `*`.
  */
 const originForm = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+
+/**
+ * The one form accepted over http: `127.0.0.1` or `localhost`, with its port. A page built for a test run reads an API
+ * on the same machine, which has no certificate, and nothing it sends leaves the machine. `[::1]` is refused: a
+ * policy's source cannot be written as an IPv6 address, so the browser would ignore it and block every read.
+ */
+const loopbackForm = /^http:\/\/(127\.0\.0\.1|localhost):[0-9]{1,5}$/;
 
 /**
  * Whether the URL parser reads the value as an origin and writes it back unchanged; false where it cannot parse it,
@@ -24,7 +31,7 @@ function parsesAsItself(origin: string): boolean {
 /**
  * The built page's Content-Security-Policy for the API's origin, `VITE_API_ORIGIN`: its own origin for everything,
  * and the API's origin for its reads. One trailing `/` is dropped, as the page's client drops it. Throws, naming the
- * variable, when the value is unset or not an https origin alone in the form above.
+ * variable, when the value is unset or in neither form above.
  */
 export function contentSecurityPolicyFor(apiOrigin: string | undefined): string {
   const origin = (apiOrigin ?? '').replace(/\/$/, '');
@@ -33,11 +40,11 @@ export function contentSecurityPolicyFor(apiOrigin: string | undefined): string 
       'VITE_API_ORIGIN is not set: a built page reads the API at that origin, such as https://api.example.com.',
     );
   }
-  // The form first, then the URL parser's own reading of it: a host in capitals or a default port (:443) would be
-  // written differently by the browser, and the policy names the origin as the browser does.
-  if (!originForm.test(origin) || !parsesAsItself(origin)) {
+  // The form first, then the URL parser's own reading of it: a host in capitals or a default port (:443, or :80 over
+  // http) would be written differently by the browser, and the policy names the origin as the browser does.
+  if (!(originForm.test(origin) || loopbackForm.test(origin)) || !parsesAsItself(origin)) {
     throw new Error(
-      `VITE_API_ORIGIN must be an https origin alone, https://<host>[:port] in lower case, such as https://api.example.com: ${origin}`,
+      `VITE_API_ORIGIN must be an https origin alone, https://<host>[:port] in lower case, such as https://api.example.com, or this machine's over http, http://127.0.0.1:<port> or http://localhost:<port>: ${origin}`,
     );
   }
   return `default-src 'self'; connect-src 'self' ${origin}`;

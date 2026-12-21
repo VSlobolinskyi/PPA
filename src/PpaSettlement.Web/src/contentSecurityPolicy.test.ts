@@ -22,6 +22,10 @@ describe('contentSecurityPolicyFor', () => {
     );
   });
 
+  it.each(['http://127.0.0.1:7450', 'http://localhost:7450'])('accepts the loopback origin %s', (origin) => {
+    expect(contentSecurityPolicyFor(origin)).toBe(`default-src 'self'; connect-src 'self' ${origin}`);
+  });
+
   it.each([undefined, '', '/'])('fails, naming the variable, when it is unset (%j)', (value) => {
     expect(() => contentSecurityPolicyFor(value)).toThrow('VITE_API_ORIGIN is not set');
   });
@@ -42,6 +46,14 @@ describe('contentSecurityPolicyFor', () => {
     ['a host in capitals', 'https://API.example.com'],
     ['the default port', 'https://api.example.com:443'],
     ['a port out of range', 'https://a:99999'],
+    ['another http host', 'http://api.example.com:7450'],
+    ['a loopback host with no port', 'http://127.0.0.1'],
+    ['a user name before a loopback host', 'http://user@127.0.0.1:7450'],
+    ['a path after a loopback origin', 'http://127.0.0.1:7450/t'],
+    ['a loopback host in capitals', 'http://LOCALHOST:7450'],
+    ['another loopback address', 'http://127.0.0.2:7450'],
+    ['the IPv6 loopback address, which a policy cannot name', 'http://[::1]:7450'],
+    ['a loopback port out of range', 'http://127.0.0.1:99999'],
   ])('fails, naming the variable, on %s', (_case, value) => {
     expect(() => contentSecurityPolicyFor(value)).toThrow('VITE_API_ORIGIN must be an https origin alone');
   });
