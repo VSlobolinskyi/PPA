@@ -47,7 +47,9 @@ public static class PageOriginCors
     /// The page's origin from <paramref name="configuration"/>: null when the key is unset or blank, and otherwise
     /// exactly the form <c>https://&lt;host&gt;</c> or <c>https://&lt;host&gt;:&lt;port&gt;</c>, lowercase, with no
     /// path, no trailing slash, no user and no default port, as <see cref="Uri.GetLeftPart"/> writes an origin. Any
-    /// other value, a wildcard among them, throws, naming the key and not the value.
+    /// other value, a wildcard among them, throws, naming the key and not the value. A value holding <c>@</c> is
+    /// refused whole: no origin holds one, and <c>https://@&lt;host&gt;</c> has an empty user that
+    /// <see cref="Uri.UserInfo"/> does not show but <see cref="Uri.GetLeftPart"/> writes back.
     /// </summary>
     public static string? PageOrigin(IConfiguration configuration)
     {
@@ -58,12 +60,12 @@ public static class PageOriginCors
         }
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps
-            || uri.UserInfo.Length > 0
+            || value.Contains('@', StringComparison.Ordinal)
             || !string.Equals(value, uri.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"The setting {ConfigurationKey} must be the page's origin, written https://<host> or " +
-                "https://<host>:<port> in lowercase, with no path, no trailing slash and no default port; " +
+                "https://<host>:<port> in lowercase, with no path, no trailing slash, no user and no default port; " +
                 "leave it unset to allow no origin.");
         }
         return value;

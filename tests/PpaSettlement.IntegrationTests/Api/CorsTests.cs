@@ -137,6 +137,7 @@ public sealed class CorsTests(SqlServerFixture sql)
     [InlineData("https://PAGE.example")]
     [InlineData("https://page.example:443")]
     [InlineData("https://user@page.example")]
+    [InlineData("https://@page.example")]
     [InlineData(" https://page.example")]
     public async Task MalformedPageOriginFailsTheStart(string malformed)
     {
