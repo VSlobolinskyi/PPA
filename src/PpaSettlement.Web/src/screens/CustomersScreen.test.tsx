@@ -43,11 +43,37 @@ describe('the customers screen', () => {
     expect(within(head!).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
       'customers.code',
       'customers.name',
+      'customers.invoices',
     ]);
     expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
-      ['C01', 'Sample Buyer A (synthetic)'],
-      ['C02', 'ｻﾝﾌﾟﾙ　バイヤーＢ（架空）'],
+      ['C01', 'Sample Buyer A (synthetic)', 'customers.invoicesLink'],
+      ['C02', 'ｻﾝﾌﾟﾙ　バイヤーＢ（架空）', 'customers.invoicesLink'],
     ]);
+  });
+
+  test("each customer has a link to its invoices of 2026-11", async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, customers));
+
+    renderAt('/t/tenant-a/customers');
+    const links = await screen.findAllByRole('link', { name: 'customers.invoicesLink' });
+
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/t/tenant-a/customers/6f1d1c52-0d36-4c1e-9a43-1b2a3c4d5e60/invoices?month=2026-11',
+      '/t/tenant-a/customers/7a2e2d63-1e47-4d2f-8b54-2c3b4d5e6f71/invoices?month=2026-11',
+    ]);
+  });
+
+  test.each([
+    ['an object', { customers }],
+    ['null', null],
+    ['a customer without a name', [{ id: '6f1d1c52-0d36-4c1e-9a43-1b2a3c4d5e60', code: 'C01' }]],
+  ])('a 200 whose body is not the list, %s, shows the error state', async (_, body) => {
+    fetchMock.mockResolvedValueOnce(answer(200, body));
+
+    renderAt('/t/tenant-a/customers');
+
+    expect((await screen.findByRole('alert')).textContent).toContain('state.error.title');
+    expect(screen.getByRole('button', { name: 'state.error.retry' })).toBeTruthy();
   });
 
   test('shows the tenant in the header and the breadcrumb, and the way back to the start', async () => {

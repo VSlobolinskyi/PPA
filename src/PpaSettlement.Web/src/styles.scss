@@ -26,6 +26,11 @@
   margin: 0 auto;
 }
 
+// A table of many columns, or a document.
+.page__body--wide {
+  max-width: 62rem;
+}
+
 .page__title {
   @include type.type-style('heading-04');
   margin: $spacing-05 0;
@@ -58,6 +63,63 @@
   @include type.type-style('helper-text-01');
   padding: $spacing-05 $spacing-07;
   color: $text-helper;
+}
+
+// On a phone the screen keeps half the margin, so a table and a document have the room.
+@media (max-width: 41.98rem) {
+  .page__content,
+  .page__footer {
+    padding-inline: $spacing-05;
+  }
+}
+
+// A link with an arrow beside its words.
+.page__link {
+  gap: $spacing-03;
+}
+
+// A column of figures: at the right, each digit as wide as the next. Carbon sets a header's alignment on its label.
+.#{$prefix}--data-table .page__figure,
+.#{$prefix}--data-table .page__figure .#{$prefix}--table-header-label {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// A table wider than the screen scrolls in its own box, inside Carbon's wrapper. Where it is cut off at the right, a
+// fade and an arrow lie over the cut and stay there while the table moves beneath.
+.scroll-box {
+  position: relative;
+}
+
+.scroll-box__arrow {
+  display: none;
+}
+
+.scroll-box--cut::after {
+  position: absolute;
+  background: linear-gradient(to right, transparent, $layer 85%);
+  content: '';
+  inline-size: $spacing-09;
+  inset-block: 0;
+  inset-inline-end: 0;
+  pointer-events: none;
+}
+
+.scroll-box--cut .scroll-box__arrow {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  border-radius: 50%;
+  background: $layer;
+  block-size: $spacing-06;
+  box-shadow: 0 1px 3px $shadow;
+  color: $icon-primary;
+  inline-size: $spacing-06;
+  inset-block-start: 0.75rem;
+  inset-inline-end: $spacing-02;
+  place-items: center;
+  pointer-events: none;
 }
 
 .start__intro {
@@ -114,6 +176,60 @@
 
 .not-found__back {
   gap: $spacing-02;
+}
+
+.month-stepper {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: $spacing-05;
+  background: $layer;
+}
+
+.month-stepper__month {
+  @include type.type-style('heading-compact-01');
+  min-width: 10rem;
+  text-align: center;
+}
+
+.invoice-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.invoices__head {
+  display: grid;
+  gap: $spacing-02;
+  padding: $spacing-05 $spacing-05 $spacing-06;
+  background: $layer;
+}
+
+.invoices__title {
+  @include type.type-style('heading-03');
+}
+
+.invoices__note {
+  @include type.type-style('body-compact-01');
+  max-width: 40rem;
+  color: $text-secondary;
+}
+
+.invoices__table {
+  min-width: 42rem;
+}
+
+// A superseded invoice is greyed, and its total struck through: it is not the one that stands.
+.invoices__superseded td {
+  color: $text-secondary;
+}
+
+.invoices__old-total {
+  text-decoration: line-through;
+}
+
+.invoices__chain {
+  display: grid;
+  gap: $spacing-02;
+  justify-items: start;
 }
 
 // A read's waiting, not-found and error states: as wide as the column, never wider.
