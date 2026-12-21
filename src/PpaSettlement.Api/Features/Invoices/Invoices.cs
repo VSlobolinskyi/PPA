@@ -18,11 +18,11 @@ public sealed class InvoiceQuery : IRequest<InvoiceItem>
 }
 
 /// <summary>
-/// An invoice as the route answers it: its row (number, billing month as <c>yyyy-MM</c>, the run it prices, when it was
-/// made, its total), its status, its issue date and approval once issued, its place in the correction chain (the
-/// invoice it corrects, and the issued invoice that corrects it), the items of rule I2 (the seller, the period, the
-/// buyer; each line's description and each rate's taxable amount and tax are in its lines and tax lines), its lines
-/// ordered by site code and kind, and its tax lines by rate.
+/// An invoice as the route answers it: its row (number, billing month as <c>yyyy-MM</c>, the id of the customer it
+/// bills, the run it prices, when it was made, its total), its status, its issue date and approval once issued, its
+/// place in the correction chain (the invoice it corrects, and the issued invoice that corrects it), the items of rule
+/// I2 (the seller, the period, the buyer; each line's description and each rate's taxable amount and tax are in its
+/// lines and tax lines), its lines ordered by site code and kind, and its tax lines by rate.
 /// </summary>
 /// <param name="IssueDate">
 /// The JST date of the approval's <c>ApprovedAtUtc</c> (rule I3), never its UTC date; <c>null</c> for a draft.
@@ -42,6 +42,7 @@ public sealed record InvoiceItem(
     Guid? CorrectsInvoiceId,
     Guid? CorrectedByInvoiceId,
     string BillingMonth,
+    Guid CustomerId,
     Guid SettlementRunId,
     DateTime CreatedAtUtc,
     decimal TotalYen,
@@ -142,6 +143,7 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
                     i.Id,
                     i.Number,
                     i.BillingMonth,
+                    i.CustomerId,
                     i.SettlementRunId,
                     i.CreatedAtUtc,
                     i.TotalYen,
@@ -181,6 +183,7 @@ public sealed class InvoiceHandler(SettlementDbContext context) : IRequestHandle
             invoice.CorrectsInvoiceId,
             invoice.CorrectedByInvoiceId,
             invoice.BillingMonth.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            invoice.CustomerId,
             invoice.SettlementRunId,
             invoice.CreatedAtUtc,
             invoice.TotalYen,
