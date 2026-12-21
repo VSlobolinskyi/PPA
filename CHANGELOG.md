@@ -2,6 +2,23 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.7.0 (2026-12-22)
+
+### Features
+
+- feat(api): name the invoice's customer; loopback page origin in dev
+- feat(web): show a customer's invoices of a month, and each invoice
+- feat(web): show the settlement run behind an invoice
+
+### Tests
+
+- test(web): test the built page end to end against the API
+
+### Documentation
+
+- docs(docs): the live line leads with the page's URL
+- docs(docs): say what the live page shows now
+
 ## v0.6.0 (2026-12-21)
 
 ### Features

@@ -6,7 +6,9 @@ namespace PpaSettlement.Api.Infrastructure.Pipeline;
 /// Rule R6: the data routes (<see cref="DataRoutes"/>) allow a cross-origin read from one origin alone, the page's,
 /// read from <see cref="ConfigurationKey"/>. The method allowed is <c>GET</c>, and <c>Retry-After</c> is exposed, so the
 /// page reads the wait of a 429 (rule R5) and a 503 (rule R4). With no origin set, or a blank one, the policy names no
-/// origin and allows none; a value that is not an origin written <c>https://&lt;host&gt;</c> fails the start.
+/// origin and allows none; a value that is not an origin written <c>https://&lt;host&gt;</c> fails the start. In the
+/// Development environment alone, an http loopback origin with a port is accepted too, so the built page can be tested
+/// against the API on one machine; in every other environment, Production included, any http origin fails the start.
 /// </summary>
 /// <remarks>
 /// The CORS middleware adds its headers as the response starts, not as the request comes in, so they reach the answers
@@ -23,9 +25,10 @@ public static class PageOriginCors
     public const string PolicyName = "page-origin";
 
     /// <summary>The policy, for the origin <see cref="ConfigurationKey"/> names, or for none when it names none.</summary>
-    public static IServiceCollection AddPageOriginCors(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddPageOriginCors(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        var origin = PageOrigin(configuration);
+        var origin = PageOrigin(configuration, environment);
         services.AddCors(options => options.AddPolicy(PolicyName, policy =>
         {
             if (origin is not null)
@@ -46,12 +49,15 @@ public static class PageOriginCors
     /// <summary>
     /// The page's origin from <paramref name="configuration"/>: null when the key is unset or blank, and otherwise
     /// exactly the form <c>https://&lt;host&gt;</c> or <c>https://&lt;host&gt;:&lt;port&gt;</c>, lowercase, with no
-    /// path, no trailing slash, no user and no default port, as <see cref="Uri.GetLeftPart"/> writes an origin. Any
+    /// path, no trailing slash, no user and no default port, as <see cref="Uri.GetLeftPart"/> writes an origin. When
+    /// <paramref name="environment"/> is Development, and only then, <c>http://127.0.0.1:&lt;port&gt;</c>,
+    /// <c>http://localhost:&lt;port&gt;</c> and <c>http://[::1]:&lt;port&gt;</c> are accepted too, held to the same
+    /// form; the port is required and is not 80, http's default, which a browser leaves out of an origin. Any
     /// other value, a wildcard among them, throws, naming the key and not the value. A value holding <c>@</c> is
     /// refused whole: no origin holds one, and <c>https://@&lt;host&gt;</c> has an empty user that
     /// <see cref="Uri.UserInfo"/> does not show but <see cref="Uri.GetLeftPart"/> writes back.
     /// </summary>
-    public static string? PageOrigin(IConfiguration configuration)
+    public static string? PageOrigin(IConfiguration configuration, IHostEnvironment environment)
     {
         var value = configuration[ConfigurationKey];
         if (string.IsNullOrWhiteSpace(value))
@@ -59,15 +65,21 @@ public static class PageOriginCors
             return null;
         }
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps
+            || !(uri.Scheme == Uri.UriSchemeHttps || (environment.IsDevelopment() && IsHttpLoopbackWithPort(uri)))
             || value.Contains('@', StringComparison.Ordinal)
             || !string.Equals(value, uri.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"The setting {ConfigurationKey} must be the page's origin, written https://<host> or " +
-                "https://<host>:<port> in lowercase, with no path, no trailing slash, no user and no default port; " +
+                "https://<host>:<port> in lowercase, with no path, no trailing slash, no user and no default port, " +
+                "or, in the Development environment alone, a loopback origin of the same form written " +
+                "http://<loopback>:<port>, where <loopback> is 127.0.0.1, localhost or [::1]; " +
                 "leave it unset to allow no origin.");
         }
         return value;
     }
+
+    /// <summary>Whether <paramref name="uri"/> is http on one of the three loopback hosts, with a port of its own.</summary>
+    private static bool IsHttpLoopbackWithPort(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttp && uri.Host is "127.0.0.1" or "localhost" or "[::1]" && !uri.IsDefaultPort;
 }

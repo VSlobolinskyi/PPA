@@ -11,6 +11,8 @@ export interface PageProps {
   tenant?: string;
   /** Whether the line on synthetic data closes the screen; the start screen carries that line in its own text. */
   footer?: boolean;
+  /** Whether the screen takes the wide column, for a table of many columns or a document. */
+  wide?: boolean;
   children: ReactNode;
 }
 
@@ -19,9 +21,10 @@ export interface PageProps {
  * content; and the footer. The theme follows the reader's system setting, with no toggle: in light, the content is
  * Carbon's g10 under a White header, and in dark both are g100.
  */
-export function Page({ tenant, footer = true, children }: PageProps) {
+export function Page({ tenant, footer = true, wide = false, children }: PageProps) {
   const { t } = useTranslation();
   const dark = useDarkScheme();
+  const body = wide ? 'page__body page__body--wide' : 'page__body';
 
   return (
     <Theme theme={dark ? 'g100' : 'g10'} className="page">
@@ -33,7 +36,8 @@ export function Page({ tenant, footer = true, children }: PageProps) {
           </HeaderName>
           {tenant !== undefined && (
             <Tag className="page__tenant" type="gray" size="sm">
-              <span>{t('shell.tenantTag')}</span> <span className="page__code">{tenant}</span>
+              <span className="page__tenant-word">{t('shell.tenantTag')}</span>{' '}
+              <span className="page__code">{tenant}</span>
             </Tag>
           )}
           <HeaderGlobalBar>
@@ -42,11 +46,11 @@ export function Page({ tenant, footer = true, children }: PageProps) {
         </Header>
       </Theme>
       <Content id="main-content" className="page__content">
-        <div className="page__body">{children}</div>
+        <div className={body}>{children}</div>
       </Content>
       {footer && (
         <footer className="page__footer">
-          <p className="page__body">{t('shell.synthetic')}</p>
+          <p className={body}>{t('shell.synthetic')}</p>
         </footer>
       )}
     </Theme>

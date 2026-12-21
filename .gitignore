@@ -6,6 +6,10 @@ obj/
 TestResults/
 dist/
 
+# Playwright's output
+test-results/
+playwright-report/
+
 # Installed packages and interpreter caches
 node_modules/
 __pycache__/

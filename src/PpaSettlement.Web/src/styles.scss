@@ -4,6 +4,7 @@
 @use '@carbon/react' with (
   $font-path: '@ibm/plex'
 );
+@use '@carbon/react/scss/colors';
 @use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
@@ -26,6 +27,11 @@
   margin: 0 auto;
 }
 
+// A table of many columns, or a document.
+.page__body--wide {
+  max-width: 62rem;
+}
+
 .page__title {
   @include type.type-style('heading-04');
   margin: $spacing-05 0;
@@ -35,8 +41,48 @@
   @include type.type-style('code-01');
 }
 
+// A key too long for the header is shortened in its tag, so the language switch always has its room.
 .page__tenant {
+  flex: 0 1 auto;
   align-self: center;
+  min-inline-size: 0;
+}
+
+// On a narrow phone the header has room for the tenant's key, not for the word before it, which a screen reader keeps.
+@media (max-width: 34.98rem) {
+  .page__tenant-word {
+    position: absolute;
+    overflow: hidden;
+    block-size: 1px;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    white-space: nowrap;
+  }
+}
+
+// The product's name keeps to one line.
+.page .#{$prefix}--header__name {
+  flex: none;
+  white-space: nowrap;
+}
+
+// Below 360 px, which is also a wider window zoomed in, one line has no room for the name: it wraps between its words.
+@media (max-width: 22.48rem) {
+  .page .#{$prefix}--header__name {
+    inline-size: min-content;
+    padding-inline: $spacing-03;
+    white-space: normal;
+  }
+}
+
+// The breadcrumb's steps follow one another and wrap at any width; below 672 px Carbon gives each a line of its own.
+.page__body .#{$prefix}--breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page__body .#{$prefix}--breadcrumb .#{$prefix}--link {
+  white-space: normal;
 }
 
 // The language switch sits at the header's right, as wide as its two labels.
@@ -58,6 +104,86 @@
   @include type.type-style('helper-text-01');
   padding: $spacing-05 $spacing-07;
   color: $text-helper;
+}
+
+// On a phone the screen keeps half the margin, so a table and a document have the room.
+@media (max-width: 41.98rem) {
+  .page__content,
+  .page__footer {
+    padding-inline: $spacing-05;
+  }
+}
+
+// A link with an arrow beside its words.
+.page__link {
+  gap: $spacing-03;
+}
+
+// Where a link's words wrap, its arrow keeps its size: Carbon's link is a flex row, which would shrink the arrow too.
+.page__body .#{$prefix}--link > svg {
+  flex: none;
+}
+
+// A column of figures: at the right, each digit as wide as the next, and never broken; a long header wraps instead.
+// Carbon sets a header's alignment on its label.
+.#{$prefix}--data-table .page__figure,
+.#{$prefix}--data-table .page__figure .#{$prefix}--table-header-label {
+  text-align: end;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all; // A Japanese header is not broken inside a word.
+}
+
+// Text that is never broken: a date or a short header in a table, or the bracket in a header.
+.page__whole {
+  white-space: nowrap;
+}
+
+.#{$prefix}--data-table td.page__figure {
+  white-space: nowrap;
+}
+
+// A header for a screen reader only is placed within its own column. Placed from further out, it would lie outside the
+// box that scrolls, and widen the page by the part of the table that is out of sight.
+.page__hidden-header {
+  position: relative;
+  display: block;
+}
+
+// A table wider than the screen scrolls in its own box, inside Carbon's wrapper. Where it is cut off at the right, a
+// fade and an arrow lie over the cut and stay there while the table moves beneath.
+.scroll-box {
+  position: relative;
+}
+
+.scroll-box__arrow {
+  display: none;
+}
+
+.scroll-box--cut::after {
+  position: absolute;
+  background: linear-gradient(to right, transparent, $layer 85%);
+  content: '';
+  inline-size: $spacing-09;
+  inset-block: 0;
+  inset-inline-end: 0;
+  pointer-events: none;
+}
+
+.scroll-box--cut .scroll-box__arrow {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  border-radius: 50%;
+  background: $layer;
+  block-size: $spacing-06;
+  box-shadow: 0 1px 3px $shadow;
+  color: $icon-primary;
+  inline-size: $spacing-06;
+  inset-block-start: 0.75rem;
+  inset-inline-end: $spacing-02;
+  place-items: center;
+  pointer-events: none;
 }
 
 .start__intro {
@@ -114,6 +240,441 @@
 
 .not-found__back {
   gap: $spacing-02;
+}
+
+.month-stepper {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: $spacing-05;
+  background: $layer;
+}
+
+.month-stepper__month {
+  @include type.type-style('heading-compact-01');
+  min-width: 10rem;
+  text-align: center;
+}
+
+.invoice-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}
+
+.invoices__head {
+  display: grid;
+  gap: $spacing-02;
+  padding: $spacing-05 $spacing-05 $spacing-06;
+  background: $layer;
+}
+
+.invoices__title {
+  @include type.type-style('heading-03');
+}
+
+.invoices__note {
+  @include type.type-style('body-compact-01');
+  max-width: 40rem;
+  color: $text-secondary;
+}
+
+.invoices__table {
+  min-width: 42rem;
+}
+
+// A superseded invoice is greyed, and its total struck through: it is not the one that stands.
+.invoices__superseded td {
+  color: $text-secondary;
+}
+
+.invoices__old-total {
+  text-decoration: line-through;
+}
+
+.invoices__chain {
+  display: grid;
+  gap: $spacing-02;
+  justify-items: start;
+}
+
+.invoice__breadcrumb {
+  margin-bottom: $spacing-05;
+  overflow-wrap: anywhere;
+}
+
+// The document's width, and its notices'.
+.invoice,
+.invoice__notice {
+  max-width: 55rem;
+}
+
+.invoice__notice {
+  inline-size: 100%;
+  margin-bottom: $spacing-05;
+}
+
+// Carbon sets a notice's title, text and children in one wrapping row; here each has its own line, the link last.
+.invoice__notice .#{$prefix}--actionable-notification__text-wrapper {
+  display: block;
+}
+
+.invoice__notice .page__link {
+  margin-block-start: $spacing-03;
+}
+
+.invoice {
+  @include type.type-style('body-compact-01');
+  padding: $spacing-07;
+}
+
+.invoice__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 2px solid $border-inverse;
+  gap: $spacing-05 $spacing-07;
+  padding-block-end: $spacing-06;
+}
+
+.invoice__label {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+
+.invoice__title {
+  @include type.type-style('heading-04');
+}
+
+// A Japanese invoice sets its title with space between the characters.
+.invoice__title:lang(ja) {
+  letter-spacing: 0.25em;
+}
+
+.invoice__facts {
+  display: grid;
+  gap: $spacing-02 $spacing-05;
+  grid-template-columns: auto auto;
+}
+
+.invoice__facts dt {
+  color: $text-secondary;
+  white-space: nowrap;
+}
+
+.invoice__facts dd {
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all; // A Japanese date is never broken.
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.invoice__facts--approval {
+  grid-template-columns: auto 1fr;
+  margin-block-start: $spacing-03;
+}
+
+.invoice__facts--approval dd {
+  text-align: start;
+}
+
+.invoice__parties {
+  display: grid;
+  gap: $spacing-07;
+  grid-template-columns: 1fr 1fr;
+  overflow-wrap: anywhere;
+  padding-block: $spacing-06;
+}
+
+.invoice__party {
+  @include type.type-style('heading-compact-01');
+  margin-block-end: $spacing-02;
+}
+
+.invoice__buyer {
+  @include type.type-style('heading-03');
+  border-block-end: 1px solid $border-strong;
+  padding-block-end: $spacing-03;
+}
+
+.invoice__seller {
+  @include type.type-style('heading-compact-02');
+  margin-block-end: $spacing-03;
+}
+
+.invoice__due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-03 $spacing-05;
+  margin-block-end: $spacing-06;
+}
+
+.invoice__due-label {
+  @include type.type-style('heading-compact-01');
+}
+
+// The largest figure on the page.
+.invoice__due-amount {
+  @include type.type-style('heading-05');
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.invoice__lines {
+  min-width: 42rem;
+}
+
+.invoice__lines td {
+  padding-block: $spacing-04;
+  vertical-align: top;
+}
+
+// A stronger rule after a site's last line, where another site follows.
+.invoice__lines .invoice__site-end td {
+  border-block-end-color: $border-strong;
+}
+
+.invoice__lines .invoice__site,
+.invoice__lines .invoice__kind {
+  white-space: nowrap;
+}
+
+// Where the table fits the screen, a description keeps to one line, and the headers of the figures wrap for it.
+@media (min-width: 66rem) {
+  .invoice__lines .invoice__description {
+    white-space: nowrap;
+  }
+}
+
+.invoice__kind {
+  display: block;
+  color: $text-primary;
+  font-weight: 600;
+}
+
+.invoice__description {
+  @include type.type-style('label-01');
+  display: block;
+  color: $text-secondary;
+}
+
+.invoice__tax {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-05 $spacing-07;
+  margin-block-start: $spacing-06;
+}
+
+.invoice__rounding {
+  @include type.type-style('helper-text-01');
+  flex: 1 1 15rem;
+  max-width: 25rem;
+  color: $text-helper;
+}
+
+.invoice__tax-table {
+  flex: 0 1 22.5rem;
+  inline-size: 22.5rem;
+}
+
+.invoice__tax-table caption {
+  @include type.type-style('heading-compact-01');
+  padding-block-end: $spacing-03;
+  text-align: start;
+}
+
+.invoice__tax-table th,
+.invoice__tax-table td {
+  border-block-start: 1px solid $border-subtle;
+  padding-block: $spacing-03;
+  text-align: start;
+}
+
+.invoice__tax-table td {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.invoice__tax-table tfoot th,
+.invoice__tax-table tfoot td {
+  @include type.type-style('heading-compact-02');
+  border-block-start: 2px solid $border-inverse;
+}
+
+.invoice__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-block-start: 1px solid $border-subtle;
+  gap: $spacing-05 $spacing-07;
+  margin-block-start: $spacing-07;
+  padding-block-start: $spacing-05;
+}
+
+// On a phone the parties stack, and the facts line up at the left, so the Japanese period keeps to one line.
+@media (max-width: 41.98rem) {
+  .invoice {
+    padding: $spacing-05;
+  }
+
+  .invoice__facts {
+    column-gap: $spacing-04;
+    grid-template-columns: auto 1fr;
+  }
+
+  .invoice__facts dd {
+    text-align: start;
+  }
+
+  .invoice__parties {
+    gap: $spacing-06;
+    grid-template-columns: 1fr;
+  }
+}
+
+// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes. The dark ones follow
+// the system's setting, as the page's theme does.
+.run {
+  --run-ppa: #{colors.$blue-60};
+  --run-topup: #{colors.$gray-40};
+  --run-surplus: #{colors.$blue-20};
+}
+
+@media (prefers-color-scheme: dark) {
+  .run {
+    --run-ppa: #{colors.$blue-50};
+    --run-topup: #{colors.$gray-60};
+    --run-surplus: #{colors.$blue-80};
+  }
+}
+
+.run__breadcrumb {
+  overflow-wrap: anywhere;
+}
+
+.run__title {
+  margin-block-end: $spacing-02;
+}
+
+.run__calculated {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+  margin-block-end: $spacing-06;
+  word-break: keep-all; // A Japanese date is never broken.
+  overflow-wrap: anywhere;
+}
+
+.run__totals {
+  display: grid;
+  gap: $spacing-05;
+  grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr));
+  margin-block-end: $spacing-05;
+}
+
+.run__total-label {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+
+.run__total {
+  @include type.type-style('heading-04');
+  font-variant-numeric: tabular-nums;
+  margin-block-start: $spacing-03;
+}
+
+.run__unit {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+}
+
+.run__split {
+  margin-block-end: $spacing-07;
+}
+
+.run__rule {
+  @include type.type-style('helper-text-01');
+  color: $text-helper;
+  margin-block-start: $spacing-03;
+}
+
+.run__legend {
+  @include type.type-style('label-01');
+  display: flex;
+  flex-wrap: wrap;
+  color: $text-secondary;
+  gap: $spacing-03 $spacing-05;
+  margin-block-end: $spacing-03;
+}
+
+.run__swatch {
+  display: inline-block;
+  block-size: $spacing-04;
+  inline-size: $spacing-04;
+  margin-inline-end: $spacing-03;
+  vertical-align: -1px;
+}
+
+.run__swatch--ppa {
+  background: var(--run-ppa);
+}
+
+.run__swatch--topup {
+  background: var(--run-topup);
+}
+
+.run__swatch--surplus {
+  background: var(--run-surplus);
+}
+
+.run__bar {
+  display: block;
+  block-size: $spacing-05;
+  inline-size: 100%;
+}
+
+.run__part--track {
+  fill: $layer-02;
+}
+
+.run__part--ppa {
+  fill: var(--run-ppa);
+}
+
+.run__part--topup {
+  fill: var(--run-topup);
+}
+
+.run__part--surplus {
+  fill: var(--run-surplus);
+}
+
+.run__sites-head {
+  display: grid;
+  background: $layer;
+  gap: $spacing-03;
+  padding: $spacing-05;
+}
+
+.run__sites-title {
+  @include type.type-style('heading-03');
+}
+
+.run__sites {
+  min-width: 35rem;
+}
+
+.run__sites .run__bar-cell {
+  inline-size: 36%;
+  vertical-align: middle;
+}
+
+.run__back {
+  margin-block-start: $spacing-06;
 }
 
 // A read's waiting, not-found and error states: as wide as the column, never wider.
