@@ -25,7 +25,8 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  // The list names each test's steps too: a walk's views, and each one's check at 360 pixels.
+  reporter: [['list', { printSteps: true }], ...(process.env.CI ? [['html', { open: 'never' }] as const] : [])],
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
   use: {
