@@ -15,6 +15,9 @@ export const languageLabels: Record<Language, string> = {
   ja: '日本語',
 };
 
+/** The unit of every energy figure. It is not a text key: it reads the same in both languages. */
+export const kwhUnit = 'kWh';
+
 /** The tenants the start screen offers, in order. No API route lists them, so the page holds its own list. */
 export const tenants = ['tenant-a', 'tenant-b'] as const;
 
