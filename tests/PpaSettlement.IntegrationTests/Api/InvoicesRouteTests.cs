@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using PpaSettlement.Api.Features.CustomerInvoices;
 using PpaSettlement.Api.Features.Invoices;
 using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Core;
@@ -30,7 +31,8 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
     private static readonly string[] InvoiceProperties =
     [
         "id", "number", "status", "issueDate", "approval", "correctsInvoiceId", "correctedByInvoiceId",
-        "billingMonth", "settlementRunId", "createdAtUtc", "totalYen", "seller", "period", "buyer", "lines", "taxLines",
+        "billingMonth", "customerId", "settlementRunId", "createdAtUtc", "totalYen", "seller", "period", "buyer", "lines",
+        "taxLines",
     ];
 
     private static readonly string[] LineProperties =
@@ -288,6 +290,30 @@ public sealed class InvoicesRouteTests(SqlServerFixture sql, InvoicedMonths invo
         Assert.NotEmpty(answered.TaxLines);
         Assert.All(answered.TaxLines, t => Assert.True(t.TaxableAmountYen > 0 && t.TaxYen > 0 && t.TaxRatePercent > 0));
         Assert.False(string.IsNullOrWhiteSpace(answered.Buyer.Name));
+    }
+
+    /// <summary>
+    /// The invoice names its customer: each tenant's November draft answers as its <c>customerId</c> the customer the
+    /// class's setup invoiced, and that customer's invoices of the invoice's <c>billingMonth</c> list the invoice.
+    /// </summary>
+    [Fact]
+    public async Task InvoiceNamesItsCustomer()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var host = new SeededHost(invoices.Database.ConnectionString);
+        using var client = host.CreateClient();
+        foreach (var (tenant, id) in new[] { (invoices.A, invoices.NovemberA), (invoices.B, invoices.NovemberB) })
+        {
+            var invoice = await client.GetFromJsonAsync<InvoiceItem>($"/t/{tenant.Key}/invoices/{id}", cancel);
+
+            Assert.NotNull(invoice);
+            Assert.Equal((tenant.Key, tenant.Customer), (tenant.Key, invoice.CustomerId));
+
+            var listed = await client.GetFromJsonAsync<IReadOnlyList<CustomerInvoiceItem>>(
+                $"/t/{tenant.Key}/customers/{invoice.CustomerId}/invoices?month={invoice.BillingMonth}", cancel);
+            Assert.NotNull(listed);
+            Assert.Contains(id, listed.Select(i => i.Id));
+        }
     }
 
     /// <summary>
