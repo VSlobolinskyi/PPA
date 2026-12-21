@@ -423,9 +423,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   without the page's host allows no one. The origin is written without a trailing slash, since one with it matches
   no request [ASPNET-CORS]. `Retry-After` is named because it is not among the response headers available by
   default, which the Learn page lists as `Cache-Control`, `Content-Language`, `Content-Type`, `Expires`,
-  `Last-Modified` and `Pragma` [ASPNET-CORS]. The CORS middleware runs after routing, as [ASPNET-CORS] requires, and before the per-address limit (rule R5) and the
-  tenant's key being looked up: each of those answers a request without running the steps after it, so the CORS
-  step comes first and every answer they write, the 429 and the 404 among them, carries the headers.
+  `Last-Modified` and `Pragma` [ASPNET-CORS]. The CORS middleware runs after routing, as [ASPNET-CORS] requires,
+  and before the per-address limit (rule R5) and the tenant's key being looked up: each of those answers a request
+  without running the steps after it, so the CORS step comes first and every answer they write, the 429 and the 404
+  among them, carries the headers.
 
 ## 3. Time
 
