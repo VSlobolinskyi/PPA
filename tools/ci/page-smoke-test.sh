@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The smoke test of the page, run by deploy.yml after the page's upload, once the API's own smoke test has passed. It
-# prints the page's URL first, so the deploy's log names it. A page just uploaded may not answer at once, so it waits up
-# to five minutes until the page's / answers 200. Then:
+# prints the page's URL first, so the deploy's log names it. A page just uploaded may not answer at once, so it asks for
+# the page's / until it answers 200: at most 15 tries, each cut off after 10 seconds, 10 seconds apart, so the wait
+# ends within 290 seconds, under five minutes, however the page answers. Then:
+# - / is this deploy's build: its Content-Security-Policy meta tag names the API's origin, https://$API_HOST, in
+#   connect-src, the origin deploy.yml builds the page with, so a page built for another origin fails;
 # - / carries X-Robots-Tag: noindex and the page's noindex meta tag;
 # - /robots.txt disallows everything;
 # - a deep link, /t/tenant-a/customers, answers 200 with the same HTML as /, which the configuration's fallback serves;
@@ -16,27 +19,32 @@
 #
 # From the environment: PAGE_HOST, the Static Web App's host name; API_HOST, the web app's host name; PAGE_BASE and
 # API_BASE, optional, the base URLs in place of https://$PAGE_HOST and https://$API_HOST (the script's test points them
-# at local stubs; the Origin sent is always https://$PAGE_HOST); PAGE_WAIT_TRIES and PAGE_WAIT_SECONDS, optional, the
-# wait for /, 30 tries 10 seconds apart if unset; RUNNER_TEMP, as GitHub sets it.
+# at local stubs; the Origin sent is always https://$PAGE_HOST, and the origin the page must name https://$API_HOST);
+# PAGE_WAIT_TRIES and PAGE_WAIT_SECONDS, optional, the wait for /, 15 tries 10 seconds apart if unset; RUNNER_TEMP, as
+# GitHub sets it.
 set -eo pipefail
 page_origin="https://$PAGE_HOST"
 page_base="${PAGE_BASE:-$page_origin}"
-api_base="${API_BASE:-https://$API_HOST}"
+api_origin="https://$API_HOST"
+api_base="${API_BASE:-$api_origin}"
 other_origin="https://example.invalid"
-tries="${PAGE_WAIT_TRIES:-30}"
+tries="${PAGE_WAIT_TRIES:-15}"
 pause="${PAGE_WAIT_SECONDS:-10}"
+# Each try for / is cut off after this many seconds; every other request after 120, since the API may be waking.
+try_seconds=10
 dir="$RUNNER_TEMP/page-smoke"
 mkdir -p "$dir"
 
 echo "The page is at $page_origin"
 
-# fetch <url> <name> [origin]: one GET into $dir/<name>.body and $dir/<name>.headers; prints the status.
+# fetch <url> <name> [origin] [seconds]: one GET into $dir/<name>.body and $dir/<name>.headers, cut off after the
+# seconds (120 if unset); prints the status.
 fetch() {
   local origin=()
   if [ -n "${3:-}" ]; then
     origin=(-H "Origin: $3")
   fi
-  curl -s -o "$dir/$2.body" -D "$dir/$2.headers" -w '%{http_code}' --max-time 120 "${origin[@]}" "$1" || true
+  curl -s -o "$dir/$2.body" -D "$dir/$2.headers" -w '%{http_code}' --max-time "${4:-120}" "${origin[@]}" "$1" || true
 }
 
 # header <name> <header>: the header's last value in $dir/<name>.headers, trimmed; empty when absent.
@@ -45,17 +53,29 @@ header() {
 }
 
 for attempt in $(seq 1 "$tries"); do
-  status="$(fetch "$page_base/" index)"
+  status="$(fetch "$page_base/" index "" "$try_seconds")"
   if [ "$status" = "200" ]; then
     echo "The page's / answered 200 (attempt $attempt)."
     break
   fi
   if [ "$attempt" -eq "$tries" ]; then
-    echo "::error::The page's / did not answer 200 within $((tries * pause)) seconds (last status $status)."
+    echo "::error::The page's / did not answer 200 in $tries tries, each cut off after $try_seconds seconds and" \
+      "$pause seconds apart, at most $((tries * try_seconds + (tries - 1) * pause)) seconds (last status $status)."
     exit 1
   fi
   sleep "$pause"
 done
+
+# The built page's policy, from its meta tag: the build writes the attribute's quotes as &#39;, which are decoded here.
+policy="$(grep -io '<meta http-equiv="Content-Security-Policy" content="[^"]*"' "$dir/index.body" | head -n 1 |
+  sed 's/^.*content="//; s/"$//; s/&#39;/'"'"'/g; s/&#x27;/'"'"'/g; s/&amp;/\&/g' || true)"
+connect="$(tr ';' '\n' <<< "$policy" | sed 's/^ *//; s/ *$//' | grep -i '^connect-src ' | head -n 1 || true)"
+if [[ " $connect " != *" $api_origin "* ]]; then
+  echo "::error::The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not name" \
+    "$api_origin (it reads '${connect:-none}')."
+  exit 1
+fi
+echo "The page's / is built for $api_origin: $connect."
 
 robots_header="$(header index X-Robots-Tag)"
 if [[ "${robots_header,,}" != *noindex* ]]; then

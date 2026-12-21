@@ -483,8 +483,10 @@ goes live:
 12. Uploads `src/PpaSettlement.Web/dist`, the built page with its `staticwebapp.config.json` and `robots.txt`, with
     `Azure/static-web-apps-deploy`, which builds nothing itself (`skip_app_build`).
 13. Smoke-tests the page (`tools/ci/page-smoke-test.sh`). Its first line names the page's URL,
-    `The page is at https://<host>`. It waits up to five minutes for the page's `/` to answer 200, then checks that `/`
-    carries `X-Robots-Tag: noindex` and the `noindex` meta tag, that `/robots.txt` answers `Disallow: /`, and that a
+    `The page is at https://<host>`. It asks for the page's `/` until it answers 200, at most 15 tries, each cut off
+    after 10 seconds, 10 seconds apart, so the wait ends within 290 seconds. Then it checks that `/` is this deploy's
+    build, its Content-Security-Policy meta tag naming the web app's origin in `connect-src`, that `/` carries
+    `X-Robots-Tag: noindex` and the `noindex` meta tag, that `/robots.txt` answers `Disallow: /`, and that a
     deep link, `/t/tenant-a/customers`, answers 200 with the same HTML as `/`. Then it asks the API's
     `/t/tenant-a/customers` with the page's origin, which must answer 200 with `Access-Control-Allow-Origin` equal to
     it and `Retry-After` in `Access-Control-Expose-Headers`, and with `https://example.invalid`, which must answer 200

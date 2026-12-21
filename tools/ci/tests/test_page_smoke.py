@@ -45,9 +45,19 @@ BODY_MARK = "stub-body-not-for-the-log"
 PAGE_HOST = "page.example.test"
 PAGE_ORIGIN = f"https://{PAGE_HOST}"
 OTHER_ORIGIN = "https://example.invalid"
+API_HOST = "api.example.test"
+API_ORIGIN = f"https://{API_HOST}"
 CUSTOMERS = "/t/tenant-a/customers"
-INDEX = (f'<!doctype html><html><head><meta name="robots" content="noindex" /><title>{BODY_MARK}</title></head>'
-         '<body><div id="root"></div></body></html>')
+
+
+def csp_meta(origin: str) -> str:
+    """The Content-Security-Policy meta tag as the build writes it, its quotes escaped as &#39;."""
+    return ('<meta http-equiv="Content-Security-Policy" '
+            f'content="default-src &#39;self&#39;; connect-src &#39;self&#39; {origin}">')
+
+
+INDEX = (f'<!doctype html><html><head>{csp_meta(API_ORIGIN)}<meta name="robots" content="noindex" />'
+         f'<title>{BODY_MARK}</title></head><body><div id="root"></div></body></html>')
 ROBOTS = "User-agent: *\nDisallow: /\n"
 NOINDEX = {"X-Robots-Tag": "noindex"}
 
@@ -158,7 +168,7 @@ class PageSmokeTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         env = dict(os.environ)
-        env.update({"PAGE_HOST": PAGE_HOST, "API_HOST": "unused.invalid", "PAGE_BASE": page.base,
+        env.update({"PAGE_HOST": PAGE_HOST, "API_HOST": API_HOST, "PAGE_BASE": page.base,
                     "API_BASE": api_server.base, "PAGE_WAIT_TRIES": str(tries), "PAGE_WAIT_SECONDS": "0",
                     "RUNNER_TEMP": Path(temp.name).as_posix(), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
         result = subprocess.run([BASH, SCRIPT.as_posix()], env=env, capture_output=True, encoding="utf-8",
@@ -191,12 +201,44 @@ class PageSmokeTests(unittest.TestCase):
     def test_page_never_answering_fails(self):
         routes = page_routes()
         routes["/"] = [(404, NOINDEX, BODY_MARK)]
-        self.assert_fails("The page's / did not answer 200", routes=routes, tries=2)
+        # The message states the worst case: every try cut off at its 10 seconds, the pauses (0 here) between them.
+        self.assert_fails("The page's / did not answer 200 in 2 tries, each cut off after 10 seconds and 0 seconds "
+                          "apart, at most 20 seconds (last status 404).", routes=routes, tries=2)
 
     def test_no_robots_header_fails(self):
         routes = page_routes()
         routes["/"] = [(200, {"Content-Type": "text/html"}, INDEX)]
         self.assert_fails("The page's / answered without X-Robots-Tag: noindex", routes=routes)
+
+    def test_page_built_for_this_origin_passes(self):
+        code, out, _ = self.smoke()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"The page's / is built for {API_ORIGIN}: connect-src 'self' {API_ORIGIN}.", out)
+
+    def test_page_built_for_another_origin_fails(self):
+        # A stale upload, or a build given another VITE_API_ORIGIN: the page answers 200, but not as this deploy built it.
+        routes = page_routes()
+        page = INDEX.replace(csp_meta(API_ORIGIN), csp_meta("https://api.example.invalid"))
+        routes["/"] = [(200, NOINDEX, page)]
+        routes[CUSTOMERS] = [(200, NOINDEX, page)]
+        self.assert_fails(f"The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not "
+                          f"name {API_ORIGIN} (it reads 'connect-src 'self' https://api.example.invalid').", routes=routes)
+
+    def test_page_without_policy_fails(self):
+        routes = page_routes()
+        page = INDEX.replace(csp_meta(API_ORIGIN), "")
+        routes["/"] = [(200, NOINDEX, page)]
+        routes[CUSTOMERS] = [(200, NOINDEX, page)]
+        self.assert_fails(f"The page's / is not this deploy's build: its Content-Security-Policy's connect-src does not "
+                          f"name {API_ORIGIN} (it reads 'none').", routes=routes)
+
+    def test_origin_as_a_prefix_fails(self):
+        # The origin must be a whole source expression: https://api.example.test.evil.invalid does not name it.
+        routes = page_routes()
+        page = INDEX.replace(csp_meta(API_ORIGIN), csp_meta(API_ORIGIN + ".evil.invalid"))
+        routes["/"] = [(200, NOINDEX, page)]
+        routes[CUSTOMERS] = [(200, NOINDEX, page)]
+        self.assert_fails("The page's / is not this deploy's build", routes=routes)
 
     def test_no_meta_tag_fails(self):
         routes = page_routes()
