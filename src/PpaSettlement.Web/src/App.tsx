@@ -1,10 +1,12 @@
-import { Theme } from '@carbon/react';
+import { BrowserRouter } from 'react-router';
+import './i18n';
+import { AppRoutes } from './routes/AppRoutes';
 
-/** The page's shell: its main landmark inside Carbon's theme. */
+/** The page: its routes in the browser's address bar. */
 export default function App() {
   return (
-    <Theme theme="white">
-      <main />
-    </Theme>
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
   );
 }

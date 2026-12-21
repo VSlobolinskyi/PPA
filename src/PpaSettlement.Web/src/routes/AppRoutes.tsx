@@ -1,0 +1,25 @@
+import { Navigate, Route, Routes, useParams } from 'react-router';
+import { CustomersScreen } from '../screens/CustomersScreen';
+import { NotFoundScreen } from '../screens/NotFound';
+import { StartScreen } from '../screens/StartScreen';
+
+/** `/t/:tenant` has no screen of its own: it shows the tenant's customers. */
+function TenantHome() {
+  const { tenant = '' } = useParams();
+  return <Navigate to={`/t/${encodeURIComponent(tenant)}/customers`} replace />;
+}
+
+/**
+ * The page's routes. The tenant is part of each tenant's path; the language is not in the path at all, so a link
+ * reads the same in either language.
+ */
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<StartScreen />} />
+      <Route path="/t/:tenant" element={<TenantHome />} />
+      <Route path="/t/:tenant/customers" element={<CustomersScreen />} />
+      <Route path="*" element={<NotFoundScreen />} />
+    </Routes>
+  );
+}
