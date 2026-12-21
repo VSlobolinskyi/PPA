@@ -15,7 +15,7 @@ agent reviews judge each change. Commits end with the agent's `Co-Authored-By` t
 
 Nothing is committed directly to these three; every change reaches them by pull request.
 
-GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `web`, `leak-scan`,
+GitHub's branch rules hold the three. Each requires `ci.yml`'s checks `build`, `test`, `web`, `e2e`, `leak-scan`,
 `migrations`, `bicep`, `actionlint` and `image` to pass; `integration` and `main` also require `promotion`, the
 promotion check, which a pull request that is not a promotion (a hotfix, a back-merge) skips, and a skipped check
 counts as passed. The branch need not be up to date with its base first. None of the three can be deleted or
@@ -72,7 +72,10 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    the workflow lint, every file in `.github/workflows/` checked by actionlint, its archive checked against its pinned
    SHA-256; and the container image, built from the `Dockerfile` and started once, never pushed: `/health` answers
    200 naming the commit, and the process does not run as root; and the page's job, `web`: `src/PpaSettlement.Web`
-   installed from its lock file with `npm ci`, linted, type-checked, unit-tested by Vitest and built.
+   installed from its lock file with `npm ci`, linted, type-checked, unit-tested by Vitest and built; and the
+   end-to-end job, `e2e`: the built page read in Chromium by Playwright's tests, against the API on a SQL Server in a
+   container with the committed migrations and the seed job's data, on every pull request whatever it changes, the
+   report and the failed tests' traces kept for 7 days when it fails.
 2. On work and hotfix pull requests: an independent review passes. An AI reviewer that did not write the change
    judges it against its request and the `SPEC.md` rules it cites. A failing review is fixed on the same branch and
    reviewed again on the new commits.
@@ -81,9 +84,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
    back-merge stops the promotion; release merge commits are ignored. `HEAD` is the pull request's head commit
    (`github.event.pull_request.head.sha`), not GitHub's merge ref, and the job fetches `main` in full.
 4. On a promotion to `main`: the release check on `integration` passes. The release check is the run of `ci.yml`
-   on the push a promotion's merge makes to `integration`: `build`, `test`, `web`, `leak-scan`, `migrations`,
-   `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to a scratch
-   database when one exists (`promotion` runs on pull requests only).
+   on the push a promotion's merge makes to `integration`: `build`, `test`, `web`, `e2e`, `leak-scan`,
+   `migrations`, `bicep`, `actionlint` and `image` on that exact commit, so every suite, and the migrations applied to
+   a scratch database when one exists (`promotion` runs on pull requests only).
 
 ## Versions
 
@@ -114,8 +117,9 @@ the tests carry them, and how to run each.
 
 Every .NET test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower
 case and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values. The
-page's Vitest tests, in `src/PpaSettlement.Web`, carry no kind: they are outside section 10's kinds, which are the
-service's.
+page's Vitest tests, in `src/PpaSettlement.Web`, and the end-to-end tests, Playwright's in `e2e/`, carry no kind: they
+are outside section 10's kinds, which are the service's. The end-to-end tests need Docker running, as the integration
+tests do; `AGENTS.md`, "The end-to-end tests", has their commands.
 
 | Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
 |---|---|---|
@@ -159,15 +163,17 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The three exceptions today are named below: the SDK's roll-forward to later
-patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); and the
+on it) is trusted by tier and pinned. The four exceptions today are named below: the SDK's roll-forward to later
+patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); the
 Static Web Apps deploy action's container image, which the action pulls by a moving tag that its pinned SHA does not
-fix.
+fix; and the end-to-end tests' browser, which `npx playwright install` downloads at the build the Playwright version
+names, with no hash this repository checks.
 
 **Carbon's install-time telemetry:** Carbon's packages (`@carbon/*` and the IBM Plex fonts) run IBM's telemetry,
 `@ibm/telemetry-js`, from their `postinstall` scripts. Its README says collection runs on CI servers and in containers,
 and that setting the environment variable `IBM_TELEMETRY_DISABLED` to `true` prevents "any and all" data from being
-collected. Every install this repository runs sets it: CI's `web` job, and the commands in `AGENTS.md`, "The page".
+collected. Every install of the page's packages this repository runs sets it: CI's `web` and `e2e` jobs, the
+deployment's build of the page, and the commands in `AGENTS.md`, "The page".
 
 ### Trust tiers
 
@@ -180,6 +186,9 @@ collected. Every install this repository runs sets it: CI's `web` job, and the c
 The page's npm packages: Microsoft's TypeScript is tier 1. React and its tools are tier 2: React, React Router,
 i18next and react-i18next, Carbon React, Vite and its React plugin, Sass, Vitest, jsdom, Testing Library, ESLint and its
 plugins, and the React types. Each is named with its licence in the pull request that adds it.
+
+The end-to-end tests' npm packages, in `e2e/`: Microsoft's Playwright (`@playwright/test`, Apache-2.0) and TypeScript
+(Apache-2.0) are tier 1; the Node types (`@types/node`, MIT) are tier 2, as the React types are.
 
 **MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
 with the developer's or the agent's access, outside the build and its checks. So:
@@ -206,21 +215,26 @@ only, named last. How this repository does it today:
 - **GitHub Actions:** each action in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` is pinned to a full
   commit SHA, its version in a comment. The deploy's page jobs hand the built page from one job to the next with
   GitHub's own `actions/upload-artifact` (v7.0.2) and `actions/download-artifact` (v8.0.2), tier 1, each pinned the
-  same way. `Azure/static-web-apps-deploy`, which uploads the page, is pinned by SHA too,
+  same way; `ci.yml`'s `e2e` job keeps a failed run's report with the same `actions/upload-artifact`, at the same SHA.
+  `Azure/static-web-apps-deploy`, which uploads the page, is pinned by SHA too,
   but it is a container action whose `Dockerfile` starts `FROM mcr.microsoft.com/appsvc/staticappsclient:stable`, a
   moving tag of Microsoft's image (tier 1) that the SHA does not fix. That image is the one unpinned image, accepted:
   the action's SHA cannot pin the image it pulls, and running the image without the action is undocumented.
-- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and
-  `.npmrc`'s `save-exact` keeps a new one exact. `package-lock.json` is committed beside it and records every package
-  in the resolved graph with its integrity hash. CI installs with `npm ci`, which installs what the lock file holds and
-  fails when the lock file and `package.json` disagree, rather than update the lock file. The repository's root has no
-  `package.json`.
-- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
-  (`Fixtures/SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `Fixtures/TestcontainersSetup.cs`;
-  gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI;
-  actionlint v1.7.12, which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in
-  `ci.yml`; the .NET SDK 10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the
-  digest of its multi-arch index, its tag beside it.
+- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and the end-to-end
+  tests' in `e2e/package.json`; the `.npmrc` beside each, with `save-exact`, keeps a new one exact. Each has its
+  `package-lock.json` committed beside it, which records every package in the resolved graph with its integrity hash.
+  CI installs with `npm ci`, which installs what the lock file holds and fails when the lock file and `package.json`
+  disagree, rather than update the lock file. The repository's root has no `package.json`.
+- **The end-to-end tests' browser:** Chromium, at the build the locked Playwright version names: "Each version of
+  Playwright needs specific versions of browser binaries to operate" (Playwright's documentation,
+  [Browsers](https://playwright.dev/docs/browsers)). `npx playwright install` downloads it, on CI and on a developer's
+  machine; this repository checks no hash of the download.
+- **Also pinned:** the SQL Server image, by digest, in `ci.yml`, the integration tests' fixture
+  (`Fixtures/SqlServerFixture.cs`) and the end-to-end tests' `e2e/run.ts`; Testcontainers' Ryuk image, by digest, in
+  `Fixtures/TestcontainersSetup.cs`; gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive
+  checked against its SHA-256 on CI; actionlint v1.7.12, which CI downloads to lint every workflow, its Linux archive
+  checked against its SHA-256 in `ci.yml`; the .NET SDK 10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile`
+  builds and runs on, each by the digest of its multi-arch index, its tag beside it.
 - **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
   its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest

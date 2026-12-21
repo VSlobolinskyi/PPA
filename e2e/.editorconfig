@@ -1,0 +1,6 @@
+# The end-to-end tests' own settings. The repository's .editorconfig still applies beneath them wherever this file says
+# nothing.
+
+[*.{ts,json}]
+indent_style = space
+indent_size = 2

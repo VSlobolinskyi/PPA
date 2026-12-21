@@ -38,7 +38,8 @@ function blockStorage(): void {
 
 describe('the language switch', () => {
   test('re-renders the loaded screen in the other language with no new request, and sets <html lang>', async () => {
-    fetchMock.mockResolvedValueOnce(answer(200, [{ id: '1', code: 'C01', name: 'Sample Buyer A (synthetic)' }]));
+    const customers = [{ id: '6f1d1c52-0d36-4c1e-9a43-1b2a3c4d5e60', code: 'C01', name: 'Sample Buyer A (synthetic)' }];
+    fetchMock.mockResolvedValueOnce(answer(200, customers));
     renderAt('/t/tenant-a/customers');
     await screen.findByRole('table', { name: 'customers.title' });
     expect(document.documentElement.lang).toBe('en');

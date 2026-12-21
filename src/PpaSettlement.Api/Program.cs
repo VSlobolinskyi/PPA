@@ -46,8 +46,8 @@ builder.Services.AddHostHealth();
 builder.Services.AddClientAddressLimit();
 
 // The data routes allow a cross-origin read from the page's origin alone, Cors:PageOrigin, and from none when it is
-// unset (rule R6).
-builder.Services.AddPageOriginCors(builder.Configuration);
+// unset (rule R6). The environment is passed because an http loopback origin is accepted in Development alone.
+builder.Services.AddPageOriginCors(builder.Configuration, builder.Environment);
 
 // Traces, metrics and logs to Application Insights, only when the platform sets its connection string.
 builder.AddTelemetry();
