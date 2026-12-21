@@ -134,7 +134,7 @@ npm run build
 ```
 
 `npm run dev` serves the page and forwards the API's routes to the origin in the environment variable
-`PPA_API_ORIGIN`.
+`PPA_API_ORIGIN`; a browser's load of one of the page's own routes under `/t/` gets the page.
 
 ## Testing
 

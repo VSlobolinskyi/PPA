@@ -1,0 +1,19 @@
+import type { Language } from '../i18n';
+
+/**
+ * The product's name. It is not a text key: it stays in Latin script in both languages, as a name, not a phrase to
+ * translate.
+ */
+export const productName = 'PPA settlement';
+
+/**
+ * The language switch's labels. They are not text keys: each language is labelled with its own name, so a reader finds
+ * theirs whichever language the page is showing.
+ */
+export const languageLabels: Record<Language, string> = {
+  en: 'EN',
+  ja: '日本語',
+};
+
+/** The tenants the start screen offers, in order. No API route lists them, so the page holds its own list. */
+export const tenants = ['tenant-a', 'tenant-b'] as const;
