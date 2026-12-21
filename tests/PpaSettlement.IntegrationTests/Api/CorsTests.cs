@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Net.Http.Headers;
 using PpaSettlement.Api.Infrastructure.Pipeline;
 using PpaSettlement.Data;
@@ -19,7 +20,8 @@ namespace PpaSettlement.IntegrationTests.Api;
 /// Rule R6 on the shared seeded database: the data routes allow a cross-origin read from the one origin
 /// <c>Cors:PageOrigin</c> names, on every answer whatever its status, with <c>Retry-After</c> exposed; any other
 /// origin, and a request with no <c>Origin</c>, gets no CORS header and the answer it gets without the rule; with no
-/// origin set, none is allowed; a malformed origin fails the start. Each host sets the origin itself, or leaves it
+/// origin set, none is allowed; a malformed origin fails the start, and an http loopback origin does in every
+/// environment but Development. Each host sets the origin itself, or leaves it
 /// unset. Each data route is asked for its 200, its 404s (an unknown tenant, which the exception handler writes after
 /// clearing the response, and an unknown id where the route takes one), its 503 (the wake-up error injected on every
 /// connect, as <c>WakeUpTests</c> injects it, under a short retry policy) and its 429 (another address past the limit).
@@ -148,6 +150,70 @@ public sealed class CorsTests(SqlServerFixture sql)
         Assert.Contains(PageOriginCors.ConfigurationKey, thrown.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// In Development, an http loopback origin with a port starts the host, and a data route's 200 to that origin names
+    /// it in <c>Access-Control-Allow-Origin</c>, with <c>Retry-After</c> exposed.
+    /// </summary>
+    [Theory]
+    [InlineData("http://127.0.0.1:5173")]
+    [InlineData("http://localhost:5173")]
+    [InlineData("http://[::1]:5173")]
+    public async Task LoopbackPageOriginIsAllowedInDevelopment(string loopback)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var routes = await RoutesAsync(cancel);
+        await using var host = new CorsHost(sql.Seeded, loopback, Environments.Development);
+
+        var answer = await host.SendAsync(routes.Customers, loopback, "203.0.113.61", 200, cancel);
+
+        Assert.Equal(200, answer.Status);
+        Assert.Equal(loopback, answer.Headers[HeaderNames.AccessControlAllowOrigin].ToString());
+        Assert.Equal(HeaderNames.RetryAfter, answer.Headers[HeaderNames.AccessControlExposeHeaders].ToString());
+    }
+
+    /// <summary>
+    /// Outside Development, each loopback origin Development accepts fails the host's start, with a message naming the
+    /// setting: the public deployment runs in Production, where rule R6 allows the page's https origin alone.
+    /// </summary>
+    [Theory]
+    [InlineData("Production", "http://127.0.0.1:5173")]
+    [InlineData("Production", "http://localhost:5173")]
+    [InlineData("Production", "http://[::1]:5173")]
+    [InlineData("Staging", "http://127.0.0.1:5173")]
+    [InlineData("Staging", "http://localhost:5173")]
+    [InlineData("Staging", "http://[::1]:5173")]
+    public async Task LoopbackPageOriginFailsTheStartOutsideDevelopment(string environment, string loopback)
+    {
+        await using var host = new CorsHost(sql.Seeded, loopback, environment);
+
+        var thrown = Assert.ThrowsAny<Exception>(() => host.Start());
+
+        Assert.Contains(PageOriginCors.ConfigurationKey, thrown.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// In Development, an http origin that is not exactly a loopback one with a port fails the host's start: another
+    /// host, no port, a user, a path, a trailing slash, capitals, another loopback address. The message names the
+    /// setting and not the value.
+    /// </summary>
+    [Theory]
+    [InlineData("http://page.example:5173")]
+    [InlineData("http://127.0.0.1")]
+    [InlineData("http://user@127.0.0.1:5173")]
+    [InlineData("http://127.0.0.1:5173/app")]
+    [InlineData("http://127.0.0.1:5173/")]
+    [InlineData("http://LOCALHOST:5173")]
+    [InlineData("http://127.0.0.2:5173")]
+    public async Task NonLoopbackHttpOriginFailsTheStartInDevelopment(string refused)
+    {
+        await using var host = new CorsHost(sql.Seeded, refused, Environments.Development);
+
+        var thrown = Assert.ThrowsAny<Exception>(() => host.Start());
+
+        Assert.Contains(PageOriginCors.ConfigurationKey, thrown.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(refused, thrown.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The data routes' paths on tenant A of the shared seed, each answering 200 there.</summary>
     private async Task<Routes> RoutesAsync(CancellationToken cancel)
     {
@@ -193,7 +259,8 @@ public sealed class CorsTests(SqlServerFixture sql)
 
     /// <summary>
     /// The API on the shared seeded database with its origin set to <paramref name="origin"/> (left unset when null),
-    /// under <see cref="Quick"/>, with a fault on every context it makes that the 503 cases arm.
+    /// in <paramref name="environment"/> (the test host's own default when null), under <see cref="Quick"/>,
+    /// with a fault on every context it makes that the 503 cases arm.
     /// </summary>
     private sealed class CorsHost : IAsyncDisposable
     {
@@ -201,11 +268,19 @@ public sealed class CorsTests(SqlServerFixture sql)
         private readonly WebApplicationFactory<Program> _host;
         private readonly DatabaseFault _fault = new();
 
-        public CorsHost(TestDatabase database, string? origin)
+        public CorsHost(TestDatabase database, string? origin, string? environment = null)
         {
-            var configured = origin is null
-                ? _factory
-                : _factory.WithWebHostBuilder(builder => builder.UseSetting(PageOriginCors.ConfigurationKey, origin));
+            var configured = _factory.WithWebHostBuilder(builder =>
+            {
+                if (origin is not null)
+                {
+                    builder.UseSetting(PageOriginCors.ConfigurationKey, origin);
+                }
+                if (environment is not null)
+                {
+                    builder.UseEnvironment(environment);
+                }
+            });
             _host = new DatabaseActivity().Host(configured, database, services =>
             {
                 services.AddSingleton(Quick);
