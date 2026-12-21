@@ -2,7 +2,8 @@
 
 The commands and the layout of this repository, for an agent new to it. The rules themselves are in `SPEC.md` and
 `CONTRIBUTING.md`; this file points to them and does not restate them. Run every command from the repository's root,
-except the page's ("The page" below), which run in `src/PpaSettlement.Web`.
+except the page's ("The page" below), which run in `src/PpaSettlement.Web`, and the end-to-end tests' ("The end-to-end
+tests" below), which run in `e2e`.
 
 ## Layout
 
@@ -18,6 +19,7 @@ except the page's ("The page" below), which run in `src/PpaSettlement.Web`.
 | `tests/PpaSettlement.Tests` | Tests that need no database: unit, property, anchor, model conformance |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container (Testcontainers), which need Docker, in a folder per area (`Api/`, `Commands/`, `Data/`, `Isolation/`, `Move/`, `PinnedRuns/`, `Seed/`, `Tenancy/`), with the helpers the areas share in `Fixtures/` (the SQL Server fixture, the test database, the seeded host, the Testcontainers setup, the database activity reader and the relay), while `Commands/` keeps the command host, the month of readings, the seeded ids, the session reader and the interleavings (`CommandHost`, `MonthOfReadings`, `Seeded`, `SessionOf`, `Interleaving.cs`), the first three of which other areas use too, as `Fixtures/TestDatabase.cs` uses the command host; also two unit tests that start no container, both in `Fixtures/`: `TestcontainersSetupTests` and this project's `EveryTestHasOneKind` |
 | `tests/PpaSettlement.Testing` | The class library both test projects reference, not a test project itself: the list of test kinds and the check that every test has one, which each test project's `EveryTestHasOneKind` runs on its own tests, the `SPEC.md` section 2 parser, the expected 404 body, the repository root finder, the recorder of what the telemetry exporter would send, and the database faults the wake-up tests inject (`DatabaseFault.cs`: an error at a connect or a command; `WakeUpError.cs`: the paused database's error 40613, a SQL error of any number (`SqlErrors`: the -2 timeout, 208) and a clock a test moves; `FailsWhenCancelled.cs`: an error of its own just after a try's deadline) |
+| `e2e/` | The end-to-end tests, a Node project of its own: `package.json` (every package at an exact version, `engines.node`, the scripts), `package-lock.json`, `.nvmrc` and `.npmrc` as the page's, `.editorconfig`, `tsconfig.json`; `playwright.config.ts` (the two servers it starts, the API and the built page; one worker; a trace kept on a failure; the HTML report on CI); `run.ts` (what a run's parts share: the ports, the SQL Server image, the container's name, rule R5's limit); `global-setup.ts` (the database: a SQL Server container, the committed `migrations.sql`, then the seed job) and `global-teardown.ts` (removes the container, prints the run's count of data requests, and fails the run when any 60 seconds hold 30 or more); `fixtures.ts` (the `test` every spec imports, which counts the API's data requests and paces them, and the page's text by key and language); `tests/`: `smoke.spec.ts`, `frame.spec.ts` (the start, the languages, not found, the waits and the retry) and `views.spec.ts` (each tenant's chain through the views, at 1280 and 360 pixels wide, with their screenshots). `test-results/` and `playwright-report/`, a run's output, are ignored |
 | `infra/` | The Azure hosting as Bicep at resource-group scope: `main.bicep` and its modules (`observability`: Log Analytics with one saved query, and Application Insights; `app`: the Linux plan and the web app running the image, its health check path, the Application Insights connection string, the Key Vault reference `Demo__VaultValue` and the page's origin `Cors__PageOrigin`; `page`: the page's Static Web App on the Free plan, in the region `pageLocation` sets, staging environments off, whose host name `main.bicep` outputs and builds the web app's `Cors__PageOrigin` from; `sql`: the Entra-only SQL server and the free-tier database; `alerts`: the action group to the owner's address and, on the free profile, the alert at half the database's monthly free allowance; `keyvault`: the vault in RBAC mode, its one demonstration value generated at each deploy, and the web app identity's Key Vault Secrets User role on it), and `main.bicepparam`, which sets the two regions (Japan West, and East Asia for the page) and reads every id and the alerts' address from the environment |
 | `Dockerfile`, `.dockerignore` | The API's container image, in two stages: the .NET SDK image restores in locked mode and publishes `src/PpaSettlement.Api`; the ASP.NET Core runtime image holds only the published output and runs it as its non-root user on port 8080, `/health` naming the commit given as the `BUILD_COMMIT` build argument. Both base images are pinned by digest. The build context is the build's own files and `src/` alone, without the page's `src/PpaSettlement.Web/` (`.dockerignore`). `docker build -t ppa .` builds it |
 | `.github/` | The CI workflow (`workflows/ci.yml`), run on every pull request into the three long-lived branches and on every push to them; the deployment (`workflows/deploy.yml`), run on every push to `main` and by hand, which pushes the image to GHCR, previews and applies `infra/`, applies the migrations, makes the app's database user, runs the seed job, has App Service resolve the app's Key Vault reference again, moves the app to the new image and smoke-tests the live URL, keeping the databases that exist and the one the app's connection setting names (the job `deploy`), then builds the page with the API's origin in a job with read access to the repository alone (`build-page`), which hands `dist/` on as an artifact of the run, and in a third job (`deploy-page`) reads the page's Static Web Apps deployment token with the deploy identity and masks it, uploads the built page and smoke-tests it; the database move (`workflows/db-move.yml`), run by hand on `main` only, in the deployment's environment and concurrency group, with an action and a target database: `move` makes the target on the free tier (refused unless its preview creates that one database and deletes none), migrates it, runs the copy job, and only when every table is equal switches the app to it and smoke-tests it; `switch` points the app at an existing database, the way back; `retire` deletes the target, refused while the app's connection setting names it; the pull request template (`pull_request_template.md`) |
@@ -67,7 +69,7 @@ The examples:
 ## Commands
 
 Requirements: the .NET SDK 10.0.405 or a later patch of the 10.0.4xx band (`global.json` rolls forward to the newest
-one installed); Docker for the integration tests.
+one installed); Docker for the integration tests and the end-to-end tests.
 
 | Step | Command |
 |---|---|
@@ -114,10 +116,32 @@ server reads the API as its own origin and needs no CORS. A request under `/t/` 
 or reload of one of the page's own routes does, gets the page instead; the page's reads, sent with fetch's default
 `Accept: */*`, go to the API.
 
+### The end-to-end tests
+
+Requirements: the .NET SDK above; Docker running; Node at the version `e2e/.nvmrc` names, 24.24.0, with the same
+`engines.node` range as the page's; and the page's packages installed ("The page" above), since the run builds the
+page. Run in `e2e`:
+
+| Step | Command |
+|---|---|
+| Install from the lock file | `npm ci` |
+| Install the browser, once for each Playwright version | `npx playwright install chromium` |
+| Check the types | `npm run typecheck` |
+| Every end-to-end test | `npm run e2e` |
+| The tests whose title matches | `npm run e2e -- -g "<title>"` |
+
+`npm run e2e` starts everything it reads, on 127.0.0.1, and stops it: the API by `dotnet run`, the page built with that
+API's origin and served, and a SQL Server container with the migrations and the seed job's chain. It uses the ports
+7450 (the API), 7451 (the page) and 7452 (the database); `E2E_API_PORT`, `E2E_PAGE_PORT` and `E2E_DB_PORT` set others.
+The database's password is made for each run and kept in memory. Every request comes from one address, which rule R5
+limits, so a test calls the fixture's `paceApi` before the page reads the API, and may wait there for its share. The
+views' screenshots are in `e2e/test-results/screenshots`, and a failed test's trace in its own folder of
+`e2e/test-results`; the next run empties both.
+
 ### Tests by kind
 
 Every .NET test carries one xUnit trait `Kind`; `<kind>` above is its value, such as `unit` or `model-conformance`.
-The page's Vitest tests carry none ("The page" above).
+The page's Vitest tests ("The page" above) and the end-to-end tests carry none.
 `CONTRIBUTING.md`, "Testing", lists the kinds, maps each to its name in `SPEC.md` section 10, and says which have
 tests today. `dotnet test` runs on VSTest here, so `--filter` takes VSTest's syntax (`Kind=unit`). The integration
 tests need Docker running.

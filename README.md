@@ -45,7 +45,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 
 - **Stack:** .NET 10, ASP.NET Core with FastEndpoints, EF Core on SQL Server, OpenTelemetry to Application Insights,
   xUnit v3 with FsCheck, Testcontainers. The page: TypeScript, React with Carbon React, React Router, react-i18next,
-  Vite, and Vitest.
+  Vite, and Vitest. The end-to-end tests: Playwright.
 - **Hosting:** Azure, the API in Japan West: its container on App Service's free F1 plan, the Azure SQL Database free
   tier signed in to by the app's managed identity, and a Log Analytics workspace with Application Insights, under
   their free allowance. The API sends its traces, metrics and logs there through OpenTelemetry when the platform gives
@@ -92,6 +92,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | `tests/PpaSettlement.Tests` | Tests without a database, in a folder per area |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container, in a folder per area, with the fixtures they share in `Fixtures/` |
 | `tests/PpaSettlement.Testing` | The class library both test projects reference: the test kinds and their check, the `SPEC.md` section 2 parser, and the database faults the wake-up tests inject |
+| `e2e/` | The end-to-end tests, a Node project of its own with its own `package.json`, lock file (`package-lock.json`) and `.nvmrc`: Playwright reads the built page in Chromium, against the API on a seeded SQL Server in a container |
 | `infra/` | The Azure hosting as Bicep: the web app on a free App Service plan, the free-tier SQL database, telemetry and its saved query, the Key Vault holding the demonstration value, and the page's Static Web App on the Free plan (`modules/page.bicep`), whose host name sets the web app's CORS origin |
 | `tools/` | The scripts the workflows run, with their tests (`ci/`), and the leak scan the hooks and CI run (`git-leak-scan/`) |
 | `Dockerfile` | The API's container image: the .NET SDK publishes `src/PpaSettlement.Api`, the ASP.NET Core runtime runs it as a non-root user on port 8080 |
@@ -107,7 +108,7 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 ## Quick start
 
 Requirements: the .NET SDK 10.0.405 or a later patch of the 10.0.4xx band (`global.json` rolls forward to the newest
-one installed), and Docker for the integration tests. Run from the repository's root:
+one installed), and Docker for the integration tests and the end-to-end tests. Run from the repository's root:
 
 ```sh
 dotnet restore PpaSettlement.slnx --locked-mode
@@ -146,6 +147,20 @@ without it; `https://api.example.invalid` is CI's placeholder, which never resol
 `npm run dev` serves the page and forwards the API's routes to the origin in the environment variable
 `PPA_API_ORIGIN`; a browser's load of one of the page's own routes under `/t/` gets the page.
 
+The end-to-end tests need the .NET SDK, Node and a running Docker. Run from the repository's root:
+
+```sh
+(cd src/PpaSettlement.Web && IBM_TELEMETRY_DISABLED=true npm ci)
+cd e2e
+npm ci
+npx playwright install chromium
+npm run e2e
+```
+
+`npx playwright install chromium` downloads the build of Chromium that the installed Playwright version names, so it
+is run once for each version. `npm run e2e` starts the database, the API and the built page, runs the tests, and stops
+all three.
+
 ## Testing
 
 The rule is `SPEC.md` section 10. Wrong numbers often fail silently, so every test carries one named kind as an xUnit
@@ -162,3 +177,10 @@ exist gets, and no changed row. `CONTRIBUTING.md`, "Testing", maps each kind to 
 The page's unit tests are Vitest's, run by `npm test` in `src/PpaSettlement.Web`, outside section 10's kinds, which are
 the service's. They stub `fetch` and run the waits on fake timers: a 503 waited out and sent again by itself, a 429's
 wait, a 404, and an error that is not sent again.
+
+The end-to-end tests are Playwright's, run by `npm run e2e` in `e2e/`, outside section 10's kinds too. They open the
+built page in Chromium, in English and in Japanese, against the API on a SQL Server in a container that the migrations
+and the seed job have filled. They walk each tenant's chain, from its customers to a month's invoices, the correction
+and its run, and compare its energy and yen figures with ones typed by hand; they also check that no view of the
+chain is wider than a 360-pixel screen, and, with an answer the test makes up, the waits of a 503 and a 429 and an
+error's retry.

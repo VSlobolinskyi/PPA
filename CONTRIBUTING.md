@@ -117,8 +117,9 @@ the tests carry them, and how to run each.
 
 Every .NET test carries exactly one xUnit trait `Kind`. Its value is the kind's name in `SPEC.md` section 10, lower
 case and hyphenated; the unit test `EveryTestHasOneKind` fails any test without exactly one of these values. The
-page's Vitest tests, in `src/PpaSettlement.Web`, carry no kind: they are outside section 10's kinds, which are the
-service's.
+page's Vitest tests, in `src/PpaSettlement.Web`, and the end-to-end tests, Playwright's in `e2e/`, carry no kind: they
+are outside section 10's kinds, which are the service's. The end-to-end tests need Docker running, as the integration
+tests do; `AGENTS.md`, "The end-to-end tests", has their commands.
 
 | Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
 |---|---|---|
@@ -162,15 +163,17 @@ writes the passes and failures per kind to the job's summary.
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The three exceptions today are named below: the SDK's roll-forward to later
-patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); and the
+on it) is trusted by tier and pinned. The four exceptions today are named below: the SDK's roll-forward to later
+patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); the
 Static Web Apps deploy action's container image, which the action pulls by a moving tag that its pinned SHA does not
-fix.
+fix; and the end-to-end tests' browser, which `npx playwright install` downloads at the build the Playwright version
+names, with no hash this repository checks.
 
 **Carbon's install-time telemetry:** Carbon's packages (`@carbon/*` and the IBM Plex fonts) run IBM's telemetry,
 `@ibm/telemetry-js`, from their `postinstall` scripts. Its README says collection runs on CI servers and in containers,
 and that setting the environment variable `IBM_TELEMETRY_DISABLED` to `true` prevents "any and all" data from being
-collected. Every install this repository runs sets it: CI's `web` job, and the commands in `AGENTS.md`, "The page".
+collected. Every install of the page's packages this repository runs sets it: CI's `web` and `e2e` jobs, the
+deployment's build of the page, and the commands in `AGENTS.md`, "The page".
 
 ### Trust tiers
 
@@ -183,6 +186,9 @@ collected. Every install this repository runs sets it: CI's `web` job, and the c
 The page's npm packages: Microsoft's TypeScript is tier 1. React and its tools are tier 2: React, React Router,
 i18next and react-i18next, Carbon React, Vite and its React plugin, Sass, Vitest, jsdom, Testing Library, ESLint and its
 plugins, and the React types. Each is named with its licence in the pull request that adds it.
+
+The end-to-end tests' npm packages, in `e2e/`: Microsoft's Playwright (`@playwright/test`, Apache-2.0) and TypeScript
+(Apache-2.0) are tier 1; the Node types (`@types/node`, MIT) are tier 2, as the React types are.
 
 **MCP servers, agent skills and editor extensions are held one tier stricter** than their publisher's tier: they run
 with the developer's or the agent's access, outside the build and its checks. So:
@@ -214,17 +220,21 @@ only, named last. How this repository does it today:
   but it is a container action whose `Dockerfile` starts `FROM mcr.microsoft.com/appsvc/staticappsclient:stable`, a
   moving tag of Microsoft's image (tier 1) that the SHA does not fix. That image is the one unpinned image, accepted:
   the action's SHA cannot pin the image it pulls, and running the image without the action is undocumented.
-- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and
-  `.npmrc`'s `save-exact` keeps a new one exact. `package-lock.json` is committed beside it and records every package
-  in the resolved graph with its integrity hash. CI installs with `npm ci`, which installs what the lock file holds and
-  fails when the lock file and `package.json` disagree, rather than update the lock file. The repository's root has no
-  `package.json`.
-- **Also pinned:** the SQL Server image, by digest, in `ci.yml` and the integration tests' fixture
-  (`Fixtures/SqlServerFixture.cs`); Testcontainers' Ryuk image, by digest, in `Fixtures/TestcontainersSetup.cs`;
-  gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive checked against its SHA-256 on CI;
-  actionlint v1.7.12, which CI downloads to lint every workflow, its Linux archive checked against its SHA-256 in
-  `ci.yml`; the .NET SDK 10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile` builds and runs on, each by the
-  digest of its multi-arch index, its tag beside it.
+- **npm:** the page's packages are at exact versions in `src/PpaSettlement.Web/package.json`, and the end-to-end
+  tests' in `e2e/package.json`; the `.npmrc` beside each, with `save-exact`, keeps a new one exact. Each has its
+  `package-lock.json` committed beside it, which records every package in the resolved graph with its integrity hash.
+  CI installs with `npm ci`, which installs what the lock file holds and fails when the lock file and `package.json`
+  disagree, rather than update the lock file. The repository's root has no `package.json`.
+- **The end-to-end tests' browser:** Chromium, at the build the locked Playwright version names: "Each version of
+  Playwright needs specific versions of browser binaries to operate" (Playwright's documentation,
+  [Browsers](https://playwright.dev/docs/browsers)). `npx playwright install` downloads it, on CI and on a developer's
+  machine; this repository checks no hash of the download.
+- **Also pinned:** the SQL Server image, by digest, in `ci.yml`, the integration tests' fixture
+  (`Fixtures/SqlServerFixture.cs`) and the end-to-end tests' `e2e/run.ts`; Testcontainers' Ryuk image, by digest, in
+  `Fixtures/TestcontainersSetup.cs`; gitleaks, at the version `tools/git-leak-scan/config.json` names, its archive
+  checked against its SHA-256 on CI; actionlint v1.7.12, which CI downloads to lint every workflow, its Linux archive
+  checked against its SHA-256 in `ci.yml`; the .NET SDK 10.0.405 and ASP.NET Core 10.0.16 images the `Dockerfile`
+  builds and runs on, each by the digest of its multi-arch index, its tag beside it.
 - **The Bicep CLI:** v0.49.2, which CI downloads to build and lint `infra/` and the deployment downloads to apply it,
   its Linux binary checked against its SHA-256 in `ci.yml` and `deploy.yml`.
 - **The `dotnet-ef` tool:** a NuGet package pinned by exact version in `.config/dotnet-tools.json`. A tool manifest
