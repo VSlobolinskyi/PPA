@@ -4,9 +4,11 @@
 # credential. That is GitHub's immutable subject form, which this repository issues (its OIDC subject setting
 # `use_immutable_subject`); a credential naming the classic `repo:<owner>/<repo>:environment:production` is refused at
 # the sign-in. It builds the API's image and pushes it to GHCR, previews and applies infra/, applies the migrations,
-# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Nothing
-# here holds a password: the database is reached with the deploy identity's Entra sign-in, and GHCR with the run's own
-# GITHUB_TOKEN.
+# makes the app's database user, runs the seed job, moves the app to the new image and checks the live URL. Then it
+# builds the page, uploads it to its Static Web App and checks the page and the API's answer to its origin. Nothing
+# here holds a password: the database is reached with the deploy identity's Entra sign-in, GHCR with the run's own
+# GITHUB_TOKEN, and the page's upload with its deployment token, which the deploy identity reads at run time and the
+# log masks.
 name: deploy
 
 on:
@@ -249,9 +251,11 @@ jobs:
           host="$(jq -r '.appHostName.value' "$RUNNER_TEMP/outputs.json")"
           sql_server="$(jq -r '.sqlServerName.value' "$RUNNER_TEMP/outputs.json")"
           database="$(jq -r '.databaseName.value' "$RUNNER_TEMP/outputs.json")"
+          page_name="$(jq -r '.pageName.value' "$RUNNER_TEMP/outputs.json")"
+          page_host="$(jq -r '.pageHostName.value' "$RUNNER_TEMP/outputs.json")"
           app_id="$(az webapp list --resource-group "$RESOURCE_GROUP" --query "[?defaultHostName=='$host'] | [0].id" -o tsv)"
           sql_fqdn="$(az sql server show --resource-group "$RESOURCE_GROUP" --name "$sql_server" --query fullyQualifiedDomainName -o tsv)"
-          for value in "$host" "$sql_server" "$database" "$app_id" "$sql_fqdn"; do
+          for value in "$host" "$sql_server" "$database" "$app_id" "$sql_fqdn" "$page_name" "$page_host"; do
             if [[ -z "$value" || "$value" == "null" ]]; then
               echo "::error::The deployment's outputs lack a value the next steps need."
               exit 1
@@ -264,6 +268,8 @@ jobs:
             echo "database=$database"
             echo "app-id=$app_id"
             echo "app-name=${app_id##*/}"
+            echo "page-name=$page_name"
+            echo "page-host=$page_host"
           } >> "$GITHUB_OUTPUT"
 
       # The Azure CLI asks Microsoft Entra for each new token with the OIDC token of the first sign-in, which expires a
@@ -529,3 +535,68 @@ jobs:
           HOST: ${{ steps.infra.outputs.host }}
           EXPECT_COMMIT: ${{ github.sha }}
         run: bash tools/ci/smoke-test.sh
+
+      # The page's steps run after the API's smoke test, so the API already answers the page's origin, which the
+      # infrastructure step set as its Cors__PageOrigin, before the new page is live.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: src/PpaSettlement.Web/.nvmrc
+          package-manager-cache: false
+
+      # The built page reads the API at the web app's origin, which the build also names in the page's
+      # Content-Security-Policy. Carbon's packages run IBM's telemetry at install time; the install's environment turns
+      # it off.
+      - name: Build the page
+        working-directory: src/PpaSettlement.Web
+        env:
+          IBM_TELEMETRY_DISABLED: "true"
+          VITE_API_ORIGIN: https://${{ steps.infra.outputs.host }}
+        run: |
+          npm ci
+          npm run build
+
+      # The first sign-in's OIDC token has expired by now, as for the database steps: a third sign-in gives the token
+      # step a fresh one.
+      - name: Sign in to Azure again for the page's token
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The page's deployment token is read here, with the deploy identity's Contributor role on the resource group, and
+      # never stored: the repository holds no copy of it. The log masks it before anything else is done with it, and it
+      # goes to the deploy step alone, as this step's output.
+      - name: Read the page's deployment token
+        id: page-token
+        env:
+          PAGE_NAME: ${{ steps.infra.outputs.page-name }}
+        run: |
+          token="$(az staticwebapp secrets list --name "$PAGE_NAME" --resource-group "$RESOURCE_GROUP" \
+            --query properties.apiKey -o tsv)"
+          echo "::add-mask::$token"
+          if [ -z "$token" ]; then
+            echo "::error::The page's deployment token could not be read."
+            exit 1
+          fi
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      # The deploy action uploads the built page, staticwebapp.config.json and robots.txt among it, as the build put
+      # them in dist/, and builds nothing itself.
+      - name: Deploy the page
+        uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
+        with:
+          action: upload
+          azure_static_web_apps_api_token: ${{ steps.page-token.outputs.token }}
+          app_location: src/PpaSettlement.Web/dist
+          output_location: ""
+          skip_app_build: true
+
+      # The page's URL first, so the log names it. Then the page's /, its X-Robots-Tag and meta tag, robots.txt and a
+      # deep link, and the API's CORS answer to the page's origin and to another one (tools/ci/page-smoke-test.sh).
+      - name: Smoke test the page
+        env:
+          PAGE_HOST: ${{ steps.infra.outputs.page-host }}
+          API_HOST: ${{ steps.infra.outputs.host }}
+        run: bash tools/ci/page-smoke-test.sh
