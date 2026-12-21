@@ -398,7 +398,8 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   allowed.
   - The method allowed is `GET`.
   - `Retry-After` is exposed, so the page reads the wait on a 429 (rule R5) and a 503 (rule R4).
-  - The CORS headers are on every answer of the data routes to the page's origin: 200, 404, 429 and 503 alike.
+  - The CORS headers are on every answer of the data routes to the page's origin, whatever its status, 200, 404, 429
+    and 503 among them.
   - A request from any other origin gets no `Access-Control-Allow-Origin` header. A request with no `Origin` header
     gets the same answer it gets without this rule.
 - Invariant: no answer allows an origin other than the configured one; with none configured, no answer allows any.
