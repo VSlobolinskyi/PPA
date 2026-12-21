@@ -21,6 +21,19 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One deployment at a time, held by the whole run: the API's deploy, the page's build and the page's upload, so no job
+# of a run joins the group again part-way through. The database move (db-move.yml) uses the same group for its job, so
+# a move and a deployment never run at once. A run waits for the one that holds the group, and the one that holds it
+# is never cancelled half-way. GitHub keeps at most one run or job waiting in a group, and one that starts waiting
+# cancels the one already waiting: of several pushes in a row, the newest deploys. That holds across the two
+# workflows too: a push while a move waits cancels the move, and a move dispatched while a push's run waits cancels
+# that run ("Moving the database", docs/deployment.md, says how to run a move so neither happens). A run by hand on
+# another branch deploys nothing and takes a group of its own, so it never cancels a deployment of main waiting its
+# turn.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy-production' || format('deploy-skipped-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 permissions: {}
 
 defaults:
@@ -44,12 +57,6 @@ jobs:
     # Only main deploys. The production environment admits main alone already; a run by hand on another branch is
     # skipped here too, before it asks the environment.
     if: github.ref == 'refs/heads/main'
-    # One deployment at a time. A second push waits for the running one, which is never cancelled half-way. The group
-    # is the job's, not the workflow's: a skipped job never joins it, so a run by hand on another branch cannot
-    # displace a deployment of main waiting its turn.
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment:
       name: production
@@ -595,14 +602,10 @@ jobs:
   # The page's upload: in the production environment, since reading the page's deployment token needs the deploy
   # identity, whose federated credential trusts this environment's subject, the same as the deploy job's. The
   # environment has no required reviewer, so the job asks no approval; GitHub records it as a deployment of its own,
-  # at the page's URL. It joins the deploy job's concurrency group, which the database move shares too, so one of them
-  # runs at a time, never cancelled half-way. As with two deploy jobs, a job that waits in the group is replaced by one
-  # queued after it: the newer push's page is the one uploaded.
+  # at the page's URL. It has no concurrency group of its own: the run already holds the deployment's group (above), so
+  # no other run's deploy and no database move runs while it uploads.
   deploy-page:
     needs: [deploy, build-page]
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment:
       name: production

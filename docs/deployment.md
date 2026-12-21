@@ -394,10 +394,11 @@ On GitHub:
 `deploy.yml` runs on every push to `main` and by hand on `main`, one deployment at a time, in three jobs: `deploy`, the
 API's steps 1 to 9, in the `production` environment; `build-page`, the page's build, step 10, with read access to the
 repository alone and in no environment; and `deploy-page`, steps 11 to 13, in the `production` environment again. The
-two jobs in the environment share one concurrency group with the database move; the environment asks no approval, and
-GitHub records each as a deployment, the API's and the page's. A push to `main` is either a release, the tested
-`integration` branch promoted, or a hotfix, a fix branched from `main` and merged straight back (`CONTRIBUTING.md`,
-"Branches"). Nothing in the workflow holds a password. In order:
+run holds one concurrency group from its first job to its last, the group the database move's job uses too ("Moving
+the database"), so no job of a run joins the group again part-way through. The environment asks no approval, and
+GitHub records each job in it as a deployment, the API's and the page's. A push to `main` is either a release, the
+tested `integration` branch promoted, or a hotfix, a fix branched from `main` and merged straight back
+(`CONTRIBUTING.md`, "Branches"). Nothing in the workflow holds a password. In order:
 
 1. Checks the environment's values are set.
 2. Builds the image of the root `Dockerfile` with the commit as a build argument, pushes it to GHCR, and keeps its
@@ -512,9 +513,13 @@ A database move puts the service on a new free-tier database with the same data:
 one the app uses, migrated, filled by the copy job (`src/PpaSettlement.Move`), which compares every table on both
 sides, and the app is switched to it and checked. The old database stays until a second run retires it. All of it is
 `.github/workflows/db-move.yml`, dispatched by hand on `main`, in the `production` environment and in the deploy's
-concurrency group (GitHub runs one job of the group at a time and holds the other until it ends), so a move and a deploy
-never run at once: the group holds the deploy's `deploy` and `deploy-page` jobs (the page's build, `build-page`, needs
-no Azure and is not in it).
+concurrency group, so a move and a deploy never run at once. The deploy holds the group for its whole run, all three
+jobs; the move holds it for its one job. Whichever starts second waits, and the one running is never cancelled
+half-way. GitHub keeps at most one run or job waiting in the group, and one that starts waiting cancels the one already
+waiting: a push to `main` while a move waits cancels the move, and a move dispatched while a deploy waits cancels that
+deploy, whose push then is not live until the next deploy. So dispatch a move only when no deploy is running or
+waiting (`gh run list --workflow deploy.yml --limit 3`), and push to `main` only once the move has ended. A run
+cancelled this way is run again by hand: `gh workflow run deploy.yml --ref main` or the move's own dispatch.
 
 **When.** To replace the database the app uses with a fresh free-tier one holding the same data: a database that is
 damaged or set up wrongly, or to show the move itself. Once built, the way back from the paid profile would be a move

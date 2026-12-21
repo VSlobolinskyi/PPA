@@ -58,7 +58,9 @@ jobs:
   database:
     # Only main runs a move. The production environment admits main alone already.
     if: github.ref == 'refs/heads/main'
-    # deploy.yml's group: a move waits for a running deployment, and a deployment for a running move.
+    # deploy.yml's group, which a deployment holds for its whole run: a move waits for a running deployment, and a
+    # deployment for a running move. GitHub keeps one waiting: a move or a push that starts waiting cancels the one
+    # already waiting, so dispatch a move when no deployment runs or waits ("Moving the database", docs/deployment.md).
     concurrency:
       group: deploy-production
       cancel-in-progress: false
