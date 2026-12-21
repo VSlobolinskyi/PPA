@@ -114,7 +114,7 @@ describe("Carbon's built-in strings come from the payloads", () => {
     await showPayloads(language);
     fetchMock.mockResolvedValueOnce(answer(200, []));
     renderAt('/t/tenant-a/customers');
-    await screen.findByRole('table', { name: 'customers.title' });
+    await screen.findByRole('table', { name: payloads[language]['customers.title'] });
 
     for (const { component, prop, key, read } of customersScreenText) {
       const value = payloads[language][key];
