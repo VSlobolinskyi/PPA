@@ -35,6 +35,9 @@ param keyVaultName string
 @description('The name of the vault\'s secret that holds the demonstration value.')
 param demoSecretName string
 
+@description('The page\'s origin, https://<the Static Web App\'s host name>, with no trailing slash: the one origin the API answers across origins.')
+param pageOrigin string
+
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: planName
   location: location
@@ -94,6 +97,12 @@ resource site 'Microsoft.Web/sites@2024-04-01' = {
           // is read, at the app's start and every 24 hours. The value is a demonstration; the service needs no secret.
           name: 'Demo__VaultValue'
           value: '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=${demoSecretName})'
+        }
+        {
+          // The API reads configuration's Cors:PageOrigin: the page's origin, the one origin whose cross-origin reads
+          // it allows.
+          name: 'Cors__PageOrigin'
+          value: pageOrigin
         }
         {
           // The port the container listens on.

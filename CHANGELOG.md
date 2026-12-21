@@ -2,6 +2,19 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v0.6.0 (2026-12-21)
+
+### Features
+
+- feat(web): the page's own project, fetch layer and CI checks
+- feat(api): allow the page's origin alone on the data routes
+- feat(web): add the page's screens, read states and language switch
+- feat(infra): the page on a Free Static Web App, deployed after the API
+
+### Documentation
+
+- docs(docs): state the CORS rule for the page's origin alone
+
 ## v0.5.1 (2026-12-20)
 
 ### Refactoring

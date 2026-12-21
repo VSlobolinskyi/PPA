@@ -1,15 +1,18 @@
-// The API's hosting in one resource group: the web app on a free Linux plan, its database on the free tier, the
-// telemetry workspace, the alert at half the database's free monthly allowance, and a Key Vault holding one
-// demonstration value the web app reads. Every id comes from main.bicepparam, which reads it from the environment at
-// deploy time.
+// The hosting in one resource group: the API's web app on a free Linux plan, its database on the free tier, the
+// telemetry workspace, the alert at half the database's free monthly allowance, a Key Vault holding one demonstration
+// value the web app reads, and the page's Static Web App on the Free plan. Every id comes from main.bicepparam, which
+// reads it from the environment at deploy time.
 targetScope = 'resourceGroup'
 
 @description('The name stem of every resource. The web app, the SQL server and the Key Vault, whose names are global, add a suffix unique to the resource group. At most 7 characters, so the vault\'s name, kv-<name>-<13-character suffix>, stays within its 24. deploy.yml finds the web app by the stem app-ppa-, so a copy that changes it changes deploy.yml too.')
 @maxLength(7)
 param name string = 'ppa'
 
-@description('The Azure region of every resource, which main.bicepparam sets. It has no default, so a deployment without that file cannot fall back to the resource group\'s region.')
+@description('The Azure region of every resource but the page\'s Static Web App, which main.bicepparam sets. It has no default, so a deployment without that file cannot fall back to the resource group\'s region.')
 param location string
+
+@description('The Azure region of the page\'s Static Web App, which main.bicepparam sets, with no default for the same reason. Static Web Apps offers fewer regions than the other resources, and its region holds only the managed Functions, which the page does not use.')
+param pageLocation string
 
 // The hosting profile. 'free' is the App Service plan F1 and the free-tier database. 'paid' is the plan B1 and a Basic
 // (DTU) database with no free allowance, for a period of steady use; it changes those two skus and nothing else.
@@ -49,9 +52,11 @@ param databaseNames array
 param appDatabaseName string
 
 // Every name is known before the deployment runs, so a preview can show every resource, on a new resource group too.
-// Two values come from another module's output, which a preview shows as not yet known: the Application Insights
-// connection string, a secure output of the observability module, which the web app waits for; and the web app's
-// identity, its principal id, which the vault module waits for to give it the vault's read role.
+// Three values come from another module's output, which a preview shows as not yet known: the Application Insights
+// connection string, a secure output of the observability module, which the web app waits for; the page's host name,
+// which Azure assigns when it creates the Static Web App and the web app's CORS origin is built from, so the web app
+// waits for the page too; and the web app's identity, its principal id, which the vault module waits for to give it
+// the vault's read role.
 var suffix = uniqueString(resourceGroup().id)
 var sqlServerName = 'sql-${name}-${suffix}'
 var siteName = 'app-${name}-${suffix}'
@@ -81,6 +86,14 @@ module sql 'modules/sql.bicep' = {
   }
 }
 
+module page 'modules/page.bicep' = {
+  name: 'page'
+  params: {
+    pageName: 'stapp-${name}'
+    location: pageLocation
+  }
+}
+
 module app 'modules/app.bicep' = {
   name: 'app'
   params: {
@@ -94,6 +107,7 @@ module app 'modules/app.bicep' = {
     appInsightsConnectionString: observability.outputs.appInsightsConnectionString
     keyVaultName: vaultName
     demoSecretName: demoSecretName
+    pageOrigin: 'https://${page.outputs.hostName}'
   }
 }
 
@@ -138,3 +152,9 @@ output databaseName string = appDatabaseName
 
 @description('The principal id of the web app\'s system-assigned identity, which the deploy workflow makes a database user in a later step; this template creates no database user.')
 output appPrincipalId string = app.outputs.principalId
+
+@description('The page\'s Static Web App\'s default host name, the page\'s origin without https://.')
+output pageHostName string = page.outputs.hostName
+
+@description('The page\'s Static Web App\'s name, which the deploy workflow reads the deployment token of.')
+output pageName string = page.outputs.name
