@@ -105,7 +105,8 @@ describe("the month's figures", () => {
   });
 
   test("the allocated total is the sum of the sites' PPA shares", async () => {
-    await showRun();
+    // In a real run the sum equals generation minus surplus, so only a surplus that breaks this tells the two apart.
+    await showRun({ ...run, surplusWh: 657000 });
 
     expect(tileFigure('run.allocated')).toBe('902.982 kWh');
   });
