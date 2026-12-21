@@ -861,10 +861,9 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 Each was opened and read on 2026-12-10, except the entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW],
 which were opened and read on 2026-12-18, and the entry for rule R6, [ASPNET-CORS], opened and read on 2026-12-21.
-Labels are cited in the rules above. English lines are the agents'
-readings, checked against the source, not translations of record. Japanese quotes are given without the spaces that
-PDF text extraction inserts between Japanese characters and digits; the items of [NTA-1] are separated by a space
-where the source breaks lines.
+Labels are cited in the rules above. English lines are the agents' readings, checked against the source, not
+translations of record. Japanese quotes are given without the spaces that PDF text extraction inserts between
+Japanese characters and digits; the items of [NTA-1] are separated by a space where the source breaks lines.
 
 **National Tax Agency, 消費税の仕入税額控除制度における適格請求書等保存方式に関するＱ＆Ａ** (revised 令和８年５月),
 https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf. On 2026-12-10 the
