@@ -10,7 +10,7 @@ import { openingMonth } from '../shell/constants';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable } from '../shell/PageTable';
-import { NotFoundScreen } from './NotFound';
+import { NotFoundNotice, NotFoundScreen } from './NotFound';
 import { ReadStates } from './ReadStates';
 
 /** The customers screen, for the tenant in the path. */
@@ -25,7 +25,11 @@ function TenantCustomers({ tenant }: { tenant: string }) {
 
   // A tenant the API does not know is not found: the page names it nowhere, the header's Tag included.
   if (read.state.kind === 'notFound') {
-    return <NotFoundScreen />;
+    return (
+      <Page>
+        <NotFoundNotice />
+      </Page>
+    );
   }
 
   return (

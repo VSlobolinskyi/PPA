@@ -116,6 +116,22 @@ describe('the customers screen', () => {
     expect(within(table).getByText('customers.empty')).toBeTruthy();
   });
 
+  test('a tenant the API does not know turns not found with the header kept, and the focus in it', async () => {
+    let send: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (send = resolve)));
+
+    renderAt('/t/tenant-z/customers');
+    const button = screen.getByRole('tab', { name: 'EN' });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    send(answer(404));
+    await screen.findByRole('heading', { level: 1, name: 'notFound.title' });
+
+    expect(button.isConnected).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
+
   test('a path segment that cannot be a tenant key is not found, with no request', async () => {
     renderAt('/t/no%20such/customers');
     await settle();
