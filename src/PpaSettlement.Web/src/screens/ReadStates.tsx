@@ -7,8 +7,8 @@ import { NotFoundNotice } from './NotFound';
 /**
  * How long the database may stay asleep before the waking notice adds that it may be paused for the rest of the month,
  * in seconds waited: six of the API's 30-second waits. The page keeps retrying past it, with no ceiling: rule R4 says
- * the page retries by itself, a wake-up can run long, and the one request every 30 seconds stops as soon as the reader
- * leaves the screen.
+ * the page retries by itself, a wake-up can run long, and the requests, one every 30 seconds for each of the screen's
+ * reads, stop as soon as the reader leaves the screen.
  */
 export const monthlyPauseAfterSeconds = 180;
 

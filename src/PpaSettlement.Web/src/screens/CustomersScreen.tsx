@@ -10,7 +10,7 @@ import { openingMonth } from '../shell/constants';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable } from '../shell/PageTable';
-import { NotFoundNotice, NotFoundScreen } from './NotFound';
+import { NotFoundScreen } from './NotFound';
 import { ReadStates } from './ReadStates';
 
 /** The customers screen, for the tenant in the path. */
@@ -25,11 +25,7 @@ function TenantCustomers({ tenant }: { tenant: string }) {
 
   // A tenant the API does not know is not found: the page names it nowhere, the header's Tag included.
   if (read.state.kind === 'notFound') {
-    return (
-      <Page>
-        <NotFoundNotice />
-      </Page>
-    );
+    return <NotFoundScreen />;
   }
 
   return (
@@ -48,6 +44,10 @@ function TenantCustomers({ tenant }: { tenant: string }) {
   );
 }
 
+// The ids of a row's two texts that name its link: the link's own text, the same in every row, then the customer's name.
+const linkTextId = (customerId: string) => `invoices-link-${customerId}`;
+const nameId = (customerId: string) => `customer-name-${customerId}`;
+
 /** The customers in a table: each code and name exactly as the API sent them, and the way to each one's invoices. */
 function CustomersTable({ tenant, customers }: { tenant: string; customers: CustomerItem[] }) {
   const { t } = useTranslation();
@@ -64,10 +64,14 @@ function CustomersTable({ tenant, customers }: { tenant: string; customers: Cust
         id,
         cells: {
           code: <span className="page__code">{code}</span>,
-          name,
+          name: <span id={nameId(id)}>{name}</span>,
           invoices: (
-            <PageLink to={monthInvoicesPath(tenant, id, openingMonth)} className="page__link">
-              <span>{t('customers.invoicesLink')}</span>
+            <PageLink
+              to={monthInvoicesPath(tenant, id, openingMonth)}
+              className="page__link"
+              aria-labelledby={`${linkTextId(id)} ${nameId(id)}`}
+            >
+              <span id={linkTextId(id)}>{t('customers.invoicesLink')}</span>
               <ArrowRight aria-hidden="true" />
             </PageLink>
           ),

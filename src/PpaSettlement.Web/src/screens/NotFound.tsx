@@ -20,7 +20,7 @@ export function NotFoundNotice() {
   );
 }
 
-/** The screen for a path the page does not know. */
+/** The whole screen for a path the page does not know, or a tenant or a record the API does not. */
 export function NotFoundScreen() {
   return (
     <Page>

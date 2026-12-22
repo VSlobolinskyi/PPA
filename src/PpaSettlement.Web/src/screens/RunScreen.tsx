@@ -12,7 +12,7 @@ import { kwhUnit } from '../shell/constants';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
-import { NotFoundNotice, NotFoundScreen } from './NotFound';
+import { NotFoundScreen } from './NotFound';
 import { ReadStates } from './ReadStates';
 
 /** One settlement run, for the tenant and the id in the path. */
@@ -30,11 +30,7 @@ function TenantRun({ tenant, runId }: { tenant: string; runId: string }) {
   const customers = checkedRead(useApiRead<unknown>(customersPath(tenant)), isCustomerList).state;
 
   if (read.state.kind === 'notFound') {
-    return (
-      <Page>
-        <NotFoundNotice />
-      </Page>
-    );
+    return <NotFoundScreen />;
   }
 
   const run = read.state.kind === 'ok' ? read.state.body : undefined;

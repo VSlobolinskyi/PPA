@@ -13,7 +13,7 @@ import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
 import { InvoiceStatusTags } from './InvoiceStatusTags';
-import { NotFoundNotice, NotFoundScreen } from './NotFound';
+import { NotFoundScreen } from './NotFound';
 import { ReadStates } from './ReadStates';
 
 /** A customer's invoices of one billing month: the query string's `month`, or the opening month without one. */
@@ -46,11 +46,7 @@ function MonthInvoices({ tenant, customerId, month }: MonthInvoicesProps) {
   const title = customer?.name ?? t('invoices.title');
 
   if (read.state.kind === 'notFound') {
-    return (
-      <Page>
-        <NotFoundNotice />
-      </Page>
-    );
+    return <NotFoundScreen />;
   }
 
   return (

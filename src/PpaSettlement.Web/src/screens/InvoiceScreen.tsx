@@ -13,7 +13,7 @@ import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
 import { InvoiceStatusTags } from './InvoiceStatusTags';
-import { NotFoundNotice, NotFoundScreen } from './NotFound';
+import { NotFoundScreen } from './NotFound';
 import { ReadStates } from './ReadStates';
 
 /** One invoice, for the tenant and the id in the path. */
@@ -32,11 +32,7 @@ function TenantInvoice({ tenant, invoiceId }: { tenant: string; invoiceId: strin
   const read = checkedRead(useApiRead<unknown>(invoicePath(tenant, invoiceId)), isInvoice);
 
   if (read.state.kind === 'notFound') {
-    return (
-      <Page>
-        <NotFoundNotice />
-      </Page>
-    );
+    return <NotFoundScreen />;
   }
 
   const invoice = read.state.kind === 'ok' ? read.state.body : undefined;
