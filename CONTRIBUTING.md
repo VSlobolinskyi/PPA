@@ -2,7 +2,7 @@
 
 Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
 agent reviews judge each change. Commits end with the agent's `Co-Authored-By` trailer, a line of the form
-`Co-Authored-By: <the agent> <noreply@anthropic.com>`; today's, for example, reads
+`Co-Authored-By: <the agent> <noreply@anthropic.com>`; for example,
 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Branches
@@ -90,12 +90,18 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 
 ## Versions
 
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html), `0.y.z` until the service is feature-complete against
-`SPEC.md`.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html), `0.y.z` until the owner declares 1.0.0, when the service
+is complete against `SPEC.md`.
 
+- **What 1.0.0 promises:** the API's public read routes, those of `SPEC.md` section 2 ("The public deployment"), are
+  stable: their paths, their parameters, the fields of their answers, as the API answers them at 1.0.0, and their
+  status codes. A breaking change to any of them raises the major version. The page's look and texts, the database and
+  the code's internal types are not part of the promise.
 - **Choosing the version:** since the previous release, any `feat` or breaking change raises the minor version while
   the major is 0 (from 1.0.0, a breaking change raises the major); otherwise `fix`, `perf` or `refactor` raise the
-  patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release.
+  patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release, except 1.0.0. That version is declared
+  once, by the owner; the titles do not compute it, and it needs at least one work pull request since the previous
+  release, whatever its type. From then on the titles decide again.
 - **Release candidates:** the version is fixed before the first promotion of a release, by its `chore(release):
   prepare vX.Y.Z` pull request (see "Changelog"); that promotion is `rc.1`, each later promotion of the same version
   raises N by one, and a new version starts again at `rc.1`. A later promotion that carries a change raising the
@@ -121,15 +127,15 @@ page's Vitest tests, in `src/PpaSettlement.Web`, and the end-to-end tests, Playw
 are outside section 10's kinds, which are the service's. The end-to-end tests need Docker running, as the integration
 tests do; `AGENTS.md`, "The end-to-end tests", has their commands.
 
-| Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
-|---|---|---|
-| `unit` | unit | yes |
-| `property` | property | yes |
-| `anchor` | anchor | yes |
-| `pinned-run` | pinned run | yes |
-| `integration` | integration | yes |
-| `isolation` | isolation | yes |
-| `model-conformance` | model conformance | yes |
+| Trait value (`Kind=`) | `SPEC.md` section 10 name |
+|---|---|
+| `unit` | unit |
+| `property` | property |
+| `anchor` | anchor |
+| `pinned-run` | pinned run |
+| `integration` | integration |
+| `isolation` | isolation |
+| `model-conformance` | model conformance |
 
 Run every test, or one kind, from the repository's root:
 
@@ -138,7 +144,7 @@ dotnet test PpaSettlement.slnx
 dotnet test PpaSettlement.slnx --filter Kind=<kind>
 ```
 
-The kinds with tests today:
+Each kind's command:
 
 ```sh
 dotnet test PpaSettlement.slnx --filter Kind=unit
@@ -156,14 +162,14 @@ tests' shared database with the values pinned in
 invoice's lines, tax lines and total. A failure names each value that differs and prints the values read. A pinned
 value is changed only in a pull request that says why the numbers moved.
 
-The filter of a kind with no tests yet runs none and exits 0. Integration and isolation tests start SQL Server in a
-container through Testcontainers, so Docker must be running for them. On CI the test job runs every test project and
-writes the passes and failures per kind to the job's summary.
+Integration, isolation and pinned-run tests start SQL Server in a container through Testcontainers, so Docker must be
+running for them. On CI the test job runs every test project and writes the passes and failures per kind to the job's
+summary.
 
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The four exceptions today are named below: the SDK's roll-forward to later
+on it) is trusted by tier and pinned. The four exceptions are named below: the SDK's roll-forward to later
 patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); the
 Static Web Apps deploy action's container image, which the action pulls by a moving tag that its pinned SHA does not
 fix; and the end-to-end tests' browser, which `npx playwright install` downloads at the build the Playwright version
@@ -206,7 +212,7 @@ developer works in it, because each can run commands as soon as the repository i
 ### Pinned by hash
 
 NuGet packages, npm packages and GitHub Actions are pinned by hash; the `dotnet-ef` tool is checked by hash on CI
-only, named last. How this repository does it today:
+only, named last. How this repository does it:
 
 - **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI

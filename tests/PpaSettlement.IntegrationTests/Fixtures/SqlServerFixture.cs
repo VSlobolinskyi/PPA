@@ -11,7 +11,10 @@ namespace PpaSettlement.IntegrationTests.Fixtures;
 /// </summary>
 public sealed class SqlServerFixture : IAsyncLifetime
 {
-    /// <summary>SQL Server 2022 CU28 GDR1, pinned by tag and digest: the one place the image is named.</summary>
+    /// <summary>
+    /// SQL Server 2022 CU28 GDR1, pinned by tag and digest. <c>.github/workflows/ci.yml</c> and <c>e2e/run.ts</c> name
+    /// the same image, so a change of it changes all three.
+    /// </summary>
     public const string Image =
         "mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04"
         + "@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff";
