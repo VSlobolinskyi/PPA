@@ -5,10 +5,11 @@ The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**
 `/health`, `/robots.txt`, and, for the tenants `tenant-a` and `tenant-b`:
 
 - `/t/{key}/customers`, the tenant's customers;
-- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, in the order they were made, oldest
-  first, each with its status (`draft`, `issued` or `superseded`), its issue date once issued and the invoice it
+- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, in the order they were made,
+  oldest first, each with its status (`draft`, `issued` or `superseded`), its issue date once issued and the invoice it
   corrects;
-- `/t/{key}/invoices/{id}`, an invoice with its lines, tax lines, approval and correction chain;
+- `/t/{key}/invoices/{id}`, an invoice with its status, its issue date once issued, its lines, tax lines, approval and
+  correction chain;
 - `/t/{key}/runs/{id}`, a settlement run's month totals per site and its surplus.
 
 Any other path, and a record that does not exist, answers 404 with a problem-details body. The routes under
@@ -49,6 +50,9 @@ elsewhere gets its own.
 | Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
 | Key Vault `kv-ppa-<suffix>`, Standard | Holds one demonstration value, the secret `demo-value`: a new GUID generated at each deploy, so each deploy adds a version and no file holds it. The service needs no secret; the value shows a vault read by the app's own identity. RBAC mode with no access policy: the web app's managed identity holds Key Vault Secrets User on this vault alone, and App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference. The API logs at start-up only whether it resolved ("The vault's demonstration value"). A deleted vault, and its name, are kept 7 days; purge protection is off | $0.03 per 10,000 operations. Estimated: one secret write per deploy, plus App Service's reads at each app start, every 24 hours and at the deploy's refresh (step 8 of "What a deploy runs"), about a thousand at most, under $0.01; not measured on a bill yet |
 | Static Web App `stapp-ppa`, Free, East Asia | Serves the page at `https://ambitious-dune-0d7bcff00.6.azurestaticapps.net`, a host name Azure generated when it created the resource; a copy deployed elsewhere gets its own. It serves the built files, `staticwebapp.config.json` and `robots.txt`, from Static Web Apps' "globally distributed static content". No managed Functions (the page calls the API on App Service), staging environments off, no linked repository: `deploy.yml` uploads the page with the resource's deployment token, read at run time. Free, by Microsoft's pages: SLA "None", custom domains "2 per app", included bandwidth "100 GB" a month and overage bandwidth "Unavailable", so past 100 GB a month the page is not billed | $0 |
+
+The database's name in the table is the first deploy's. After a move, the app's database has another name
+(`sqldb-ppa-3` on 2026-12-19; "Moving the database").
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -162,8 +166,9 @@ tenant's key is looked up or the database is read; `/health` and `/robots.txt` a
 
 - **The address counted:** when the connection comes from App Service's front ends, a peer in `10.0.0.0/8`,
   `172.16.0.0/12` or `192.168.0.0/16`, it is the rightmost `X-Forwarded-For` entry, its port dropped; otherwise, and
-  when that entry is missing or not an address, the connection's own. Which address the front end connects from, and
-  which entry it appends, is measured on the live app (rule R5's Source).
+  when that entry is missing or not an address, the connection's own. Measured on the live app (rule R5's Source): an
+  entry the client writes does not choose the count. Not shown by that reading: whether the front end's peer falls
+  inside the three ranges; if it does not, every caller sent through the same front end shares one count.
 - **Where the counts live:** in the memory of the app's one instance. F1 runs one, so the limit holds for the whole
   app, and a restart (a deploy, or App Service moving the app) clears every count.
 - **Finding a 429:** the refused requests are in Application Insights' requests like any other, with result code 429.
@@ -420,16 +425,17 @@ tested `integration` branch promoted, or a hotfix, a fix branched from `main` an
    the smoke test. The same deployment creates or updates the page's Static Web App and sets the app's
    `Cors__PageOrigin` from its host name; the step's outputs give the page's name and host name to steps 11 and 13.
 
-   The preview lists five resources as modified on every run, with no change made to the template. Its own note says
-   that the result "may contain false positive predictions (noise)". They are:
+   Once the resources exist, the preview lists five of them as modified on every run, with no change made to the
+   template. Its own note says that the result "may contain false positive predictions (noise)". They are:
 
    - the action group `ag-ppa-owner`: `emailAddress` of its receiver, since the preview shows the address, a secure
      parameter, as the expression `parameters('alertEmail')` and not as its value;
    - the Application Insights resource `appi-ppa`: `Flow_Type` and `Request_Source`;
    - the vault's role assignment for the web app's identity: `principalId`, since the preview shows the new value as a
      `reference()` to the web app and not as the id it resolves to;
-   - the web app `app-ppa-<suffix>`: `ftpsState`, `healthCheckPath`, `localMySqlEnabled`, `minTlsVersion` and
-     `netFrameworkVersion`, all under `siteConfig`;
+   - the web app `app-ppa-<suffix>`: five settings under `siteConfig`, shown as added, `ftpsState` `"Disabled"`,
+     `healthCheckPath` `"/health"`, `localMySqlEnabled` `false`, `minTlsVersion` `"1.2"` and `netFrameworkVersion`
+     `"v4.6"`; another value is a change to read;
    - the page's Static Web App `stapp-ppa`: `branch`, `deploymentAuthPolicy`, `provider`, `repositoryUrl`,
      `stableInboundIP` and `trafficSplitting`, six properties the template does not declare, listed as deleted.
 
@@ -903,7 +909,8 @@ no request ends it. What a data route answers in that pause, and what a deploy m
 The first data request while the database is paused starts the resume. That took one minute the first time it was
 measured (12:22:40 to 12:23:40) and 30 seconds the second (12:46:36 to 12:47:06), both on 2026-12-16. A data route
 waits for the database for at most 20 seconds, then answers **503**, and the same request sent once the database is
-online answers 200. The database's status, its pauses and resumes, and a data route's answer are read with:
+online answers 200. The database's status, its pauses and resumes, and a data route's answer are read with the commands
+below. They name the first deploy's database, `sqldb-ppa`; after a move, name the app's current one.
 
 ```sh
 az sql db show --resource-group rg-ppa --server "$sql" --name sqldb-ppa \
@@ -939,9 +946,9 @@ and its command to the time left. When the budget is spent, the route answers th
 
 - **The cap on a connect** is 8 seconds for the API, whatever the connection setting holds. A waking database can hold
   a connect without answering it, as can a half-open gateway path, and SqlClient's default timeout of 15 seconds
-  would leave little of the budget for a fresh attempt. EF Core's retrying strategy does not retry that timeout (error -2), since a command that timed
-  out may have completed. A connect the cap ends before the connection opens is retried here all the same, since
-  nothing ran on it; a -2 on an open connection, a command's, is not.
+  would leave little of the budget for a fresh attempt. EF Core's retrying strategy does not retry that
+  timeout (error -2), since a command that timed out may have completed. A connect the cap ends before the connection
+  opens is retried here all the same, since nothing ran on it; a -2 on an open connection, a command's, is not.
 - **The sign-in token** fetch inside a connect has its own timer of the cap, started when the fetch starts, so a
   connect whose fetch starts late can run past the cap, up to about twice it; the budget's cut still ends the request
   at 20 seconds with the 503.
@@ -966,6 +973,7 @@ fresh connects fit in it. The numbers and their reasons are in
 
 **Accepted.** The SQL server allows Microsoft Entra sign-in only, its free-tier database runs on it, and the data
 route, which reads the database as the web app's managed identity, answers 200 (12:23:40 and 12:47:21 above).
+The second command names the first deploy's database; after a move, name the app's current one.
 
 ```sh
 az sql server ad-only-auth get --resource-group rg-ppa --name "$sql" --query azureAdOnlyAuthentication

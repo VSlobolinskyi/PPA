@@ -331,9 +331,9 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
   The retries and the 503 turn the database's wake-up minute into an answer the caller can act on. The connect's 8
-  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the data
-  requests answered 200 on the live app, 2026-12-16 to 2026-12-19, took 2.14 to 3.37 seconds in all, the network
-  included (`docs/deployment.md`, "The database", its table), so a connect not open in 8 seconds is held, not slow.
+  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the four
+  data requests answered 200 in `docs/deployment.md`'s table ("The database"), 2026-12-16 to 2026-12-19, took 2.14 to
+  3.37 seconds in all, the network included, so a connect not open in 8 seconds is held, not slow.
 
 **R5. Each client address is limited on the data routes.**
 - Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
@@ -362,10 +362,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
     after the last request). The vCore-seconds one data request spends are not measured;
   - the counts live in the memory of the one instance, so a restart clears them: F1 runs one, since "**Free** and
     **Shared** sites don't support scale out" (`docs/deployment.md`, "App Service's health check");
-  - what follows each of these is the owner's e-mail at half the month's allowance (`docs/deployment.md`, the alert's
-    row of the resources table) and, once the allowance is spent, rule R4's 503;
-  - a browser's CORS preflight (`OPTIONS`) is not counted: the CORS middleware answers it before the limit, and it
-    reads no database.
+  - a browser's CORS preflight (`OPTIONS`) is not a request the rule counts: the data routes are all `GET`, and the
+    CORS middleware answers a preflight before the limit, reading no database;
+  - whatever these spend of the month's allowance, what follows is the owner's e-mail at half of it
+    (`docs/deployment.md`, the alert's row of the resources table) and, once it is spent, rule R4's 503.
 - Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route: the status, `Retry-After`, `X-Robots-Tag`
   and the problem-details body), `EachClientIpHasItsOwnLimit`,
   `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` (`/health` and `/robots.txt`).
@@ -377,18 +377,19 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   20, and a person following the routes a few a minute. A lower limit would make that release read wait out a window; a
   higher one serves no reader better and lets one address spend more. Callers behind one shared address, such as an
   office network or a mobile carrier, share its 30: a known cost. No queue, because a queued request still reads the
-  database later, so a queue delays the spend without bounding it, and holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
-  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's
+  database later, so a queue delays the spend without bounding it, and holds requests in the one small
+  instance. A fixed window's cost is that one address can send up to 60 within seconds across the end of one window
+  and the start of the next. The built-in limiter's refusal carries the window's
   whole length as its retry time [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App
   Service's [APPSVC-NET], though ASP.NET Core's page has no fixed range for App Service and says not to guess
   [ASPNET-PROXY]. The forwarded headers middleware reads the header from right to left, the rightmost entry first
   [ASPNET-PROXY]. That the rightmost entry is the caller's address rests on the front end setting `X-Forwarded-For` or
   appending to it, which Microsoft's pages do not state [APPSVC-CONTAINER], [APPSVC-NET]. Measured on the live app,
-  2026-12-19: 31 GETs to `/t/tenant-a/customers` from one address, each with a different client-written
-  `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st 429 with
-  `Retry-After: 60`, so a client-written entry does not choose the count. A known limit: this reading does not show
-  whether the front end's peer falls inside the three ranges above. If it does not, every caller sent through the same
-  front end shares one count, so one caller's 30 in a window answer the others 429 until the window
+  2026-12-19: 31 GETs within 10 seconds to `/t/tenant-a/customers` from one address, each with a different
+  client-written `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st
+  429 with `Retry-After: 60`, so a client-written entry does not choose the count. A known limit: this reading does
+  not show whether the front end's peer falls inside the three ranges above. If it does not, every caller sent
+  through the same front end shares one count, so one caller's 30 in a window answer the others 429 until the window
   ends; the reading looks the same either way, since one address's 31st request is refused in both cases.
 
 **R6. Only the page's origin reads the data routes across origins.**

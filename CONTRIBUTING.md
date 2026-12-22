@@ -94,9 +94,9 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 is complete against `SPEC.md`.
 
 - **What 1.0.0 promises:** the API's public read routes, those of `SPEC.md` section 2 ("The public deployment"), are
-  stable: their paths, their parameters, the fields of their answers and their status codes. A breaking change to any
-  of them raises the major version. The page's look and texts, the database and the code's internal types are not part
-  of the promise.
+  stable: their paths, their parameters, the fields of their answers, as the API answers them at 1.0.0, and their
+  status codes. A breaking change to any of them raises the major version. The page's look and texts, the database and
+  the code's internal types are not part of the promise.
 - **Choosing the version:** since the previous release, any `feat` or breaking change raises the minor version while
   the major is 0 (from 1.0.0, a breaking change raises the major); otherwise `fix`, `perf` or `refactor` raise the
   patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release, except 1.0.0. That version is declared
