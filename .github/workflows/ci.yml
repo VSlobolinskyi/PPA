@@ -25,9 +25,12 @@ env:
 # `web`, `e2e`, `leak-scan`, `migrations`, `bicep`, `actionlint` and `image` on all three branches, `promotion` on
 # `integration` and `main` only.
 # Renaming a job needs the rules changed too.
+# Each job's timeout-minutes comes from its longest successful run, with room above it, so a hung step ends in
+# minutes and not at GitHub's default of 360.
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +47,7 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,6 +106,7 @@ jobs:
 
   migrations:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       # The dotnet-ef version .config/dotnet-tools.json pins, and the SHA-512 of its package as nuget.org publishes it:
       # packageHash in https://api.nuget.org/v3/catalog0/data/2026.11.10.14.20.47/dotnet-ef.10.0.15.json, the catalog
@@ -254,6 +259,7 @@ jobs:
 
   leak-scan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       # The version tools/git-leak-scan/config.json pins, and the SHA-256 of its Linux archive, from the release's
       # gitleaks_8.30.1_checksums.txt. The scan refuses a gitleaks off the pin.
@@ -302,6 +308,7 @@ jobs:
 
   actionlint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       # actionlint v1.7.12 (https://github.com/rhysd/actionlint/releases/tag/v1.7.12) and the SHA-256 of its Linux
       # archive, from the release's actionlint_1.7.12_checksums.txt.
@@ -330,6 +337,7 @@ jobs:
 
   image:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,6 +382,7 @@ jobs:
   # setup-node caches nothing: its package-manager cache is turned off, so no packageManager field can turn it on.
   web:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     defaults:
       run:
         shell: bash
@@ -409,6 +418,7 @@ jobs:
   # check that a path filter skipped would hold the merge for good.
   e2e:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -456,6 +466,7 @@ jobs:
 
   bicep:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       # The Bicep CLI v0.49.2 (https://github.com/Azure/bicep/releases/tag/v0.49.2) and the SHA-256 of its Linux
       # binary, bicep-linux-x64, from GitHub's asset digest on that release, which ships no checksums file.
@@ -523,6 +534,7 @@ jobs:
       ((github.head_ref == 'development' && github.base_ref == 'integration') ||
       (github.head_ref == 'integration' && github.base_ref == 'main'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,13 +1,15 @@
 # Deployment
 
 The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` by
-`.github/workflows/deploy.yml`. It first answered there on 2026-12-16, deployed from v0.2.0. Its routes are `SPEC.md`'s
-public surface (section 2), all `GET`: `/health`, `/robots.txt`, and, for the tenants `tenant-a` and `tenant-b`:
+`.github/workflows/deploy.yml`. Its routes are `SPEC.md`'s public surface (section 2), all `GET`:
+`/health`, `/robots.txt`, and, for the tenants `tenant-a` and `tenant-b`:
 
 - `/t/{key}/customers`, the tenant's customers;
-- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, each with its status (`draft`,
-  `issued` or `superseded`) and the invoice it corrects;
-- `/t/{key}/invoices/{id}`, an invoice with its lines, tax lines, approval and correction chain;
+- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, in the order they were made,
+  oldest first, each with its status (`draft`, `issued` or `superseded`), its issue date once issued and the invoice it
+  corrects;
+- `/t/{key}/invoices/{id}`, an invoice with its status, its issue date once issued, its lines, tax lines, approval and
+  correction chain;
 - `/t/{key}/runs/{id}`, a settlement run's month totals per site and its surplus.
 
 Any other path, and a record that does not exist, answers 404 with a problem-details body. The routes under
@@ -18,9 +20,8 @@ prices. A customer's id comes from `/t/{key}/customers`, and an invoice's and a 
 
 This page gives the resources and what each costs, the telemetry, the health check and the data routes' per-address
 limit, the vault's demonstration value and how to check it, what the
-owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements taken on the
-first deploy. The template is `infra/`
-(`AGENTS.md`, "Layout").
+owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements of the live
+service, each with its date. The template is `infra/` (`AGENTS.md`, "Layout").
 
 ## The resources and what each costs
 
@@ -49,6 +50,9 @@ elsewhere gets its own.
 | Action group `ag-ppa-owner` and metric alert `alert-ppa-free-allowance-half` | The alert checks the database's `free_amount_remaining` (vCore-seconds left this month) every hour and e-mails the owner, at the address `ALERT_EMAIL` gives, when the hour's lowest value is below 50,000, half the month's allowance. The alert exists on the free profile only, since the paid profile's database has no free allowance; the action group on both | $0 (the free tier's page: an alert rule on the free amount "at no cost"), not measured on a bill yet |
 | Key Vault `kv-ppa-<suffix>`, Standard | Holds one demonstration value, the secret `demo-value`: a new GUID generated at each deploy, so each deploy adds a version and no file holds it. The service needs no secret; the value shows a vault read by the app's own identity. RBAC mode with no access policy: the web app's managed identity holds Key Vault Secrets User on this vault alone, and App Service reads the value into the app setting `Demo__VaultValue` through a Key Vault reference. The API logs at start-up only whether it resolved ("The vault's demonstration value"). A deleted vault, and its name, are kept 7 days; purge protection is off | $0.03 per 10,000 operations. Estimated: one secret write per deploy, plus App Service's reads at each app start, every 24 hours and at the deploy's refresh (step 8 of "What a deploy runs"), about a thousand at most, under $0.01; not measured on a bill yet |
 | Static Web App `stapp-ppa`, Free, East Asia | Serves the page at `https://ambitious-dune-0d7bcff00.6.azurestaticapps.net`, a host name Azure generated when it created the resource; a copy deployed elsewhere gets its own. It serves the built files, `staticwebapp.config.json` and `robots.txt`, from Static Web Apps' "globally distributed static content". No managed Functions (the page calls the API on App Service), staging environments off, no linked repository: `deploy.yml` uploads the page with the resource's deployment token, read at run time. Free, by Microsoft's pages: SLA "None", custom domains "2 per app", included bandwidth "100 GB" a month and overage bandwidth "Unavailable", so past 100 GB a month the page is not billed | $0 |
+
+The database's name in the table is the first deploy's. After a move, the app's database has another name
+(`sqldb-ppa-3` on 2026-12-19; "Moving the database").
 
 Outside Azure: the image lives in GitHub's container registry as a public package, and the workflows run on
 GitHub-hosted runners of a public repository; both cost nothing.
@@ -152,8 +156,8 @@ reads no database (`SPEC.md` rule R4), so the pings never wake the paused databa
 read 2026-12-16) says the free plan offers the health check, "so you can have metrics on the site's health and set up
 alerts. However, because **Free** and **Shared** sites don't support scale out, unhealthy instances aren't replaced
 automatically". Here it gives the health metric. The pings add 1,440 requests a day to the app. Its idle use, about
-1.2 CPU-seconds an hour ("F1's daily CPU quota"), was measured before the pings and the telemetry existed, so their
-cost is read with the same `CpuTime` commands after the release that adds them.
+1.2 CPU-seconds an hour ("F1's daily CPU quota"), excludes the pings and the telemetry, whose cost is not
+measured; the same `CpuTime` commands read it.
 
 **The per-address limit on the data routes.** Each client address may send the data routes at most **30 requests in
 each fixed window of 60 seconds**, with no queue (`SPEC.md` rule R5, `src/PpaSettlement.Api/Infrastructure/Pipeline/`). Past that,
@@ -162,8 +166,9 @@ tenant's key is looked up or the database is read; `/health` and `/robots.txt` a
 
 - **The address counted:** when the connection comes from App Service's front ends, a peer in `10.0.0.0/8`,
   `172.16.0.0/12` or `192.168.0.0/16`, it is the rightmost `X-Forwarded-For` entry, its port dropped; otherwise, and
-  when that entry is missing or not an address, the connection's own. Which address the front end connects from, and
-  which entry it appends, is measured on the live app (rule R5's Source).
+  when that entry is missing or not an address, the connection's own. Measured on the live app (rule R5's Source): an
+  entry the client writes does not choose the count. Not shown by that reading: whether the front end's peer falls
+  inside the three ranges; if it does not, every caller sent through the same front end shares one count.
 - **Where the counts live:** in the memory of the app's one instance. F1 runs one, so the limit holds for the whole
   app, and a restart (a deploy, or App Service moving the app) clears every count.
 - **Finding a 429:** the refused requests are in Application Insights' requests like any other, with result code 429.
@@ -419,6 +424,22 @@ tested `integration` branch promoted, or a hotfix, a fix branched from `main` an
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
    the smoke test. The same deployment creates or updates the page's Static Web App and sets the app's
    `Cors__PageOrigin` from its host name; the step's outputs give the page's name and host name to steps 11 and 13.
+
+   Once the resources exist, the preview lists five of them as modified on every run, with no change made to the
+   template. Its own note says that the result "may contain false positive predictions (noise)". They are:
+
+   - the action group `ag-ppa-owner`: `emailAddress` of its receiver, since the preview shows the address, a secure
+     parameter, as the expression `parameters('alertEmail')` and not as its value;
+   - the Application Insights resource `appi-ppa`: `Flow_Type` and `Request_Source`;
+   - the vault's role assignment for the web app's identity: `principalId`, since the preview shows the new value as a
+     `reference()` to the web app and not as the id it resolves to;
+   - the web app `app-ppa-<suffix>`: five settings under `siteConfig`, shown as added, `ftpsState` `"Disabled"`,
+     `healthCheckPath` `"/health"`, `localMySqlEnabled` `false`, `minTlsVersion` `"1.2"` and `netFrameworkVersion`
+     `"v4.6"`; another value is a change to read;
+   - the page's Static Web App `stapp-ppa`: `branch`, `deploymentAuthPolicy`, `provider`, `repositoryUrl`,
+     `stableInboundIP` and `trafficSplitting`, six properties the template does not declare, listed as deleted.
+
+   Any other line marked create, modify or delete is a change to read.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, then reads the database's snapshot settings, read-only, and prints them in one line:
    `Database <name>: is_read_committed_snapshot_on=<0 or 1>, snapshot_isolation_state=<0 to 3>`. The invoice routes
@@ -530,10 +551,10 @@ as it is while the new one is made free. The move runs from the free tier to the
 database on another tier.
 
 **A paused database.** The free databases pause after idle, and the copy job waits a wake-up out: the seed job's retry
-policy (`RetryPolicy.Seed`), about two minutes for each database, twice the minute a resume takes. From v0.3.1 a
-connect the waking database holds waits until that budget's end, not SqlClient's 15 seconds, so the exit codes keep
-their meaning and only the time to reach one changes: a connect answered within the two minutes goes on where it
-failed before, and one never answered ends with exit 3 (exit 4 if the commit has started) after the two minutes. A
+policy (`RetryPolicy.Seed`), about two minutes for each database, twice the minute a resume takes. Each connect is
+capped at 15 seconds and tried again within those two minutes, so a connect the waking database holds gives way to a
+fresh one: the copy goes on once a connect is answered, and a database that never answers ends the job with exit 3
+(exit 4 if the commit has started) after the two minutes. A
 database paused for the rest of the month, its allowance spent, cannot be read until the next calendar month: the copy
 then fails with exit 3, nothing committed, and the app untouched. The allowance alert's e-mail at half the allowance is
 the signal; this prints the vCore-seconds left this month (100,000 at its start), the lowest of the last hour that has
@@ -551,7 +572,7 @@ allowance. An empty output means no reading in the last day, which says nothing 
 ### Before you start
 
 - **Sign-ins.** `gh` signed in (`gh auth status`) as an account with write access to the repository, which a dispatch
-  needs. The `production` environment admits `main` alone and asks no one's approval today (its protection rules,
+  needs. The `production` environment admits `main` alone and asks no one's approval (its protection rules,
   read 2026-12-16, are the branch policy only); were a reviewer added, each run would wait for that approval. The
   `az` commands on this page need the Azure CLI signed in as the owner; the workflow itself signs in as the deploy
   identity.
@@ -653,7 +674,7 @@ log, given here in quotes.
    It commits only when every table is equal, then compares again. The log has one `compare:` line per table, from the
    last comparison made: after the commit on exit 0 (`compare: Tenants: source 2 rows, sha256 <64 hex digits>; target 2
    rows, sha256 <64 hex digits>: equal`, then `move: every table equal (15 tables, the copy committed and compared
-   again)`; 15 is the model's count of tables today), before it on exit 1, after it on exit 4 when that comparison found
+   again)`; 15 is the model's count of tables), before it on exit 1, after it on exit 4 when that comparison found
    a difference, and none on exit 2 or 3. Its exit code:
    - 0: every table equal, the copy committed;
    - 1: a table differs, named (`DIFFERENT`); nothing committed, the new database empty;
@@ -680,7 +701,7 @@ log, given here in quotes.
    test meets only a process started after the switch. The setting is read back and must name the target (`switch: the app's connection setting
    names database <new database>`). A failed deployment starts the app again, on its old database, and stops the run.
    While the app is stopped, the service answers nothing: for the switch's deployment and the start, a few minutes,
-   not measured yet (the first deploy's whole infrastructure step took 3 minutes 13 seconds, "What a deploy runs"),
+   not measured (the first deploy's whole infrastructure step took 3 minutes 13 seconds, "What a deploy runs"),
    and then the first request's cold start ("The cold start").
 8. **The smoke test,** the deploy's script (step 9 of "What a deploy runs"), on the new database: `/health` answers 200
    within ten minutes of the start, a missing path answers 404 as a problem document, `/t/tenant-a/customers` answers
@@ -702,7 +723,7 @@ gh workflow run db-move.yml --ref main -f action=switch -f target=<old database>
 migration as that database, and holds the tenants: at least one row in its `Tenants` table. It then makes the app's
 database user if absent, and runs the same preview, stop, switch, start, read-back and smoke test as `move`, the app
 stopped for as long. Rows written to the new database after the move do not go back with it; the API has no write
-route today, so there are none.
+route, so there are none.
 
 Switch back before the next deploy: a deploy migrates only the database the app uses, so after a deploy that adds a
 migration, the old database stands at an earlier one and `switch` refuses it. After switching back, retire the new
@@ -788,9 +809,10 @@ charge under 0.80 USD in a month sends no e-mail.
 
 ## The first deploy's measurements
 
-Three questions were open until the service ran: whether F1's daily CPU quota holds the app's start and its traffic,
-how long the app takes to start after idle, and whether the free database accepts Microsoft Entra sign-in only. Each
-was read on 2026-12-16 with the command given, by an Azure CLI signed in with read access to `rg-ppa`, from bash. The
+Three questions are answered here: whether F1's daily CPU quota holds the app's start and its traffic, how long the
+app takes to start after idle, and whether the free database accepts Microsoft Entra sign-in only. Each was read on
+2026-12-16, the day of the first deploy, and a data route's answer while the database wakes on 2026-12-17 and
+2026-12-19 too, with the command given, by an Azure CLI signed in with read access to `rg-ppa`, from bash. The
 shell variables the commands use, read from the group, so they name a copy's own app and server too (here
 `app-ppa-4l2dy2vkzm4ok` and the live URL above):
 
@@ -802,8 +824,7 @@ sql=$(az sql server list --resource-group rg-ppa --query "[0].name" -o tsv)
 
 Times are UTC. A metric's minute stamp comes one to two minutes after the request it counts, as measured on this
 app's own requests: the `/health` sent at 12:01:00 is counted in the minute stamped 12:02, and the first deploy's
-smoke test, which then sent three requests and walked no chain (the walk came later), from 11:36:10 to 11:36:39, in
-the minute stamped 11:37.
+smoke test, three requests from 11:36:10 to 11:36:39, in the minute stamped 11:37.
 
 ### F1's daily CPU quota
 
@@ -885,12 +906,11 @@ This idle pause ends at the next data request. The other pause, when the month's
 "the allowance resets at the start of the next calendar month" (the same page, which names no time zone for it), and
 no request ends it. What a data route answers in that pause, and what a deploy meets then, are not measured.
 
-On v0.2.0, the first data request while the database is paused waits about 17 seconds, then answers **404**,
-`application/problem+json`, "No Tenant has the key tenant-a.". The 404 comes from the tenant lookup, before any route
-handler runs: the tenant resolver it runs through takes the failed read, the error a paused database returns while it
-resumes (error 40613 in `SPEC.md` rule R4), for no tenant. That request starts the resume, which took one minute the
-first time (12:22:40 to 12:23:40) and 30 seconds the second (12:46:36 to 12:47:06); the same request sent after it
-answers 200:
+The first data request while the database is paused starts the resume. That took one minute the first time it was
+measured (12:22:40 to 12:23:40) and 30 seconds the second (12:46:36 to 12:47:06), both on 2026-12-16. A data route
+waits for the database for at most 20 seconds, then answers **503**, and the same request sent once the database is
+online answers 200. The database's status, its pauses and resumes, and a data route's answer are read with the commands
+below. They name the first deploy's database, `sqldb-ppa`; after a move, name the app's current one.
 
 ```sh
 az sql db show --resource-group rg-ppa --server "$sql" --name sqldb-ppa \
@@ -900,66 +920,60 @@ az monitor activity-log list --resource-group rg-ppa --start-time 2026-12-16T11:
 curl -s -w "\n%{http_code} %{time_total}\n" "$host/t/tenant-a/customers"
 ```
 
-| At | Database before | `/t/tenant-a/customers` | Database after |
-|---|---|---|---|
-| 12:22:29 | Paused | 404 in 16.73 s | Resuming |
-| 12:23:40 | Online | 200 in 2.45 s, one customer | |
-| 12:46:06 | Paused | 404 in 17.10 s | Resuming |
-| 12:47:21 | Online | 200 in 3.37 s | |
+| At | Database before | `/t/tenant-a/customers` |
+|---|---|---|
+| 2026-12-16 12:23:40 | Online | 200 in 2.45 s, one customer |
+| 2026-12-16 12:47:21 | Online | 200 in 3.37 s |
+| 2026-12-17 14:27:02 | Paused (14:27:01) | 503 in 22.97 s, `Retry-After: 30` |
+| 2026-12-17 14:28:25 | not read | 200 in 2.51 s |
+| 2026-12-19 22:36:18 | Paused (22:36:18) | 503 in 21.04 s, `Retry-After: 30` |
+| 2026-12-19 22:37:09 | not read | 200 in 2.14 s |
 
-`SPEC.md` rule R4 sets the answer while the database wakes, and the API from v0.3.1 gives it. On v0.3.0, the first
-data request while the database resumed answered **500** after 14 to 16 seconds: the waking database held its connect,
-SqlClient's own connect timeout ended it first (error -2; the connection string sets none, so the default 15 seconds
-applies, shorter than the 20-second budget), and EF Core's retrying strategy does not retry error -2, since a command
-that timed out may have completed. v0.3.1 set the connect timeout one second beyond the retry budget, so that the
-budget's cut ended a connect the database held; but one held connect then spent the whole budget, and SqlClient's pool
-made later opens wait behind it. Each attempt's connect is now capped below the budget instead, at 8 seconds for the
-API, whatever the setting holds, and a connect the cap ends before the connection opens is retried within the budget,
-since nothing ran on it; a -2 on an open connection, a command's, is still not retried. A connect held on a half-open
-gateway path so ends in time for a fresh attempt. The sign-in token fetch inside a connect has its own timer of the
-cap, started when the fetch starts, so a connect whose fetch starts late can run past the cap, up to about twice it;
-the budget's cut still ends the request at 20 seconds with the 503. The pool makes one connect at a time, so an open queued behind held
-connects waits up to the cap for each one ahead of it (8, 16, 24 and 32 seconds for four opens on one pool, measured
-against a server that never answers); the budget's cut still ends each request at 20 seconds with the 503. A data
-route's own database operations are retried on the wake-up error, and on a connect the cap ended, within one
-budget of 20 seconds for the whole request, each try's connect cut to the time left or to the cap, whichever is less,
-and its command to the time left; when the budget is spent, the route answers **503** with
-`Retry-After: 30` and a problem-details body in R4's words: the database is waking up, which takes about a minute, and
-if its free monthly allowance is spent it stays paused until the start of the next calendar month. The tenants are
-loaded before the tenant resolver runs, since the resolver takes a failed read for no tenant, which was v0.2.0's 404.
-That load is the process's, not a request's: one at a time, shared by the requests that arrive while it runs, under
-the retry budget of its own rather than any request's. A request waits for it only until its own deadline, then
-answers the same 503; if the load failed on its own budget before that deadline, the request starts the next one. A
-load that fails, or that finds no tenant (the app can start on a first deployment before the seed job has run), is not
-kept; once one finds the tenants they are answered from memory for the process's life. SqlClient's own retry of a
-failed connect is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults to 5 tries 10 seconds apart,
-which alone outlasts the budget. The same strategy serves the seed job and the database move's copy job, under the
-seed job's policy of about 2 minutes, enough to wait the resume out, each connect capped at 15 seconds, SqlClient's
-default, so that about five fresh connects fit in it. The numbers and their reasons are in
+The times are `curl`'s `time_total`: the whole request as the client saw it, the network included. The connect was
+capped at 8 seconds (below) only from the readings of 2026-12-19 on. The database was `sqldb-ppa` on 2026-12-16,
+`sqldb-ppa-2` on 2026-12-17 and `sqldb-ppa-3` on 2026-12-19. On the last two dates its status was read (every 3
+minutes on 2026-12-17) until it showed `Paused`, with no data request sent before that on 2026-12-17; then a data
+request was sent, and once more after the `Retry-After` wait. The 503's body is
+`application/problem+json`, titled "The database is unavailable", in the words of `SPEC.md` rule R4: the database is
+waking up, which takes about a minute, and if its free monthly allowance is spent it stays paused until the start of
+the next calendar month. How many tries the retries made within the budget is not measured, only the answer and its
+time.
+
+`SPEC.md` rule R4 sets the answer while the database wakes. One budget of 20 seconds covers the whole request. Within
+it, the route's own database operations are retried on the error a paused database returns while it resumes (error
+40613), and on a connect its cap ended. Each try's connect is cut to the time left or to the cap, whichever is less,
+and its command to the time left. When the budget is spent, the route answers the 503.
+
+- **The cap on a connect** is 8 seconds for the API, whatever the connection setting holds. A waking database can hold
+  a connect without answering it, as can a half-open gateway path, and SqlClient's default timeout of 15 seconds
+  would leave little of the budget for a fresh attempt. EF Core's retrying strategy does not retry that
+  timeout (error -2), since a command that timed out may have completed. A connect the cap ends before the connection
+  opens is retried here all the same, since nothing ran on it; a -2 on an open connection, a command's, is not.
+- **The sign-in token** fetch inside a connect has its own timer of the cap, started when the fetch starts, so a
+  connect whose fetch starts late can run past the cap, up to about twice it; the budget's cut still ends the request
+  at 20 seconds with the 503.
+- **The pool** makes one connect at a time, so an open queued behind held connects waits up to the cap for each one
+  ahead of it (8, 16, 24 and 32 seconds for four opens on one pool, measured against a server that never answers); the
+  budget's cut still ends each request at 20 seconds with the 503.
+- **The tenants** are loaded before the tenant resolver runs, since the resolver takes a failed read for no tenant,
+  which would answer 404. That load is the process's, not a request's: one at a time, shared by the requests that
+  arrive while it runs, under the retry budget of its own rather than any request's. A request waits for it only until
+  its own deadline, then answers the same 503; if the load failed on its own budget before that deadline, the request
+  starts the next one. A load that fails, or that finds no tenant (the app can start on a first deployment before the
+  seed job has run), is not kept; once one finds the tenants they are answered from memory for the process's life.
+- **SqlClient's own retry** of a failed connect is off (`ConnectRetryCount=0`): for a serverless endpoint it defaults
+  to 5 tries 10 seconds apart, which alone outlasts the budget.
+
+The same strategy serves the seed job and the database move's copy job, under the seed job's policy of about 2
+minutes, enough to wait the resume out, each connect capped at 15 seconds, SqlClient's default, so that about five
+fresh connects fit in it. The numbers and their reasons are in
 `src/PpaSettlement.Data/Resilience/DatabaseResilience.cs`.
-
-v0.3.0's 500 was measured on the live service, and so was v0.3.1's answer, on 2026-12-17, with the same
-`az sql db show` and `curl` lines, the database now `sqldb-ppa-2` and the answer's headers and body saved. The status
-was read every 3 minutes, and no data request was sent until it read `Paused`. The times are `curl`'s `time_total`, as
-in the v0.2.0 table: the whole request as the client saw it, the network included. v0.5.0's answer, with each
-attempt's connect capped at 8 seconds, was measured the same way on 2026-12-19 on `sqldb-ppa-3`: the status read until
-it showed `Paused`, then a data request, and once more after the `Retry-After` wait, each timed by `curl`'s
-`time_total`; its two rows carry the date, and their times are UTC.
-
-| At | Database before | `/t/tenant-a/customers` | Database after |
-|---|---|---|---|
-| 14:27:02 | Paused (14:27:01) | 503 in 22.97 s, `Retry-After: 30` | not read |
-| 14:28:25 | not read | 200 in 2.51 s | not read |
-| 2026-12-19 22:36:18 | Paused (22:36:18) | 503 in 21.04 s, `Retry-After: 30` | not read |
-| 2026-12-19 22:37:09 | not read | 200 in 2.14 s | not read |
-
-The 503's body is `application/problem+json`, titled "The database is unavailable", in R4's words above. How many
-tries the retries made within the budget is not measured, only the answer and its time.
 
 ### Entra-only sign-in on the free database
 
 **Accepted.** The SQL server allows Microsoft Entra sign-in only, its free-tier database runs on it, and the data
 route, which reads the database as the web app's managed identity, answers 200 (12:23:40 and 12:47:21 above).
+The second command names the first deploy's database; after a move, name the app's current one.
 
 ```sh
 az sql server ad-only-auth get --resource-group rg-ppa --name "$sql" --query azureAdOnlyAuthentication

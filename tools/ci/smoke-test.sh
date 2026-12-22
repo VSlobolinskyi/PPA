@@ -9,7 +9,7 @@
 # database that holds the chain. Any other answer fails with a line naming the path and the status, never a body.
 #
 # Data requests: 4 (customers, the month's invoices, the invoice, the run), none sent again. SPEC.md's rule R5 limits
-# one client address to 30 data requests in 60 seconds, and its count for this script is at most 6.
+# one client address to 30 data requests in 60 seconds, and its count for this script is 4.
 #
 # From the environment: HOST, the web app's host name; SMOKE_BASE, optional, the base URL in place of https://$HOST
 # (the script's test points it at a local stub); SMOKE_MONTH, optional, the billing month the seed writes, 2026-11 if

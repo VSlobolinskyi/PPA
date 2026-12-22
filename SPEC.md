@@ -1,13 +1,12 @@
 # SPEC: PPA settlement
 
-The domain rules of this service, the invariants they imply, and the tests that prove them. AI agents wrote this
-document and the code from the owner's decisions; the owner approved its first version before any code existed. The
-code implements this document. Where the code and this document disagree, the code is wrong or this document changes:
-a change to section 2's record tables lands in one pull request with the EF Core model, since rule R3's test fails a
-pull request whose record tables and model differ, and with its migration, since the deployment applies the migration
-and no test checks it yet; any other rule change lands first, in its own pull request, ahead of the code that
-implements it. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL Server, xUnit with FsCheck, and
-Testcontainers.
+The domain rules of this service, the invariants they imply, and the tests that prove them. The code implements this
+document. Where the code and this document disagree, the code is wrong or this document changes: a change to
+section 2's record tables lands in one pull request with the EF Core model, since rule R3's test fails a pull request
+whose record tables and model differ, and with its migration, since the deployment applies the migration and the
+integration tests fail when the model has changes no migration holds; any other rule change lands first, in its own
+pull request, ahead of the code that implements it. The rules are built on .NET 10, ASP.NET Core, EF Core on SQL
+Server, xUnit with FsCheck, and Testcontainers.
 
 How to read a rule. Each rule has an id (E energy, M money, I invoices and approval, T tenancy, H time, R records and
 routes), and then:
@@ -332,9 +331,9 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   every path, so they spend nothing of the allowance; `noindex` keeps any page a crawler does fetch out of a search
   index. Neither stops a crawler that ignores them, and a disallowed URL can still be listed from a link elsewhere.
   The retries and the 503 turn the database's wake-up minute into an answer the caller can act on. The connect's 8
-  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the data
-  requests the live app answered took 2.45 to 3.37 seconds in all, the network included (`docs/deployment.md`, "The
-  database", its two tables), so a connect not open in 8 seconds is held, not slow.
+  seconds: two attempts and the first wait between them, 1 second, fit in the 20 (8 + 1 + 8 = 17), and the four
+  data requests answered 200 in `docs/deployment.md`'s table ("The database"), 2026-12-16 to 2026-12-19, took 2.14 to
+  3.37 seconds in all, the network included, so a connect not open in 8 seconds is held, not slow.
 
 **R5. Each client address is limited on the data routes.**
 - Rule: on the public deployment, the data routes admit at most 30 requests (permits) from one client address in each
@@ -359,37 +358,39 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   - many addresses each have their own 30;
   - one data request every quarter of an hour keeps the free database from pausing, which no per-address limit stops:
     free databases "automatically pause after 15 minutes of inactivity" (Microsoft's page, quoted in
-    `docs/deployment.md`, "The database", where the pauses measured came about 20 and 22 minutes after the last
-    request). The vCore-seconds one data request spends are not measured;
+    `docs/deployment.md`, "The database", where the pauses measured on 2026-12-16 came about 20 and 22 minutes
+    after the last request). The vCore-seconds one data request spends are not measured;
   - the counts live in the memory of the one instance, so a restart clears them: F1 runs one, since "**Free** and
     **Shared** sites don't support scale out" (`docs/deployment.md`, "App Service's health check");
-  - what follows each of these is the owner's e-mail at half the month's allowance (`docs/deployment.md`, the alert's
-    row of the resources table) and, once the allowance is spent, rule R4's 503.
+  - a browser's CORS preflight (`OPTIONS`) is not a request the rule counts: the data routes are all `GET`, and the
+    CORS middleware answers a preflight before the limit, reading no database;
+  - whatever these spend of the month's allowance, what follows is the owner's e-mail at half of it
+    (`docs/deployment.md`, the alert's row of the resources table) and, once it is spent, rule R4's 503.
 - Test: integration `DataRoutesAnswer429PastTheLimit` (on each data route: the status, `Retry-After`, `X-Robots-Tag`
   and the problem-details body), `EachClientIpHasItsOwnLimit`,
   `ClientWrittenForwardedForDoesNotChooseThePartition`, `HealthIsNotRateLimited` (`/health` and `/robots.txt`).
 - Source: design choice, because the live URL has no sign-in (section 11) and the database is a free tier with a
   monthly allowance (rule R4), with ASP.NET Core's built-in rate limiter. The count is per address, not per tenant
   key, which is public in the URL, so a caller could walk through the keys. The numbers fit the service's own
-  callers, each read one request: the deployment's smoke test of the live URL sends one data request today, and at
-  most 6 once it reads the invoices too (5, and one sent again while the database wakes), a release's read of both
-  tenants' chains at most 20, and a person following the routes a few a minute. A lower limit would make that
-  release read wait out a window; a higher one serves no reader better and lets one address spend more. Callers
-  behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
-  because a queued request still reads the database later, so a queue delays the spend without bounding it, and
-  holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
-  seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's
+  callers, each read one request: the deployment's smoke test of the live URL sends 4 data requests, none sent
+  again, the page's smoke test 2, or 4 if both answer 503 at first, a release's read of both tenants' chains at most
+  20, and a person following the routes a few a minute. A lower limit would make that release read wait out a window; a
+  higher one serves no reader better and lets one address spend more. Callers behind one shared address, such as an
+  office network or a mobile carrier, share its 30: a known cost. No queue, because a queued request still reads the
+  database later, so a queue delays the spend without bounding it, and holds requests in the one small
+  instance. A fixed window's cost is that one address can send up to 60 within seconds across the end of one window
+  and the start of the next. The built-in limiter's refusal carries the window's
   whole length as its retry time [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App
   Service's [APPSVC-NET], though ASP.NET Core's page has no fixed range for App Service and says not to guess
   [ASPNET-PROXY]. The forwarded headers middleware reads the header from right to left, the rightmost entry first
   [ASPNET-PROXY]. That the rightmost entry is the caller's address rests on the front end setting `X-Forwarded-For` or
-  appending to it, which Microsoft's pages do not state [APPSVC-CONTAINER], [APPSVC-NET]. Measured on the live app on
-  2026-12-19, 15:04:23 to 15:04:33 UTC: 31 GETs to `/t/tenant-a/customers` from one address, each with a different
+  appending to it, which Microsoft's pages do not state [APPSVC-CONTAINER], [APPSVC-NET]. Measured on the live app,
+  2026-12-19: 31 GETs within 10 seconds to `/t/tenant-a/customers` from one address, each with a different
   client-written `X-Forwarded-For` entry (`203.0.113.1` to `203.0.113.31`); requests 1 to 30 answered 200, the 31st
-  429 with `Retry-After: 60`, so a client-written entry does not choose the count. Not shown: whether the front end's
-  peer falls inside the three ranges above. If it does not, every caller sent through the same front end shares one
-  count, so one caller's 30 in a window answer the others 429 until the window ends; this reading looks the same
-  either way, since one address's 31st request is refused in both cases.
+  429 with `Retry-After: 60`, so a client-written entry does not choose the count. A known limit: this reading does
+  not show whether the front end's peer falls inside the three ranges above. If it does not, every caller sent
+  through the same front end shares one count, so one caller's 30 in a window answer the others 429 until the window
+  ends; the reading looks the same either way, since one address's 31st request is refused in both cases.
 
 **R6. Only the page's origin reads the data routes across origins.**
 - Rule: on the public deployment, the data routes allow a cross-origin read from one origin alone, the page's:
@@ -866,19 +867,18 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 
 ## 12. Sources
 
-Each was opened and read on 2026-12-10, except the entries for rule R5, from [APPSVC-CONTAINER] to [RUNTIME-FW],
-which were opened and read on 2026-12-18, and the entry for rule R6, [ASPNET-CORS], opened and read on 2026-12-21.
+Read on 2026-12-10; for rule R5, [APPSVC-CONTAINER] to [RUNTIME-FW], on 2026-12-18; for rule R6, [ASPNET-CORS], on
+2026-12-21.
 Labels are cited in the rules above. English lines are the agents' readings, checked against the source, not
 translations of record. Japanese quotes are given without the spaces that PDF text extraction inserts between
 Japanese characters and digits; the items of [NTA-1] are separated by a space where the source breaks lines.
 
 **National Tax Agency, 消費税の仕入税額控除制度における適格請求書等保存方式に関するＱ＆Ａ** (revised 令和８年５月),
-https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf. On 2026-12-10 the
-NTA site returned HTTP 503 (service suspended), so the document was read from the Internet Archive's copy of
-2026-11-14:
+https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf. The Internet
+Archive's copy of 2026-11-14:
 https://web.archive.org/web/20261114211641/https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/qa/01-01.pdf.
-On 2026-12-12 every NTA quote below was re-read against the live document (the same 令和８年５月 edition) and
-matches it.
+Read from the archived copy on 2026-12-10; every quote checked against the live document, the same edition, on
+2026-12-12.
 
 - **[NTA-1]** 問1, the items of a qualified invoice.
   - Quote: 「① 適格請求書発行事業者の氏名又は名称及び登録番号 ② 課税資産の譲渡等を行った年月日 ③ 課税資産の譲渡等に係る資産又は役務の内容…④ 課税資産の譲渡等の税抜価額又は税込価額を税率ごとに区分して合計した金額及び適用税率 ⑤ 税率ごとに区分した消費税額等…⑥ 書類の交付を受ける事業者の氏名又は名称」
@@ -938,8 +938,8 @@ https://www.softbank.jp/business/service/other/energy/pdf/cidna-high-p-terms.pdf
   - Quote: 「料金の算定期間の使用電力量は、30分ごとの使用電力量を、料金の算定期間…において合計した値といたします。」
   - Reading: the billing period's energy is the sum of the half-hourly energy over the billing period.
 
-**Looop, 電気需給約款【関西電力管内・取次】** (high voltage; the file is dated 2019-06-01 and was not checked against
-current terms), https://looop-denki.com/high-v/contract/images/pdf/highv_yakkan_kansai_190601.pdf.
+**Looop, 電気需給約款【関西電力管内・取次】** (high voltage; the edition of 2019-06-01, not checked against later
+terms), https://looop-denki.com/high-v/contract/images/pdf/highv_yakkan_kansai_190601.pdf.
 
 - **[LP-4.4]** article 4(4).
   - Quote: 「消費税が課される金額及び消費税等相当額の単位はそれぞれ1円とし、その端数はそれぞれ切り捨てます。」
