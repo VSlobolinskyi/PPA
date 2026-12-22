@@ -5,8 +5,9 @@ The service runs on Azure at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**
 `/health`, `/robots.txt`, and, for the tenants `tenant-a` and `tenant-b`:
 
 - `/t/{key}/customers`, the tenant's customers;
-- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, each with its status (`draft`,
-  `issued` or `superseded`) and the invoice it corrects;
+- `/t/{key}/customers/{id}/invoices?month=yyyy-MM`, a customer's invoices of a month, in the order they were made, oldest
+  first, each with its status (`draft`, `issued` or `superseded`), its issue date once issued and the invoice it
+  corrects;
 - `/t/{key}/invoices/{id}`, an invoice with its lines, tax lines, approval and correction chain;
 - `/t/{key}/runs/{id}`, a settlement run's month totals per site and its surplus.
 

@@ -4,14 +4,10 @@ A multi-tenant corporate-PPA settlement service: it allocates a solar plant's ha
 sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
 public sources, with synthetic data; not a production billing system.
 
-Status: in progress: the domain rules, with the commands and the read routes, are in `SPEC.md`; the energy and money
-rules, draft invoices and their approval are built, and an issued month is corrected by a new invoice, numbered next,
-that restates it and leaves the issued one unchanged. The invoice routes answer the corrections:
-`GET /t/{key}/invoices/{id}` answers an invoice's status, `draft`, `issued` or `superseded` (an issued invoice that
-another issued invoice corrects); once issued, its issue date, the JST date of its approval, and the approval's who
-and when; and its chain, the invoice it corrects and the issued invoice that corrects it.
-`GET /t/{key}/customers/{id}/invoices?month=yyyy-MM` lists a month's chain in the order it was made, oldest first,
-each invoice with its status, its issue date once issued and the invoice it corrects.
+Status: complete. Every rule in `SPEC.md` is built, and each names the tests that check it, all of them in this
+repository. For each tenant, the service settles a month, drafts the invoice and issues it on approval. An issued
+invoice is corrected by a new one, which leaves the first unchanged. The results are read through a read-only API and a
+page in English and Japanese, both live.
 
 Live: the page, **https://ambitious-dune-0d7bcff00.6.azurestaticapps.net**, in English and Japanese, deployed from
 `main`. For each of two tenants, `tenant-a` and `tenant-b`, it shows the customers, a customer's invoices of a month,

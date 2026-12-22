@@ -374,10 +374,10 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   key, which is public in the URL, so a caller could walk through the keys. The numbers fit the service's own
   callers, each read one request: the deployment's smoke test of the live URL sends 4 data requests, none sent
   again, the page's smoke test 2, or 4 if both answer 503 at first, a release's read of both tenants' chains at most
-  20, and a person following the routes a few a minute. A lower limit would make that release read wait out a window; a higher one serves no reader better and lets one address spend more. Callers
-  behind one shared address, such as an office network or a mobile carrier, share its 30: a known cost. No queue,
-  because a queued request still reads the database later, so a queue delays the spend without bounding it, and
-  holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
+  20, and a person following the routes a few a minute. A lower limit would make that release read wait out a window; a
+  higher one serves no reader better and lets one address spend more. Callers behind one shared address, such as an
+  office network or a mobile carrier, share its 30: a known cost. No queue, because a queued request still reads the
+  database later, so a queue delays the spend without bounding it, and holds requests in the one small instance. A fixed window's cost is that one address can send up to 60 within
   seconds across the end of one window and the start of the next. The built-in limiter's refusal carries the window's
   whole length as its retry time [RUNTIME-FW], so `Retry-After` is 60. On the header: the trusted ranges are App
   Service's [APPSVC-NET], though ASP.NET Core's page has no fixed range for App Service and says not to guess
