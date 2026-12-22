@@ -2,6 +2,20 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v1.0.0 (2026-12-22)
+
+### Fixes
+
+- fix(web): name each customer's invoices link and fix the footer
+
+### Documentation
+
+- docs(docs): describe the finished service
+
+### CI
+
+- ci(ci): limit each job's minutes
+
 ## v0.7.0 (2026-12-22)
 
 ### Features
