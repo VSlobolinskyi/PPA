@@ -101,9 +101,13 @@
 }
 
 .page__footer {
-  @include type.type-style('helper-text-01');
   padding: $spacing-05 $spacing-07;
   color: $text-helper;
+}
+
+// Set on the paragraph itself: Carbon gives every `p` a type of its own, which one set on the footer does not reach.
+.page__footer > p {
+  @include type.type-style('helper-text-01');
 }
 
 // On a phone the screen keeps half the margin, so a table and a document have the room.

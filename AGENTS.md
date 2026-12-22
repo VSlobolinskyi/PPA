@@ -48,8 +48,8 @@ With `[QueryParam]` alone, a JSON body filled the property, on a GET too, whenev
 for it. The limited binder still reads both route values and the query string, so the attribute is what keeps the
 other one out: with no attribute, a route value alone filled a property meant for the query string, and where both
 carried a value under its name the query string's won (both under the default binder); with `[QueryParam]` under the
-limited binder, a route value alone left the property empty. That was measured by a probe on FastEndpoints 9.0.0, not
-kept as a test; the tests below hold its outcome.
+limited binder, a route value alone left the property empty (measured on FastEndpoints 9.0.0; the tests below hold
+the outcome).
 
 A missing or malformed value answers the pipeline's 400. A value that does not convert to its property's type (an id
 that is not a GUID) fails at binding; every other check is the request's FluentValidation validator, in the same file
@@ -142,9 +142,8 @@ views' screenshots are in `e2e/test-results/screenshots`, and a failed test's tr
 
 Every .NET test carries one xUnit trait `Kind`; `<kind>` above is its value, such as `unit` or `model-conformance`.
 The page's Vitest tests ("The page" above) and the end-to-end tests carry none.
-`CONTRIBUTING.md`, "Testing", lists the kinds, maps each to its name in `SPEC.md` section 10, and says which have
-tests today. `dotnet test` runs on VSTest here, so `--filter` takes VSTest's syntax (`Kind=unit`). The integration
-tests need Docker running.
+`CONTRIBUTING.md`, "Testing", lists the kinds and maps each to its name in `SPEC.md` section 10. `dotnet test` runs on
+VSTest here, so `--filter` takes VSTest's syntax (`Kind=unit`). The integration tests need Docker running.
 
 ### A migration
 

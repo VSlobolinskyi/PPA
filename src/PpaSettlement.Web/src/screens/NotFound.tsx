@@ -20,7 +20,10 @@ export function NotFoundNotice() {
   );
 }
 
-/** The screen for a path the page does not know. */
+/**
+ * The screen for a path the page does not know. A screen that turns not found after a read returns the `Page` with the
+ * notice itself, not this component: React then keeps the header it has, and a reader's focus in it.
+ */
 export function NotFoundScreen() {
   return (
     <Page>
