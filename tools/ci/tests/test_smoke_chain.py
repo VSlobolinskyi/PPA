@@ -197,9 +197,8 @@ class SmokeChainTests(unittest.TestCase):
         code, out, asked = self.walk(chain())
         self.assertEqual(code, 0, out)
         data = [p for p in asked if p.startswith("/t/")]
-        # The script's header states 4; SPEC.md's rule R5 counts at most 6 for it.
+        # The script's header and SPEC.md's rule R5 both count 4 for it.
         self.assertEqual(len(data), 4, data)
-        self.assertLessEqual(len(data), 6, data)
 
 
 if __name__ == "__main__":

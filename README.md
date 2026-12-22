@@ -22,8 +22,8 @@ the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a cus
 `/t/tenant-a/customers/{id}/invoices?month=2026-11`, an invoice's `/t/tenant-a/invoices/{id}` and its run's
 `/t/tenant-a/runs/{id}`, each id from the answer before; `/health` reads no database. Each client address may send
 the data routes 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5). The free database
-pauses when idle: observed after about 20 idle minutes, while its configured delay reads 60. A data request ends that
-pause. While the database resumes, a data route retries for at most 20 seconds, then answers 503 with
+pauses when idle: after about 20 idle minutes, measured on 2026-12-16, while its configured delay reads 60. A data
+request ends that pause. While the database resumes, a data route retries for at most 20 seconds, then answers 503 with
 `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute later answers 200. A different pause comes
 if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
 ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
@@ -76,8 +76,8 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
   own words: "Where the code and this document disagree, the code is wrong or this document changes: a change to
   section 2's record tables lands in one pull request with the EF Core model, since rule R3's test fails a pull
   request whose record tables and model differ, and with its migration, since the deployment applies the migration
-  and no test checks it yet; any other rule change lands first, in its own pull request, ahead of the code that
-  implements it."
+  and the integration tests fail when the model has changes no migration holds; any other rule change lands first, in
+  its own pull request, ahead of the code that implements it."
 
 ## Layout
 
@@ -170,7 +170,7 @@ pinned run (the seed job's full chain, its outputs pinned in a file); integratio
 isolation (the cross-tenant test); model conformance (`SPEC.md`'s records against the EF Core model). The CI test
 report counts passes per kind. The rule asks for anchors worked by hand from the cited source, never with the
 code's formula; one pinned run per tenant whose outputs change only in a pull request that says why; the records in
-`SPEC.md` checked against the EF Core model; and no test reaching live state. Today the tests are of all seven
+`SPEC.md` checked against the EF Core model; and no test reaching live state. The tests are of all seven
 kinds. The isolation test, `CrossTenantLeak`, sends each tenant's data routes and commands every customer, invoice,
 run, plant and site id of the other tenant on the seed job's whole chain, and expects the answers an id that does not
 exist gets, and no changed row. `CONTRIBUTING.md`, "Testing", maps each kind to its trait value.

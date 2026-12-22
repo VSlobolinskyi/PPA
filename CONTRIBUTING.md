@@ -2,7 +2,7 @@
 
 Claude Code agents write the code and the documents of this repository from the owner's decisions, and independent
 agent reviews judge each change. Commits end with the agent's `Co-Authored-By` trailer, a line of the form
-`Co-Authored-By: <the agent> <noreply@anthropic.com>`; today's, for example, reads
+`Co-Authored-By: <the agent> <noreply@anthropic.com>`; for example,
 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Branches
@@ -121,15 +121,15 @@ page's Vitest tests, in `src/PpaSettlement.Web`, and the end-to-end tests, Playw
 are outside section 10's kinds, which are the service's. The end-to-end tests need Docker running, as the integration
 tests do; `AGENTS.md`, "The end-to-end tests", has their commands.
 
-| Trait value (`Kind=`) | `SPEC.md` section 10 name | Tests today |
-|---|---|---|
-| `unit` | unit | yes |
-| `property` | property | yes |
-| `anchor` | anchor | yes |
-| `pinned-run` | pinned run | yes |
-| `integration` | integration | yes |
-| `isolation` | isolation | yes |
-| `model-conformance` | model conformance | yes |
+| Trait value (`Kind=`) | `SPEC.md` section 10 name |
+|---|---|
+| `unit` | unit |
+| `property` | property |
+| `anchor` | anchor |
+| `pinned-run` | pinned run |
+| `integration` | integration |
+| `isolation` | isolation |
+| `model-conformance` | model conformance |
 
 Run every test, or one kind, from the repository's root:
 
@@ -138,7 +138,7 @@ dotnet test PpaSettlement.slnx
 dotnet test PpaSettlement.slnx --filter Kind=<kind>
 ```
 
-The kinds with tests today:
+Each kind's command:
 
 ```sh
 dotnet test PpaSettlement.slnx --filter Kind=unit
@@ -156,14 +156,14 @@ tests' shared database with the values pinned in
 invoice's lines, tax lines and total. A failure names each value that differs and prints the values read. A pinned
 value is changed only in a pull request that says why the numbers moved.
 
-The filter of a kind with no tests yet runs none and exits 0. Integration and isolation tests start SQL Server in a
-container through Testcontainers, so Docker must be running for them. On CI the test job runs every test project and
-writes the passes and failures per kind to the job's summary.
+Integration, isolation and pinned-run tests start SQL Server in a container through Testcontainers, so Docker must be
+running for them. On CI the test job runs every test project and writes the passes and failures per kind to the job's
+summary.
 
 ## Third-party code
 
 Code this repository did not write (packages, GitHub Actions, container images, tools, and the agent tooling that works
-on it) is trusted by tier and pinned. The four exceptions today are named below: the SDK's roll-forward to later
+on it) is trusted by tier and pinned. The four exceptions are named below: the SDK's roll-forward to later
 patches; the `dotnet-ef` tool, which a local `dotnet tool restore` pins by version only (CI checks its hash); the
 Static Web Apps deploy action's container image, which the action pulls by a moving tag that its pinned SHA does not
 fix; and the end-to-end tests' browser, which `npx playwright install` downloads at the build the Playwright version
@@ -206,7 +206,7 @@ developer works in it, because each can run commands as soon as the repository i
 ### Pinned by hash
 
 NuGet packages, npm packages and GitHub Actions are pinned by hash; the `dotnet-ef` tool is checked by hash on CI
-only, named last. How this repository does it today:
+only, named last. How this repository does it:
 
 - **NuGet:** every package's version is exact (`[x.y.z]`) and set once in `Directory.Packages.props`. Each project
   commits its `packages.lock.json`, which records every package in the resolved graph with its content hash. CI
