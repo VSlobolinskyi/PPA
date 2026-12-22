@@ -418,6 +418,21 @@ tested `integration` branch promoted, or a hotfix, a fix branched from `main` an
    only at the image switch or the first request (step 8 or 9, "The cold start"), and no data route is called until
    the smoke test. The same deployment creates or updates the page's Static Web App and sets the app's
    `Cors__PageOrigin` from its host name; the step's outputs give the page's name and host name to steps 11 and 13.
+
+   The preview lists five resources as modified on every run, with no change made to the template. Its own note says
+   that the result "may contain false positive predictions (noise)". They are:
+
+   - the action group `ag-ppa-owner`: `emailAddress` of its receiver, since the preview shows the address, a secure
+     parameter, as the expression `parameters('alertEmail')` and not as its value;
+   - the Application Insights resource `appi-ppa`: `Flow_Type` and `Request_Source`;
+   - the vault's role assignment for the web app's identity: `principalId`, since the preview shows the new value as a
+     `reference()` to the web app and not as the id it resolves to;
+   - the web app `app-ppa-<suffix>`: `ftpsState`, `healthCheckPath`, `localMySqlEnabled`, `minTlsVersion` and
+     `netFrameworkVersion`, all under `siteConfig`;
+   - the page's Static Web App `stapp-ppa`: `branch`, `deploymentAuthPolicy`, `provider`, `repositoryUrl`,
+     `stableInboundIP` and `trafficSplitting`, six properties the template does not declare, listed as deleted.
+
+   Any other line marked create, modify or delete is a change to read.
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, then reads the database's snapshot settings, read-only, and prints them in one line:
    `Database <name>: is_read_committed_snapshot_on=<0 or 1>, snapshot_isolation_state=<0 to 3>`. The invoice routes
