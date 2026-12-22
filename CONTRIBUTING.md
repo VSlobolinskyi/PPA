@@ -97,7 +97,6 @@ is complete against `SPEC.md`.
   stable: their paths, their parameters, the fields of their answers and their status codes. A breaking change to any
   of them raises the major version. The page's look and texts, the database and the code's internal types are not part
   of the promise.
-
 - **Choosing the version:** since the previous release, any `feat` or breaking change raises the minor version while
   the major is 0 (from 1.0.0, a breaking change raises the major); otherwise `fix`, `perf` or `refactor` raise the
   patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release, except 1.0.0. That version is declared
