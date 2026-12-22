@@ -1,7 +1,8 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CustomerItem } from '../api/customers';
-import { answer, renderAt, showTestText } from '../test/page';
+import { languages, payloads } from '../i18n';
+import { answer, renderAt, showPayloads, showTestText } from '../test/page';
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -10,10 +11,11 @@ beforeEach(async () => {
   await showTestText();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  await showPayloads('en');
 });
 
 /** Lets the stubbed answers settle and React render them. */
@@ -55,12 +57,27 @@ describe('the customers screen', () => {
     fetchMock.mockResolvedValueOnce(answer(200, customers));
 
     renderAt('/t/tenant-a/customers');
-    const links = await screen.findAllByRole('link', { name: 'customers.invoicesLink' });
+    const links = await screen.findAllByRole('link', { name: /^customers\.invoicesLink / });
 
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/t/tenant-a/customers/6f1d1c52-0d36-4c1e-9a43-1b2a3c4d5e60/invoices?month=2026-11',
       '/t/tenant-a/customers/7a2e2d63-1e47-4d2f-8b54-2c3b4d5e6f71/invoices?month=2026-11',
     ]);
+  });
+
+  test.each(languages)("each link's name is its text, then its customer's name, in %s", async (language) => {
+    await showPayloads(language);
+    fetchMock.mockResolvedValueOnce(answer(200, customers));
+
+    renderAt('/t/tenant-a/customers');
+    await screen.findByRole('table', { name: payloads[language]['customers.title'] });
+
+    const linkText = payloads[language]['customers.invoicesLink'];
+    for (const { id, name } of customers) {
+      const link = screen.getByRole('link', { name: `${linkText} ${name}` });
+      expect(link.textContent).toBe(linkText);
+      expect(link.getAttribute('href')).toContain(id);
+    }
   });
 
   test.each([
@@ -97,6 +114,22 @@ describe('the customers screen', () => {
     const table = await screen.findByRole('table', { name: 'customers.title' });
 
     expect(within(table).getByText('customers.empty')).toBeTruthy();
+  });
+
+  test('a tenant the API does not know turns not found with the header kept, and the focus in it', async () => {
+    let send: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (send = resolve)));
+
+    renderAt('/t/tenant-z/customers');
+    const button = screen.getByRole('tab', { name: 'EN' });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    send(answer(404));
+    await screen.findByRole('heading', { level: 1, name: 'notFound.title' });
+
+    expect(button.isConnected).toBe(true);
+    expect(document.activeElement).toBe(button);
   });
 
   test('a path segment that cannot be a tenant key is not found, with no request', async () => {

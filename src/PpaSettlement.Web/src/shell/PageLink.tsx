@@ -5,6 +5,8 @@ import { Link } from 'react-router';
 export interface PageLinkProps {
   to: string;
   className?: string;
+  /** The ids of the elements that name the link, for a screen reader, where its own text is not enough. */
+  'aria-labelledby'?: string;
   /** The id of the element that describes the link, for a screen reader. */
   'aria-describedby'?: string;
   children: ReactNode;
