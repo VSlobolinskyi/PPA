@@ -90,12 +90,19 @@ committed to `main` itself; it merges as a merge commit, like any back-merge, ne
 
 ## Versions
 
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html), `0.y.z` until the service is feature-complete against
-`SPEC.md`.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html), `0.y.z` until the owner declares 1.0.0, when the service
+is complete against `SPEC.md`.
+
+- **What 1.0.0 promises:** the API's public read routes, those of `SPEC.md` section 2 ("The public deployment"), are
+  stable: their paths, their parameters, the fields of their answers and their status codes. A breaking change to any
+  of them raises the major version. The page's look and texts, the database and the code's internal types are not part
+  of the promise.
 
 - **Choosing the version:** since the previous release, any `feat` or breaking change raises the minor version while
   the major is 0 (from 1.0.0, a breaking change raises the major); otherwise `fix`, `perf` or `refactor` raise the
-  patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release.
+  patch. `docs`, `test`, `ci`, `build` and `chore` alone make no release, except 1.0.0. That version is declared
+  once, by the owner; the titles do not compute it, and it needs at least one work pull request since the previous
+  release, whatever its type. From then on the titles decide again.
 - **Release candidates:** the version is fixed before the first promotion of a release, by its `chore(release):
   prepare vX.Y.Z` pull request (see "Changelog"); that promotion is `rc.1`, each later promotion of the same version
   raises N by one, and a new version starts again at `rc.1`. A later promotion that carries a change raising the
