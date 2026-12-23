@@ -293,6 +293,10 @@ for (const walk of walks) {
         'href',
         `/t/${tenant}/invoices/${first.id}`,
       );
+      await expect(page.getByRole('link', { name: text('correction.fromInvoice') })).toHaveAttribute(
+        'href',
+        `/t/${tenant}/customers/${customer.id}/correction?month=2026-11`,
+      );
 
       // The six items of a qualified invoice (SPEC.md rule I2), and the invoice's own number, date and status.
       await expect(fact(text('invoices.number'))).toHaveText(invoice.number);

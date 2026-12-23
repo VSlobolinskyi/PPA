@@ -1,13 +1,23 @@
 import { BreadcrumbItem, Button } from '@carbon/react';
-import { ChevronLeft, ChevronRight } from '@carbon/react/icons';
+import { ArrowRight, ChevronLeft, ChevronRight } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router';
+import { findCorrection } from '../api/correction';
 import { isCustomerList } from '../api/customers';
 import { isCustomerInvoiceList, type CustomerInvoiceItem } from '../api/invoices';
 import { checkedRead } from '../api/shape';
 import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
-import { customersPath, invoicePath, isBillingMonth, isGuid, isTenantKey, monthInvoicesPath, stepMonth } from '../routes/paths';
+import {
+  correctionPath,
+  customersPath,
+  invoicePath,
+  isBillingMonth,
+  isGuid,
+  isTenantKey,
+  monthInvoicesPath,
+  stepMonth,
+} from '../routes/paths';
 import { openingMonth } from '../shell/constants';
 import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
@@ -62,7 +72,7 @@ function MonthInvoices({ tenant, customerId, month }: MonthInvoicesProps) {
       <h1 className="page__title">{title}</h1>
       <MonthStepper month={month} />
       <ReadStates read={read}>
-        {(invoices) => <InvoicesTable tenant={tenant} month={month} invoices={invoices} />}
+        {(invoices) => <InvoicesTable tenant={tenant} customerId={customerId} month={month} invoices={invoices} />}
       </ReadStates>
     </Page>
   );
@@ -107,12 +117,13 @@ type InvoiceColumn = 'number' | 'status' | 'issueDate' | 'chain' | 'total';
 
 interface InvoicesTableProps {
   tenant: string;
+  customerId: string;
   month: string;
   invoices: CustomerInvoiceItem[];
 }
 
 /** The month's invoices, in the API's order. */
-function InvoicesTable({ tenant, month, invoices }: InvoicesTableProps) {
+function InvoicesTable({ tenant, customerId, month, invoices }: InvoicesTableProps) {
   const { t } = useTranslation();
   const format = useFormats();
 
@@ -155,6 +166,12 @@ function InvoicesTable({ tenant, month, invoices }: InvoicesTableProps) {
           {t('invoices.title')}
         </h2>
         <p className="invoices__note">{t('invoices.howCorrectionsWork')}</p>
+        {findCorrection(invoices).kind === 'found' && (
+          <PageLink to={correctionPath(tenant, customerId, month)} className="page__link invoices__correction">
+            <span>{t('correction.fromMonth')}</span>
+            <ArrowRight aria-hidden="true" />
+          </PageLink>
+        )}
       </div>
     </PageTable>
   );
