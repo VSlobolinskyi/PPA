@@ -15,28 +15,27 @@ documents from the owner's decisions ("How it is built", below).
 
 ## The live demo and its API
 
-The demo shows, for each of two retailers, the tenants `tenant-a` and `tenant-b`: the customers, a customer's invoices
-of a month, an invoice, what a correction changed, and the settlement run an invoice prices. The four pages in front of
-it take their figures from files built into the site, so they are whole while the API or its database is not answering.
+There are two retailers, each a tenant: `tenant-a` and `tenant-b`. For each, the demo opens on its customers (a customer
+is the buyer above), then a customer's invoices of a month, what a correction changed, an invoice, and the settlement
+run behind it: one calculation of a customer's month from its meter readings. For each retailer, the database holds
+November 2026's invoice, the correction that replaced it, and the run behind each. The first invoice's content is as
+it was issued; only its status now reads superseded.
 
-The API answers at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, read-only. The site and the API are deployed
-from `main`. The database holds the seed's chain for each tenant: November 2026's invoice, issued and then superseded
-by its issued correction, with the run each one prices. The API's routes walk it, each id from the answer before:
+The API is at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` like the site. Its routes answer
+GET with JSON and need no key. Each id comes from the answer before, and `tenant-b` works the same way:
 
 - `/t/tenant-a/customers`
 - `/t/tenant-a/customers/{id}/invoices?month=2026-11`
 - `/t/tenant-a/invoices/{id}`
 - `/t/tenant-a/runs/{id}`
 
-`/health` reads no database. Each client address may send the data routes, those under `/t/`, 30 requests in each 60
-seconds; past that they answer 429 (`SPEC.md` rule R5).
+Each client address may send these 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5).
 
-The free database pauses when idle: after about 20 idle minutes, measured on 2026-12-16, while its configured delay
-reads 60. A data request ends that pause, and a visit that opens on one of the four pages sends one, so the demo is
-waking before the reader opens it. While the database resumes, a data route retries for at most 20 seconds, then
-answers 503 with `Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute later answers 200. A
-different pause comes if the month's free allowance runs out: the database then stays paused until the next calendar
-month, no request ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
+The free database pauses after about 20 idle minutes, and the next request to these routes wakes it, in about a minute.
+Until then they answer 503 with `Retry-After: 30`, each after trying for up to 20 seconds (rule R4), so a caller who
+waits as told may need a second try; the demo's screens wait and send again by themselves. A visit that opens on one of
+the four pages sends such a request only to wake the database for the demo: the pages' own figures are built into the
+site. If the month's free allowance runs out, the 503 lasts until next month (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 
