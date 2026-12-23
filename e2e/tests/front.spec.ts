@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { expect, pageText, test } from '../fixtures.ts';
+import { expect, pageText, test, wakeUrl } from '../fixtures.ts';
 import { apiOrigin, pageOrigin } from '../run.ts';
 
 // The site's own pages, which show the demo without asking for it: each opens whole while the API cannot be reached,
-// and sends no request anywhere but to its own host. In both languages, 1280 pixels wide and then 360.
+// and sends no request anywhere but to its own host, save the visit's one read that wakes the database. In both
+// languages, 1280 pixels wide and then 360.
 
 type Text = (key: string) => string;
 
@@ -63,7 +64,8 @@ const pages = [
 ];
 
 for (const { name, path, expectPage } of pages) {
-  test(`${name} is whole with the API out of reach, in both languages and on a phone`, async ({ page }) => {
+  test(`${name} is whole with the API out of reach, in both languages and on a phone`, async ({ page, paceApi }) => {
+    await paceApi(1); // An aborted read is counted too.
     const sent = await blockApi(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(path);
@@ -81,11 +83,12 @@ for (const { name, path, expectPage } of pages) {
       });
     }
 
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([wakeUrl]);
   });
 }
 
-test('Features opened from the foot of Home starts at its top', async ({ page }) => {
+test('Features opened from the foot of Home starts at its top', async ({ page, paceApi }) => {
+  await paceApi(1);
   await blockApi(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

@@ -162,6 +162,7 @@ for (const walk of walks) {
   test(`${tenant}'s chain in ${language}, from its customers to a run and back`, async ({
     page,
     apiRequests,
+    openSite,
     paceApi,
   }) => {
     // Two languages' walks share the run's request limit, so the second may wait for its share, step by step.
@@ -237,7 +238,7 @@ for (const walk of walks) {
     };
 
     await test.step(`customers in ${language}`, async () => {
-      await page.goto('/');
+      await openSite('/');
       if (language === 'ja') {
         await page.getByRole('tab', { name: '日本語' }).click();
       }
@@ -375,8 +376,8 @@ for (const walk of walks) {
       await expectNovember();
     });
 
-    // One read per view: the customers; the month with its customer's name; October and back; the invoice; the run
+    // Home's, which wakes the database, then one read per view: the customers; the month with its customer's name; October and back; the invoice; the run
     // with its customer's name; and the month again.
-    expect(await apiRequests.sent()).toHaveLength(10);
+    expect(await apiRequests.sent()).toHaveLength(11);
   });
 }

@@ -1,12 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test as base, type Request } from '@playwright/test';
+import { expect, test as base, type Request } from '@playwright/test';
 import { apiOrigin, outputFolder, requestRecord, root, windowMilliseconds, type ApiRequest } from './run.ts';
 
-export { expect } from '@playwright/test';
+export { expect };
 
 /** The most data requests the specs send in one window: under rule R5's 30, with room for a page that sends again. */
 const pacedRequests = 25;
+
+/** The read one of the site's own pages sends, once a visit, to wake the database: tenant-a's customers. */
+export const wakeUrl = `${apiOrigin}/t/tenant-a/customers`;
 
 export interface ApiRequests {
   /** The data requests this test's pages have sent that the API answered, in the order they were sent. */
@@ -18,6 +21,8 @@ interface Fixtures {
   apiRequests: ApiRequests;
   /** Waits until `count` more data requests keep the last 60 seconds' within the pace. Call it before sending them. */
   paceApi: (count: number) => Promise<void>;
+  /** Opens one of the site's own pages as a visit's first, and waits for the API's answer to the read that wakes it. */
+  openSite: (path: string) => Promise<void>;
 }
 
 /** Whether the request is one of the API's data routes, which SPEC.md's rule R5 limits; /health is not. */
@@ -119,6 +124,15 @@ export const test = base.extend<Fixtures>({
       const wait = Math.max(0, recent[excess - 1]! + windowMilliseconds - Date.now()) + 100;
       testInfo.setTimeout(testInfo.timeout + wait);
       await new Promise((resolve) => setTimeout(resolve, wait));
+    });
+  },
+
+  openSite: async ({ page, paceApi }, use) => {
+    await use(async (path) => {
+      await paceApi(1);
+      const answer = page.waitForResponse(wakeUrl);
+      await page.goto(path);
+      expect((await answer).status()).toBe(200);
     });
   },
 });

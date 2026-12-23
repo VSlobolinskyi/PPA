@@ -63,8 +63,8 @@ async function expectHome(page: Page, text: (key: string) => string) {
 
 const chooseJapanese = (page: Page) => page.getByRole('tab', { name: '日本語' }).click();
 
-test('Home shows the product and both retailers, in English and in Japanese', async ({ page }) => {
-  await page.goto('/');
+test('Home shows the product and both retailers, in English and in Japanese', async ({ page, openSite }) => {
+  await openSite('/');
   await expectHome(page, en);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
@@ -73,8 +73,8 @@ test('Home shows the product and both retailers, in English and in Japanese', as
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 });
 
-test('the language chosen holds across a reload', async ({ page }) => {
-  await page.goto('/');
+test('the language chosen holds across a reload', async ({ page, openSite }) => {
+  await openSite('/');
   await chooseJapanese(page);
   await expectHome(page, ja);
 
@@ -93,9 +93,10 @@ async function expectTheme(page: Page, theme: 'light' | 'dark') {
 
 test('the theme is the system’s until the reader presses the switch, whose choice holds across a reload', async ({
   page,
+  openSite,
 }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/');
+  await openSite('/');
   await expectTheme(page, 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expectTheme(page, 'light');
@@ -117,9 +118,9 @@ for (const tenant of tenants) {
   });
 }
 
-test('on a phone the pages fold into a menu, which Escape closes and a followed link too', async ({ page }) => {
+test('on a phone the pages fold into a menu, which Escape closes and a followed link too', async ({ page, openSite }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await openSite('/');
   const banner = page.getByRole('banner');
   const about = banner.getByRole('link', { name: en('shell.nav.about') });
   const menu = banner.getByRole('button', { name: en('shell.menu.open') });
