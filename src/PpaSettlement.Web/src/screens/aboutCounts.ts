@@ -4,14 +4,14 @@
  * and pinned-run kinds are taken together, the page's from `web`, and the browser's from `e2e`. The rules are SPEC.md's.
  */
 export const counts = {
-  version: 'v1.0.0',
+  version: 'v1.1.0',
   service: {
     integration: 207,
     unit: 79,
     generated: 19,
-    worked: 8,
+    worked: 10,
   },
-  page: 216,
-  browser: 13,
+  page: 404,
+  browser: 28,
   rules: 29,
 };
