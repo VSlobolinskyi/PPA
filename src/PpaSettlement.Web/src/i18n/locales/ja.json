@@ -99,7 +99,7 @@
   "features.qualified.totals": "税率ごとに区分した合計金額と適用税率",
   "features.qualified.tax": "税率ごとに区分した消費税額等",
   "features.qualified.buyer": "交付を受ける事業者の名称",
-  "features.qualified.hint": "国税庁が示す6つの記載事項です。1つでも欠けていれば、請求書は発行できません。",
+  "features.qualified.hint": "国税庁が示す6つの記載事項です。発行済みの請求書には、6つすべてが記載されています。",
   "features.separate.title": "小売電気事業者ごとに、データを分離",
   "features.separate.body": "複数の小売電気事業者が同じサービスを利用しますが、ほかの事業者の記録を見ることはできません。2つの事業者にまたがる記録は、データベースが登録を拒否します。",
   "features.separate.records": "需要家、計量器、請求書",

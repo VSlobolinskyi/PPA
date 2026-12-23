@@ -6,6 +6,7 @@ import { InvoiceScreen } from '../screens/InvoiceScreen';
 import { MonthInvoicesScreen } from '../screens/MonthInvoicesScreen';
 import { NotFoundScreen } from '../screens/NotFound';
 import { RunScreen } from '../screens/RunScreen';
+import { useScrollToTop } from './useScrollToTop';
 
 /** `/t/:tenant` has no screen of its own: it shows the tenant's customers. */
 function TenantHome() {
@@ -18,6 +19,7 @@ function TenantHome() {
  * reads the same in either language.
  */
 export function AppRoutes() {
+  useScrollToTop();
   return (
     <Routes>
       <Route path="/" element={<HomeScreen />} />

@@ -84,3 +84,19 @@ for (const { name, path, expectPage } of pages) {
     expect(sent).toEqual([]);
   });
 }
+
+test('Features opened from the foot of Home starts at its top', async ({ page }) => {
+  await blockApi(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(pageText('en')('home.title'));
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+
+  // Sent to the link itself: a click by position would first scroll up to the header.
+  const link = page.getByRole('banner').getByRole('link', { name: pageText('en')('shell.nav.features') });
+  await link.dispatchEvent('click');
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(pageText('en')('features.title'));
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

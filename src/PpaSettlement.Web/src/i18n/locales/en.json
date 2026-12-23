@@ -99,7 +99,7 @@
   "features.qualified.totals": "Total for each tax rate",
   "features.qualified.tax": "Consumption tax for each rate",
   "features.qualified.buyer": "Buyer's name",
-  "features.qualified.hint": "The six items the National Tax Agency lists. An invoice missing one can't be issued.",
+  "features.qualified.hint": "The six items the National Tax Agency lists. Every issued invoice carries all six.",
   "features.separate.title": "Many retailers, kept apart",
   "features.separate.body": "Several retailers run on one service and never see each other's records. The database itself refuses a record that mixes two of them.",
   "features.separate.records": "Its customers, meters and invoices",
