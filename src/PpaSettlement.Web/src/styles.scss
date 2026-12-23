@@ -4,11 +4,12 @@
 @use '@carbon/react' with (
   $font-path: '@ibm/plex'
 );
-@use '@carbon/react/scss/colors';
 @use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/type';
+@use './energy';
+@use './frame';
 
 // The page fills the window, its footer at the bottom.
 .page {
@@ -407,6 +408,7 @@
 }
 
 .invoice__due {
+  --#{$prefix}-layer: var(--page-panel-inset);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -541,19 +543,6 @@
   }
 }
 
-// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes.
-.run {
-  --run-ppa: #{colors.$blue-60};
-  --run-topup: #{colors.$gray-40};
-  --run-surplus: #{colors.$blue-20};
-}
-
-.#{$prefix}--g100 .run {
-  --run-ppa: #{colors.$blue-50};
-  --run-topup: #{colors.$gray-60};
-  --run-surplus: #{colors.$blue-80};
-}
-
 .run__breadcrumb {
   overflow-wrap: anywhere;
 }
@@ -621,15 +610,15 @@
 }
 
 .run__swatch--ppa {
-  background: var(--run-ppa);
+  background: var(--energy-solar);
 }
 
 .run__swatch--topup {
-  background: var(--run-topup);
+  background: var(--energy-top-up);
 }
 
 .run__swatch--surplus {
-  background: var(--run-surplus);
+  background: var(--energy-surplus);
 }
 
 .run__bar {
@@ -638,20 +627,27 @@
   inline-size: 100%;
 }
 
+// A gap of the panel's ground between a bar's parts, so they are told apart by more than their colours.
+.run__bar rect {
+  stroke: var(--page-panel);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
 .run__part--track {
-  fill: $layer-02;
+  fill: $layer-accent-01;
 }
 
 .run__part--ppa {
-  fill: var(--run-ppa);
+  fill: var(--energy-solar);
 }
 
 .run__part--topup {
-  fill: var(--run-topup);
+  fill: var(--energy-top-up);
 }
 
 .run__part--surplus {
-  fill: var(--run-surplus);
+  fill: var(--energy-surplus);
 }
 
 .run__sites-head {

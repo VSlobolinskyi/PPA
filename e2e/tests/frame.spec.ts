@@ -83,7 +83,7 @@ test('the language chosen holds across a reload', async ({ page }) => {
 });
 
 /** The ground of each theme, as Carbon sets it. */
-const grounds = { light: 'rgb(244, 244, 244)', dark: 'rgb(22, 22, 22)' };
+const grounds = { light: 'rgb(255, 255, 255)', dark: 'rgb(22, 22, 22)' };
 
 /** Asserts the theme on screen: the page's own ground, and the scheme the browser's scroll bars follow. */
 async function expectTheme(page: Page, theme: 'light' | 'dark') {

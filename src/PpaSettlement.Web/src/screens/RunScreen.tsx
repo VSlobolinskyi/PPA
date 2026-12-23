@@ -86,7 +86,7 @@ function RunFigures({ tenant, run }: { tenant: string; run: RunItem }) {
         <EnergyTile label={t('run.surplus')} wh={run.surplusWh} />
       </div>
 
-      <Tile className="run__split">
+      <Tile className="page__panel run__split">
         <Legend
           parts={[
             { kind: 'ppa', label: t('run.allocated') },
@@ -207,29 +207,31 @@ function SitesTable({ sites }: { sites: RunSiteItem[] }) {
   );
 
   return (
-    <PageTable
-      labelledBy="run-sites"
-      className="run__sites"
-      columns={[
-        { key: 'site', header: t('invoice.site'), className: 'page__whole' },
-        { key: 'consumption', header: t('run.consumption'), className: 'page__figure' },
-        { key: 'ppaShare', header: t('run.ppaShare'), className: 'page__figure' },
-        { key: 'topUp', header: t('run.topUp'), className: 'page__figure' },
-        { key: 'bar', header: t('run.siteBar'), headerHidden: true, className: 'run__bar-cell' },
-      ]}
-      rows={rows}
-    >
-      <div className="run__sites-head">
-        <h2 id="run-sites" className="run__sites-title">
-          {t('run.bySite')}
-        </h2>
-        <Legend
-          parts={[
-            { kind: 'ppa', label: t('invoice.kindPpa') },
-            { kind: 'topup', label: t('invoice.kindTopUp') },
-          ]}
-        />
-      </div>
-    </PageTable>
+    <div className="page__panel">
+      <PageTable
+        labelledBy="run-sites"
+        className="run__sites"
+        columns={[
+          { key: 'site', header: t('invoice.site'), className: 'page__whole' },
+          { key: 'consumption', header: t('run.consumption'), className: 'page__figure' },
+          { key: 'ppaShare', header: t('run.ppaShare'), className: 'page__figure' },
+          { key: 'topUp', header: t('run.topUp'), className: 'page__figure' },
+          { key: 'bar', header: t('run.siteBar'), headerHidden: true, className: 'run__bar-cell' },
+        ]}
+        rows={rows}
+      >
+        <div className="run__sites-head">
+          <h2 id="run-sites" className="run__sites-title">
+            {t('run.bySite')}
+          </h2>
+          <Legend
+            parts={[
+              { kind: 'ppa', label: t('invoice.kindPpa') },
+              { kind: 'topup', label: t('invoice.kindTopUp') },
+            ]}
+          />
+        </div>
+      </PageTable>
+    </div>
   );
 }

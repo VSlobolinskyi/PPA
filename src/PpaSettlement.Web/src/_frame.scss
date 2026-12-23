@@ -1,0 +1,22 @@
+// Every screen's frame.
+@use '@carbon/react/scss/config' as *;
+@use '@carbon/react/scss/theme' as *;
+
+// A panel: the page's own ground in light and a step above it in dark, inside a thin line. What it holds takes the
+// panel's ground as its layer, so a table in it is not grey on white. A chart and its legend always stand on one.
+.page {
+  --page-panel: #{$background};
+  // The ground of a part set off inside a panel.
+  --page-panel-inset: #{$layer-01};
+}
+
+.page.#{$prefix}--g100 {
+  --page-panel: #{$layer-01};
+  --page-panel-inset: #{$layer-02};
+}
+
+.page__panel {
+  --#{$prefix}-layer: var(--page-panel);
+  border: 1px solid $border-subtle;
+  background-color: var(--page-panel);
+}

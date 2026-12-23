@@ -1,4 +1,4 @@
-import { Breadcrumb, BreadcrumbItem, Callout, Layer, Tile } from '@carbon/react';
+import { Breadcrumb, BreadcrumbItem, Callout, Tile } from '@carbon/react';
 import { ArrowLeft, ArrowRight } from '@carbon/react/icons';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -135,7 +135,7 @@ function InvoiceDocument({ tenant, invoice }: { tenant: string; invoice: Invoice
   const format = useFormats();
 
   return (
-    <Tile className="invoice">
+    <Tile className="page__panel invoice">
       <header className="invoice__head">
         <div>
           <p className="invoice__label">{t('invoice.qualified')}</p>
@@ -171,12 +171,10 @@ function InvoiceDocument({ tenant, invoice }: { tenant: string; invoice: Invoice
         </section>
       </div>
 
-      <Layer>
-        <Tile className="invoice__due">
-          <p className="invoice__due-label">{t('invoice.amountDue')}</p>
-          <p className="invoice__due-amount">{format.yen(invoice.totalYen)}</p>
-        </Tile>
-      </Layer>
+      <Tile className="invoice__due">
+        <p className="invoice__due-label">{t('invoice.amountDue')}</p>
+        <p className="invoice__due-amount">{format.yen(invoice.totalYen)}</p>
+      </Tile>
 
       <h2 id="invoice-lines" className="cds--visually-hidden">
         {t('invoice.lines')}
