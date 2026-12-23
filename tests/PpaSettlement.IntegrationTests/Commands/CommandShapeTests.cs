@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using PpaSettlement.Core;
 using PpaSettlement.Data.Commands;
 using PpaSettlement.Data.Entities;
 using PpaSettlement.Data.Resilience;
@@ -393,6 +394,25 @@ public sealed class CommandShapeTests(SqlServerFixture sql)
         context.SettlementRuns.Add(run);
         await context.SaveChangesAsync(cancel);
         context.Invoices.Add(invoice);
+        await context.SaveChangesAsync(cancel);
+        // A line and its rate's tax line, which the approval asks of a draft (rule I2).
+        context.InvoiceLines.Add(new InvoiceLine
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant.Id,
+            InvoiceId = invoice.Id,
+            SiteId = tenant.Site,
+            Kind = LineKind.Ppa,
+            Description = "Electricity (synthetic)",
+            TaxRatePercent = 10,
+        });
+        context.InvoiceTaxLines.Add(new InvoiceTaxLine
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant.Id,
+            InvoiceId = invoice.Id,
+            TaxRatePercent = 10,
+        });
         await context.SaveChangesAsync(cancel);
         return (run.Id, invoice.Id);
     }

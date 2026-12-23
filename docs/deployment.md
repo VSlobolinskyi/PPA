@@ -444,8 +444,8 @@ tested `integration` branch promoted, or a hotfix, a fix branched from `main` an
 6. Opens the database's firewall to the runner's address for the run, and waits for the database to answer.
 7. Applies the migrations, then reads the database's snapshot settings, read-only, and prints them in one line:
    `Database <name>: is_read_committed_snapshot_on=<0 or 1>, snapshot_isolation_state=<0 to 3>`. The invoice routes
-   read in one statement under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by default, and the commands
-   read at SNAPSHOT, which `snapshot_isolation_state` 1 allows (a migration sets it). A value other than 1 and 1, or a
+   and the approval read an invoice in one statement under READ_COMMITTED_SNAPSHOT, which Azure SQL Database has on by
+   default, and the settlement and invoicing commands read at SNAPSHOT, which `snapshot_isolation_state` 1 allows (a migration sets it). A value other than 1 and 1, or a
    read that fails, prints a warning and the deploy goes on: changing the setting is the owner's call. Then it makes
    the web app's managed identity a database user with read and write only, and runs the seed job. On an empty
    database the seed writes the reference data once, then each tenant's chain through the four commands, the reading,
