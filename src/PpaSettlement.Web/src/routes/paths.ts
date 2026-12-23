@@ -1,3 +1,5 @@
+import type { Key } from '../i18n/keys';
+
 /**
  * What the parts of a path must look like, and the paths the screens link to and read. A part that fails its check
  * names nothing the API could know, so the screen shows not found and sends no request.
@@ -31,9 +33,33 @@ export function customersPath(tenant: string): string {
   return `/t/${tenant}/customers`;
 }
 
+/** Where the demo opens: the first retailer's customers. */
+export const demoPath = customersPath('tenant-a');
+
+/** The site's own pages, in the header's order. */
+export const sitePages: readonly { path: string; name: Key }[] = [
+  { path: '/', name: 'shell.nav.home' },
+  { path: '/features', name: 'shell.nav.features' },
+  { path: '/how-it-works', name: 'shell.nav.how' },
+  { path: '/about', name: 'shell.nav.about' },
+];
+
 /** A customer's invoices of one billing month. The API's own route reads the same, so this is also the read's path. */
 export function monthInvoicesPath(tenant: string, customerId: string, month: string): string {
   return `/t/${tenant}/customers/${customerId}/invoices?month=${month}`;
+}
+
+/**
+ * The way to a customer's current invoice of a month, for a link that does not know its id. A screen of the page's own,
+ * which goes on to the invoice: the API has no such route.
+ */
+export function currentInvoicePath(tenant: string, customerId: string, month: string): string {
+  return `/t/${tenant}/customers/${customerId}/current-invoice?month=${month}`;
+}
+
+/** What the correction of a customer's billing month changed. A screen of the page's own: the API has no such route. */
+export function correctionPath(tenant: string, customerId: string, month: string): string {
+  return `/t/${tenant}/customers/${customerId}/correction?month=${month}`;
 }
 
 /** One invoice. The API's own route reads the same, so this is also the read's path. */

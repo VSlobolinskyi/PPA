@@ -32,7 +32,7 @@ export async function showPayloads(language: Language): Promise<void> {
 }
 
 /** Shows the path and the query string the router is at, so a test can see where a link or a redirect went. */
-function PathProbe() {
+export function PathProbe() {
   const { pathname, search } = useLocation();
   return (
     <>

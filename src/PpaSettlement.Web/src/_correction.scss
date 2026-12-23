@@ -1,0 +1,154 @@
+// The screen that sets an invoice beside its correction.
+@use '@carbon/react/scss/colors';
+@use '@carbon/react/scss/config' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+
+// The ground of a changed row. No Carbon token is a tint this light in both themes.
+.page {
+  --correction-changed: #{colors.$blue-10};
+}
+
+.page.#{$prefix}--g100 {
+  --correction-changed: #1c2b4a;
+}
+
+.correction__breadcrumb {
+  overflow-wrap: anywhere;
+}
+
+.correction__lead {
+  max-width: 45rem;
+  color: $text-secondary;
+  font-size: 1.1875rem;
+  line-height: 1.55;
+  margin-block-end: $spacing-06;
+}
+
+// The two totals, then their difference at the right; on a phone each goes to its own line as the width asks.
+.correction__totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-05 $spacing-06;
+  margin-block-end: $spacing-06;
+}
+
+.correction__invoice {
+  display: grid;
+  gap: $spacing-02;
+  justify-items: start;
+}
+
+.correction__total {
+  font-size: 2.25rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 300;
+  line-height: 1.2;
+}
+
+.correction__total--old {
+  color: $text-secondary;
+  text-decoration-thickness: 1px;
+}
+
+.correction__arrow {
+  color: $icon-secondary;
+}
+
+.correction__difference {
+  display: grid;
+  border-inline-start: 1px solid $border-subtle;
+  gap: $spacing-02;
+  margin-inline-start: auto;
+  padding-inline-start: 1.75rem;
+}
+
+.correction__label {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+}
+
+.correction__panel {
+  padding: $spacing-06;
+}
+
+.correction__lines {
+  min-width: 42rem;
+}
+
+// Carbon styles a table's head and body, not its foot.
+.correction__lines tfoot th,
+.correction__lines tfoot td {
+  @include type.type-style('body-compact-01');
+  border-block-end: 1px solid $border-subtle;
+  background: none; // Carbon gives every `th` the head's grey.
+  color: $text-primary;
+  padding: $spacing-04 $spacing-05;
+  text-align: start;
+}
+
+.correction__lines tfoot td.page__figure {
+  text-align: end;
+}
+
+.correction__lines tfoot .correction__sum th,
+.correction__lines tfoot .correction__sum td {
+  @include type.type-style('heading-compact-02');
+}
+
+// A changed row is told by more than its ground: a bar at its edge, which stays where a reader's own colours replace the
+// page's, and its change in bold.
+.correction__lines.#{$prefix}--data-table .correction__changed > * {
+  background-color: var(--correction-changed);
+  color: $text-primary;
+}
+
+.correction__lines.#{$prefix}--data-table .correction__changed > :first-child {
+  border-inline-start: 4px solid $border-interactive;
+  padding-inline-start: calc(#{$spacing-05} - 2px); // Half of the bar lies outside the table's collapsed edge.
+}
+
+.correction__lines .correction__changed .correction__change {
+  font-weight: 600;
+}
+
+.correction__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-04;
+  margin-block-start: $spacing-07;
+}
+
+// Carbon's button keeps room at its right for an icon, which these have not.
+.correction__actions .#{$prefix}--btn {
+  padding-inline-end: $spacing-05;
+}
+
+@media (max-width: 41.98rem) {
+  .correction__lead {
+    font-size: 1.0625rem;
+  }
+
+  .correction__total {
+    font-size: 1.625rem;
+  }
+
+  .correction__totals {
+    column-gap: $spacing-03;
+  }
+
+  .correction__difference {
+    flex-basis: 100%;
+    border-inline-start: 0;
+    border-block-start: 1px solid $border-subtle;
+    margin-inline-start: 0;
+    padding-block-start: $spacing-05;
+    padding-inline-start: 0;
+  }
+
+  .correction__panel {
+    padding: $spacing-05;
+  }
+}

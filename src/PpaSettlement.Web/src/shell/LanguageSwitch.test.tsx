@@ -64,7 +64,7 @@ describe('the language switch', () => {
     renderAt('/');
     await choose('日本語');
 
-    expect(screen.getByRole('heading', { level: 1, name: 'start.title (ja)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'home.title (ja)' })).toBeTruthy();
     expect(within(screen.getByRole('banner')).getByRole('link', { name: 'PPA settlement' })).toBeTruthy();
   });
 
@@ -87,7 +87,7 @@ describe('the language switch', () => {
     await choose('日本語');
 
     expect(i18n.language).toBe('ja');
-    expect(screen.getByRole('heading', { level: 1, name: 'start.title (ja)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'home.title (ja)' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('ja');
   });
 });

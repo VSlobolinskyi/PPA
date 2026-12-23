@@ -57,6 +57,22 @@ describe('useApiRead', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  test('a null path sends nothing and is loading, until it names something to read', async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, customers));
+
+    const { result, rerender } = renderHook(({ read }) => useApiRead<CustomerItem[]>(read), {
+      initialProps: { read: null as string | null },
+    });
+    await advance(60_000);
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender({ read: path });
+    await advance(0);
+    expect(result.current.state).toEqual({ kind: 'ok', body: customers });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   test('a 503 with Retry-After 30 gives waking, waits 30 seconds, sends again by itself, then shows the 200', async () => {
     fetchMock
       .mockResolvedValueOnce(answer(503, { title: 'The database is unavailable' }, { 'Retry-After': '30' }))

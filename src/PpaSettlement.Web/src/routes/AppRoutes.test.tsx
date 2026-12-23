@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { currentPath, renderAt, showTestText } from '../test/page';
 
@@ -32,7 +32,7 @@ describe('the routes', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'notFound.title' })).toBeTruthy();
       expect(screen.getByText('notFound.body')).toBeTruthy();
       expect(screen.getByRole('link', { name: 'notFound.back' }).getAttribute('href')).toBe('/');
-      expect(within(screen.getByRole('banner')).queryByText('shell.tenantTag')).toBeNull();
+      expect(screen.queryByRole('navigation', { name: 'customers.breadcrumb' })).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
