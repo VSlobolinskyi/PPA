@@ -6,6 +6,8 @@ export interface Formats {
   count(value: number): string;
   /** Whole yen, such as an invoice's total. */
   yen(amount: number): string;
+  /** By how many whole yen something moved: with a plus or a true minus sign (U+2212), and no sign on 0. */
+  yenChange(amount: number): string;
   /**
    * A price in yen for one kWh, with 2 decimals, or up to the 4 a price can hold (SPEC.md section 2): never rounded, so
    * a reader can work out a line's amount from it (rule M1).
@@ -31,6 +33,7 @@ function formatsOf(language: Language): Formats {
   const locale = locales[language];
   const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const yen = new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY' });
+  const yenChange = new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY', signDisplay: 'exceptZero' });
   const unitPrice = new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'JPY',
@@ -58,6 +61,8 @@ function formatsOf(language: Language): Formats {
   return {
     count: (value) => count.format(value),
     yen: (amount) => yen.format(amount),
+    // Intl writes the minus sign as a hyphen.
+    yenChange: (amount) => yenChange.format(amount).replace('-', '\u2212'),
     unitPrice: (yenPerKwh) => unitPrice.format(yenPerKwh),
     kwh: (wh) => kwh.format(wh / 1000),
     taxRate: (value) => percent.format(value / 100),

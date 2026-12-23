@@ -8,7 +8,7 @@ import { checkedRead } from '../api/shape';
 import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
 import type { Key } from '../i18n/keys';
-import { invoicePath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
+import { correctionPath, invoicePath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
 import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
@@ -66,12 +66,23 @@ function TenantInvoice({ tenant, invoiceId }: { tenant: string; invoiceId: strin
 
 /**
  * Where the invoice stands in its correction chain (SPEC.md I5): what it corrects, and what supersedes it. An invoice
- * in the middle of a chain shows both.
+ * in the middle of a chain shows both. The current correction, and a superseded invoice, lead to the month's comparison
+ * too; a draft does not, since it has replaced nothing yet.
  */
 function ChainNotices({ tenant, invoice }: { tenant: string; invoice: InvoiceItem }) {
   const { t } = useTranslation();
   const correctionTitle = useId();
   const supersededTitle = useId();
+  const compare = (describedBy: string) => (
+    <PageLink
+      to={correctionPath(tenant, invoice.customerId, invoice.billingMonth)}
+      className="page__link"
+      aria-describedby={describedBy}
+    >
+      <span>{t('correction.fromInvoice')}</span>
+      <ArrowRight aria-hidden="true" />
+    </PageLink>
+  );
 
   // Carbon's Callout, not its InlineNotification, which throws when it holds a link.
   return (
@@ -86,14 +97,17 @@ function ChainNotices({ tenant, invoice }: { tenant: string; invoice: InvoiceIte
           subtitle={t('invoice.correction.body')}
           statusIconDescription={t('state.icon.info')}
         >
-          <PageLink
-            to={invoicePath(tenant, invoice.correctsInvoiceId)}
-            className="page__link"
-            aria-describedby={correctionTitle}
-          >
-            <ArrowLeft aria-hidden="true" />
-            <span>{t('invoice.correction.link')}</span>
-          </PageLink>
+          <div className="invoice__links">
+            <PageLink
+              to={invoicePath(tenant, invoice.correctsInvoiceId)}
+              className="page__link"
+              aria-describedby={correctionTitle}
+            >
+              <ArrowLeft aria-hidden="true" />
+              <span>{t('invoice.correction.link')}</span>
+            </PageLink>
+            {invoice.status === 'issued' && compare(correctionTitle)}
+          </div>
         </Callout>
       )}
       {invoice.correctedByInvoiceId !== null && (
@@ -106,14 +120,17 @@ function ChainNotices({ tenant, invoice }: { tenant: string; invoice: InvoiceIte
           subtitle={t('invoice.superseded.body')}
           statusIconDescription={t('state.icon.warning')}
         >
-          <PageLink
-            to={invoicePath(tenant, invoice.correctedByInvoiceId)}
-            className="page__link"
-            aria-describedby={supersededTitle}
-          >
-            <span>{t('invoice.superseded.link')}</span>
-            <ArrowRight aria-hidden="true" />
-          </PageLink>
+          <div className="invoice__links">
+            <PageLink
+              to={invoicePath(tenant, invoice.correctedByInvoiceId)}
+              className="page__link"
+              aria-describedby={supersededTitle}
+            >
+              <span>{t('invoice.superseded.link')}</span>
+              <ArrowRight aria-hidden="true" />
+            </PageLink>
+            {compare(supersededTitle)}
+          </div>
         </Callout>
       )}
     </>

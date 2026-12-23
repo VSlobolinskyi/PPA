@@ -21,6 +21,15 @@ describe('the formats, in English and in Japanese', () => {
     expect(ja.yen(0)).toBe('￥0');
   });
 
+  test('a change in yen has its sign, a true minus, and none on 0', () => {
+    expect(en.yenChange(-6)).toBe('\u2212¥6');
+    expect(ja.yenChange(-6)).toBe('\u2212￥6');
+    expect(en.yenChange(1200)).toBe('+¥1,200');
+    expect(ja.yenChange(1200)).toBe('+￥1,200');
+    expect(en.yenChange(0)).toBe('¥0');
+    expect(ja.yenChange(0)).toBe('￥0');
+  });
+
   test('a unit price has at least 2 decimals, and up to the 4 it can hold', () => {
     expect(en.unitPrice(18.405)).toBe('¥18.405');
     expect(ja.unitPrice(18.405)).toBe('￥18.405');

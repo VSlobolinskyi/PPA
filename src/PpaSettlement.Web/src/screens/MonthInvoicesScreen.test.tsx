@@ -172,6 +172,30 @@ describe("a customer's invoices of a month", () => {
     ]);
   });
 
+  test('a month with a correction links to what it changed', async () => {
+    answerMonth('2026-11', [first, second]);
+
+    renderAt(screenPath);
+    await bodyRows();
+
+    expect(screen.getByRole('link', { name: 'correction.fromMonth' }).getAttribute('href')).toBe(
+      `/t/tenant-a/customers/${customerId}/correction?month=2026-11`,
+    );
+  });
+
+  test.each<[string, CustomerInvoiceItem[]]>([
+    ['no invoice', []],
+    ['one invoice', [{ ...first, status: 'issued' }]],
+    ['a correction still a draft', [{ ...first, status: 'issued' }, { ...second, status: 'draft', issueDate: null }]],
+  ])('a month with %s has no such link', async (_, invoices) => {
+    answerMonth('2026-11', invoices);
+
+    renderAt(screenPath);
+    await bodyRows();
+
+    expect(screen.queryByRole('link', { name: 'correction.fromMonth' })).toBeNull();
+  });
+
   test('figures and dates follow the language', async () => {
     answerMonth('2026-11', [second]);
 

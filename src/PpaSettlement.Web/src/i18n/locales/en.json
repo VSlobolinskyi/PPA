@@ -259,6 +259,7 @@
   "correction.title": "What changed in the correction",
   "correction.solarFell": "{{site}}'s solar share fell by {{energy}} and the surplus rose by the same amount. The month was settled again and a second invoice replaced the first.",
   "correction.general": "The month was settled again, and a new invoice replaced the earlier one. The lines that changed are marked below.",
+  "correction.noLines": "The month was settled again, and a new invoice replaced the earlier one. The lines are the same on both.",
   "correction.difference": "Difference",
   "correction.breakdown": "{{energy}} of energy, {{tax}} of tax",
   "correction.before": "Before, kWh",
