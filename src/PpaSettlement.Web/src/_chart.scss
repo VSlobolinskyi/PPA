@@ -1,0 +1,235 @@
+// The demo's charts: a day's energy by half-hour, and what a chart of the three energies shares with it.
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+
+.energy--solar {
+  --energy: var(--energy-solar);
+}
+
+.energy--top-up {
+  --energy: var(--energy-top-up);
+}
+
+.energy--surplus {
+  --energy: var(--energy-surplus);
+}
+
+.energy-legend {
+  @include type.type-style('body-01');
+  display: flex;
+  flex-wrap: wrap;
+  color: $text-secondary;
+  gap: $spacing-03 1.25rem;
+}
+
+// The colours are data, so they are kept in print and in a high-contrast mode.
+.energy-legend__swatch {
+  display: inline-block;
+  background: var(--energy);
+  block-size: 0.625rem;
+  forced-color-adjust: none;
+  inline-size: 0.625rem;
+  margin-inline-end: $spacing-03;
+  print-color-adjust: exact;
+}
+
+// The axes' words are text over the page's own size, so they do not shrink with the drawing on a phone.
+.day-chart__plot {
+  @include type.type-style('label-01');
+  display: grid;
+  color: $text-secondary;
+  font-variant-numeric: tabular-nums;
+  grid-template: 17rem 1.5rem / 2.75rem 1fr;
+  padding-block-start: $spacing-03;
+}
+
+.day-chart__levels,
+.day-chart__hours {
+  position: relative;
+}
+
+.day-chart__levels span {
+  position: absolute;
+  inset-inline-end: $spacing-03;
+  line-height: 1;
+  transform: translateY(50%);
+}
+
+.day-chart__levels .day-chart__unit {
+  inset-block-start: 0;
+  inset-inline: 0 auto;
+  transform: translateY(-50%);
+}
+
+.day-chart__hours {
+  grid-column: 2;
+}
+
+.day-chart__hours span {
+  position: absolute;
+  inset-block-end: 0;
+  line-height: 1;
+  transform: translateX(-50%);
+}
+
+.day-chart__hours span:last-child {
+  transform: translateX(-100%);
+}
+
+.day-chart__area {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.day-chart__area:focus-visible {
+  outline: 2px solid $focus;
+  outline-offset: 2px;
+}
+
+.day-chart__area svg {
+  display: block;
+  block-size: 100%;
+  inline-size: 100%;
+}
+
+.day-chart__area line {
+  stroke: $border-subtle;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+// While the readout shows one half-hour, the others stand back.
+.day-chart__faded {
+  opacity: 0.45;
+}
+
+// A gap of the panel's ground around each part, so they are told apart by more than their colours.
+.day-chart__part {
+  fill: var(--energy);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+  stroke: var(--page-panel);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.day-chart__readout {
+  @include type.type-style('body-compact-01');
+  position: absolute;
+  z-index: 1;
+  border: 1px solid $border-strong;
+  background: var(--page-panel);
+  box-shadow: 0 2px 6px $shadow;
+  color: $text-secondary;
+  inline-size: max-content;
+  inset-block-start: calc(100% + #{$spacing-02});
+  padding: $spacing-04;
+  pointer-events: none;
+}
+
+.day-chart__readout li {
+  display: grid;
+  align-items: center;
+  gap: $spacing-03;
+  grid-template-columns: $spacing-04 5rem auto;
+  margin-block-start: $spacing-02;
+}
+
+.day-chart__readout strong {
+  color: $text-primary;
+  font-weight: 600;
+  text-align: end;
+}
+
+.day-chart__time {
+  @include type.type-style('heading-compact-01');
+  color: $text-primary;
+}
+
+.day-chart__key {
+  background: var(--energy);
+  block-size: 3px;
+  forced-color-adjust: none;
+}
+
+.day-chart .energy-legend {
+  margin-block-start: 0.875rem;
+}
+
+.day-chart__table {
+  @include type.type-style('body-compact-01');
+  margin-block-start: $spacing-05;
+}
+
+.day-chart__table summary {
+  color: $link-primary;
+  cursor: pointer;
+  inline-size: fit-content;
+  padding-block: $spacing-02;
+}
+
+.day-chart__table summary:hover {
+  text-decoration: underline;
+}
+
+.day-chart__table summary:focus-visible,
+.day-chart__scroll:focus-visible {
+  outline: 2px solid $focus;
+}
+
+.day-chart__scroll {
+  position: relative;
+  border-block-end: 1px solid $border-subtle;
+  margin-block-start: $spacing-03;
+  max-block-size: 20rem;
+  overflow: auto;
+}
+
+.day-chart__scroll table {
+  font-variant-numeric: tabular-nums;
+  inline-size: 100%;
+}
+
+.day-chart__scroll caption {
+  color: $text-secondary;
+  padding-block: $spacing-02 $spacing-03;
+  text-align: start;
+}
+
+.day-chart__scroll th,
+.day-chart__scroll td {
+  border-block-end: 1px solid $border-subtle;
+  padding: $spacing-03 $spacing-02 $spacing-03 $spacing-04;
+  text-align: end;
+  vertical-align: bottom;
+}
+
+.day-chart__scroll th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.day-chart__scroll thead th {
+  position: sticky;
+  background: var(--page-panel);
+  font-weight: 600;
+  inset-block-start: 0;
+  text-wrap: balance;
+}
+
+@media (max-width: 41.98rem) {
+  .day-chart__plot {
+    grid-template-rows: 13rem 1.5rem;
+  }
+
+  .day-chart__scroll table {
+    @include type.type-style('label-01');
+  }
+
+  .day-chart__scroll th,
+  .day-chart__scroll td {
+    padding-inline-start: $spacing-03;
+  }
+}

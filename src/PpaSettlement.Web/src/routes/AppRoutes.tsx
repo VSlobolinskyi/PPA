@@ -1,10 +1,10 @@
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { CustomersScreen } from '../screens/CustomersScreen';
+import { HomeScreen } from '../screens/HomeScreen';
 import { InvoiceScreen } from '../screens/InvoiceScreen';
 import { MonthInvoicesScreen } from '../screens/MonthInvoicesScreen';
 import { NotFoundScreen } from '../screens/NotFound';
 import { RunScreen } from '../screens/RunScreen';
-import { StartScreen } from '../screens/StartScreen';
 
 /** `/t/:tenant` has no screen of its own: it shows the tenant's customers. */
 function TenantHome() {
@@ -19,7 +19,7 @@ function TenantHome() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<StartScreen />} />
+      <Route path="/" element={<HomeScreen />} />
       <Route path="/t/:tenant" element={<TenantHome />} />
       <Route path="/t/:tenant/customers" element={<CustomersScreen />} />
       <Route path="/t/:tenant/customers/:customerId/invoices" element={<MonthInvoicesScreen />} />

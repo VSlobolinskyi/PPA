@@ -86,9 +86,9 @@ describe('the payloads reach the screen as written', () => {
     // a compatibility normalization would change.
     const fixture = 'ＰＰＡ　精算　２０２６年１１月　ｶﾀｶﾅ　①';
     expect(fixture.normalize('NFKC')).not.toBe(fixture);
-    i18n.addResourceBundle('ja', 'translation', { 'start.title': fixture }, true, true);
+    i18n.addResourceBundle('ja', 'translation', { 'home.title': fixture }, true, true);
     await i18n.changeLanguage('ja');
 
-    expect(renderedText().get('start.title')).toBe(fixture);
+    expect(renderedText().get('home.title')).toBe(fixture);
   });
 });

@@ -242,7 +242,7 @@ for (const walk of walks) {
         await page.getByRole('tab', { name: '日本語' }).click();
       }
       const [customers] = (await reading([customersPath], () =>
-        page.getByRole('link', { name: tenant }).click(),
+        page.getByRole('link', { name: text(tenant === 'tenant-a' ? 'retailer.a' : 'retailer.b') }).click(),
       )) as [Customer[]];
       expect(customers).toHaveLength(1);
       customer = customers[0]!;

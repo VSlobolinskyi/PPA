@@ -1,0 +1,168 @@
+// What the site's own pages share: their type, larger than the demo's, their sections, cards and buttons.
+@use '@carbon/react/scss/config' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+
+.band--tint {
+  background: var(--page-tint);
+}
+
+.site__kicker {
+  color: $link-primary;
+  font-size: 1rem;
+  font-weight: 600;
+  margin-block-end: 0.875rem;
+}
+
+.site__title {
+  font-size: 3.125rem;
+  font-weight: 300;
+  letter-spacing: -0.025rem;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+
+.site__title:lang(ja) {
+  font-size: 2.5rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+
+.site__lead {
+  color: $text-secondary;
+  font-size: 1.1875rem;
+  line-height: 1.55;
+  margin-block-start: 1.25rem;
+  max-width: 45rem;
+  text-wrap: pretty;
+}
+
+// Buttons side by side, with the text's own size.
+.site__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-04;
+  margin-block-start: 1.75rem;
+}
+
+// Carbon keeps room for an icon at the right of every button, and places the icon for its own smaller type.
+.site__actions .#{$prefix}--btn {
+  @include type.type-style('body-compact-02');
+  align-items: center;
+  padding-inline-end: $spacing-05;
+}
+
+.site__actions .#{$prefix}--btn:has(svg) {
+  padding-inline-end: $spacing-09;
+}
+
+.site__actions .#{$prefix}--btn__icon {
+  inset-block: 0;
+  margin-block: auto;
+}
+
+.site__section {
+  padding-block-start: 4.5rem;
+}
+
+.site__heading {
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1.25;
+  margin-block-end: 1.75rem;
+  text-wrap: balance;
+}
+
+// Cards of one height in a row.
+.site__cards {
+  display: grid;
+  gap: 1.25rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.site__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--page-tint);
+  padding: $spacing-06;
+}
+
+.site__card-label {
+  @include type.type-style('body-01');
+  color: $text-secondary;
+}
+
+.site__card-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin-block-end: 0.625rem;
+  text-wrap: balance;
+}
+
+.site__card-text {
+  color: $text-secondary;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+// The links of a row of cards stand on one line, at the cards' feet.
+.site__card .page__link {
+  @include type.type-style('body-compact-02');
+  align-items: center;
+  margin-block-start: auto;
+  padding-block-start: 1.25rem;
+}
+
+// Japanese is broken between phrases, where the browser can tell them, so no line holds the end of a word alone.
+// A paragraph is broken anywhere, as Japanese text is, and a card's evenly.
+.site__title:lang(ja),
+.site__heading:lang(ja),
+.site__card-title:lang(ja),
+.site__phrases:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.site__card-text:lang(ja) {
+  text-wrap: balance;
+}
+
+@media (max-width: 65.98rem) {
+  .site__cards--four {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 41.98rem) {
+  .site__title {
+    font-size: 2.125rem;
+  }
+
+  .site__title:lang(ja) {
+    font-size: 1.75rem;
+  }
+
+  .site__lead {
+    font-size: 1.0625rem;
+  }
+
+  .site__section {
+    padding-block-start: 2.75rem;
+  }
+
+  .site__heading {
+    font-size: 1.625rem;
+    margin-block-end: 1.125rem;
+  }
+
+  .site__cards {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

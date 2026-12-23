@@ -2,7 +2,7 @@ import type { Page, Response } from '@playwright/test';
 import { expect, pageText, test } from '../fixtures.ts';
 import { apiOrigin, pageOrigin } from '../run.ts';
 
-// The page's frame: the start, a tenant's customers, the language and theme switches, and what a screen shows while a
+// The page's frame: Home, a tenant's customers, the language and theme switches, and what a screen shows while a
 // read waits, finds nothing or fails. Every expected text is read from the page's own payloads, and every expected row
 // from the page's own response, never by a second request.
 
@@ -51,35 +51,35 @@ async function answerOnce(page: Page, status: number): Promise<() => void> {
   return release;
 }
 
-/** Asserts the start screen in the language of `text`: the product's name, the title, and each tenant with its line. */
-async function expectStart(page: Page, text: (key: string) => string) {
+/** Asserts Home in the language of `text`: the product's name, the title, and the way to each retailer's data. */
+async function expectHome(page: Page, text: (key: string) => string) {
   await expect(page.getByRole('banner', { name: 'PPA settlement' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('start.title'));
-  await expect(page.getByRole('main').getByRole('listitem').getByRole('link')).toHaveText([
-    `tenant-a${text('start.tenantA')}`,
-    `tenant-b${text('start.tenantB')}`,
-  ]);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('home.title'));
+  for (const retailer of ['retailer.a', 'retailer.b']) {
+    const link = page.getByRole('link', { name: `${text('home.retailers.open')} ${text(retailer)}` });
+    await expect(link).toBeVisible();
+  }
 }
 
 const chooseJapanese = (page: Page) => page.getByRole('tab', { name: '日本語' }).click();
 
-test('the start shows the product and both tenants, in English and in Japanese', async ({ page }) => {
+test('Home shows the product and both retailers, in English and in Japanese', async ({ page }) => {
   await page.goto('/');
-  await expectStart(page, en);
+  await expectHome(page, en);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
   await chooseJapanese(page);
-  await expectStart(page, ja);
+  await expectHome(page, ja);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 });
 
 test('the language chosen holds across a reload', async ({ page }) => {
   await page.goto('/');
   await chooseJapanese(page);
-  await expectStart(page, ja);
+  await expectHome(page, ja);
 
   await page.reload();
-  await expectStart(page, ja);
+  await expectHome(page, ja);
 });
 
 /** The ground of each theme, as Carbon sets it. */

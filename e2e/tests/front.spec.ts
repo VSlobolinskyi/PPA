@@ -1,0 +1,64 @@
+import type { Page } from '@playwright/test';
+import { expect, pageText, test } from '../fixtures.ts';
+import { apiOrigin, pageOrigin } from '../run.ts';
+
+// The site's own pages, which show the demo without asking for it: each opens whole while the API cannot be reached,
+// and sends no request anywhere but to its own host. In both languages, 1280 pixels wide and then 360.
+
+type Text = (key: string) => string;
+
+/** Blocks the API, and gives the list of every request the page sends off its own host, as it grows. */
+async function blockApi(page: Page): Promise<string[]> {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== pageOrigin) {
+      sent.push(request.url());
+    }
+  });
+  await page.route(`${apiOrigin}/**`, (route) => route.abort());
+  return sent;
+}
+
+async function expectHome(page: Page, text: Text) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('home.title'));
+  const chart = page.getByRole('slider', { name: text('home.chart.label') });
+  await expect(chart).toBeVisible();
+  // The figures of noon, typed from the seed's numbers: the sites used 1.2 of the plant's 3.744 kWh.
+  await expect(chart).toHaveAttribute(
+    'aria-valuetext',
+    `12:00, ${text('energy.solarUsed')} 1.200 kWh, ${text('energy.toppedUp')} 0.000 kWh, ${text('run.surplus')} 2.544 kWh`,
+  );
+  for (const [retailer, tenant] of [
+    ['retailer.a', 'tenant-a'],
+    ['retailer.b', 'tenant-b'],
+  ] as const) {
+    const link = page.getByRole('link', { name: `${text('home.retailers.open')} ${text(retailer)}` });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', `/t/${tenant}/customers`);
+  }
+}
+
+const pages = [{ name: 'Home', path: '/', expectPage: expectHome }];
+
+for (const { name, path, expectPage } of pages) {
+  test(`${name} is whole with the API out of reach, in both languages and on a phone`, async ({ page }) => {
+    const sent = await blockApi(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(path);
+
+    for (const language of ['en', 'ja'] as const) {
+      await test.step(`${name} in ${language}`, async () => {
+        if (language === 'ja') {
+          await page.getByRole('tab', { name: '日本語' }).click();
+        }
+        for (const width of [1280, 360]) {
+          await page.setViewportSize({ width, height: 800 });
+          await expectPage(page, pageText(language));
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        }
+      });
+    }
+
+    expect(sent).toEqual([]);
+  });
+}
