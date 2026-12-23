@@ -2,6 +2,8 @@ import type { Language } from '../i18n';
 
 /** The page's figures and dates as one language writes them. Every value comes as the API answers it. */
 export interface Formats {
+  /** A whole number of things, such as a month's half-hours. */
+  count(value: number): string;
   /** Whole yen, such as an invoice's total. */
   yen(amount: number): string;
   /** By how many whole yen something moved: with a plus or a true minus sign (U+2212), and no sign on 0. */
@@ -29,6 +31,7 @@ const locales: Record<Language, string> = { en: 'en', ja: 'ja-JP' };
 
 function formatsOf(language: Language): Formats {
   const locale = locales[language];
+  const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const yen = new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY' });
   const yenChange = new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY', signDisplay: 'exceptZero' });
   const unitPrice = new Intl.NumberFormat(locale, {
@@ -56,6 +59,7 @@ function formatsOf(language: Language): Formats {
   });
 
   return {
+    count: (value) => count.format(value),
     yen: (amount) => yen.format(amount),
     // Intl writes the minus sign as a hyphen.
     yenChange: (amount) => yenChange.format(amount).replace('-', '\u2212'),

@@ -9,6 +9,11 @@ afterEach(() => {
 });
 
 describe('the formats, in English and in Japanese', () => {
+  test('a count groups its thousands', () => {
+    expect(en.count(1440)).toBe('1,440');
+    expect(ja.count(1440)).toBe('1,440');
+  });
+
   test('yen has no decimals', () => {
     expect(en.yen(50905)).toBe('¥50,905');
     expect(ja.yen(50905)).toBe('￥50,905');

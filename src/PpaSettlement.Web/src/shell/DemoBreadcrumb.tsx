@@ -4,12 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { Key } from '../i18n/keys';
 import { customersPath, demoPath } from '../routes/paths';
+import { retailers } from './constants';
 
-/** The demo's two retailers, by tenant. A map, since a path can name any tenant, `constructor` too. */
-const retailerNames = new Map<string, Key>([
-  ['tenant-a', 'retailer.a'],
-  ['tenant-b', 'retailer.b'],
-]);
+/** The retailers' names, by tenant. A map, since a path can name any tenant, `constructor` too. */
+const retailerNames = new Map<string, Key>(retailers.map(({ tenant, name }) => [tenant, name]));
 
 export interface DemoBreadcrumbProps {
   tenant: string;

@@ -44,11 +44,14 @@ $header-height: 3.5rem;
   --page-panel: #{$background};
   // The ground of a part set off inside a panel.
   --page-panel-inset: #{$layer-01};
+  // The ground of a band or a card, never of a chart. In dark it is a step below the panel, so a panel on it shows.
+  --page-tint: #{$layer-01};
 }
 
 .page.#{$prefix}--g100 {
   --page-panel: #{$layer-01};
   --page-panel-inset: #{$layer-02};
+  --page-tint: #1f1f1f;
 }
 
 .page__panel {
@@ -201,6 +204,11 @@ $header-height: 3.5rem;
   .page__column {
     padding-inline: $spacing-05;
   }
+}
+
+// A page of bands: they meet the header, and the last leaves the footer its room. After the phone's rule, which it undoes.
+.page .#{$prefix}--header ~ .page__content--bands {
+  padding-block-start: 0;
 }
 
 // Below Carbon's `md` its name's own margin is the header's.

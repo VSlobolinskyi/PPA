@@ -24,14 +24,6 @@ export const keys = [
   'shell.footer.note',
   'shell.newTab',
 
-  // The start screen.
-  'start.title',
-  'start.introService',
-  'start.introTenants',
-  'start.chooseTenant',
-  'start.tenantA',
-  'start.tenantB',
-
   // Names that several screens share: the retailers, a site, the ways of sharing, the parts of a chart, and columns.
   'demo.breadcrumb',
   'retailer.a',

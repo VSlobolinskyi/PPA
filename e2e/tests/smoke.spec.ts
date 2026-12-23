@@ -4,7 +4,7 @@ import { apiOrigin } from '../run.ts';
 const customersUrl = `${apiOrigin}/t/tenant-a/customers`;
 
 // The whole chain once: the built page, its deep link, the API across origins, and the seeded database behind it.
-test('the start screen opens, and tenant-a lists its customers from the API', async ({
+test('Home opens, and tenant-a lists its customers from the API', async ({
   page,
   apiRequests,
   paceApi,
@@ -13,7 +13,7 @@ test('the start screen opens, and tenant-a lists its customers from the API', as
   await paceApi(1);
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('start.title'));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('home.title'));
 
   // The first read is fulfilled here and never reaches the API, so the run's count must leave it out. The page waits
   // the second it is told to, then sends the read to the API.

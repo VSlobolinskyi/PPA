@@ -1,11 +1,13 @@
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { CorrectionScreen } from '../screens/CorrectionScreen';
 import { CustomersScreen } from '../screens/CustomersScreen';
+import { FeaturesScreen } from '../screens/FeaturesScreen';
+import { HomeScreen } from '../screens/HomeScreen';
 import { InvoiceScreen } from '../screens/InvoiceScreen';
 import { MonthInvoicesScreen } from '../screens/MonthInvoicesScreen';
 import { NotFoundScreen } from '../screens/NotFound';
 import { RunScreen } from '../screens/RunScreen';
-import { StartScreen } from '../screens/StartScreen';
+import { useScrollToTop } from './useScrollToTop';
 
 /** `/t/:tenant` has no screen of its own: it shows the tenant's customers. */
 function TenantHome() {
@@ -18,9 +20,11 @@ function TenantHome() {
  * reads the same in either language.
  */
 export function AppRoutes() {
+  useScrollToTop();
   return (
     <Routes>
-      <Route path="/" element={<StartScreen />} />
+      <Route path="/" element={<HomeScreen />} />
+      <Route path="/features" element={<FeaturesScreen />} />
       <Route path="/t/:tenant" element={<TenantHome />} />
       <Route path="/t/:tenant/customers" element={<CustomersScreen />} />
       <Route path="/t/:tenant/customers/:customerId/invoices" element={<MonthInvoicesScreen />} />
