@@ -10,11 +10,22 @@ export const productName = 'PPA settlement';
 /** Who made the site. It is not a text key: the name reads the same in both languages. */
 export const authorName = 'Vitalii Slobolinskyi';
 
-/** The footer's links out of the site. */
-export const siteLinks: readonly { href: string; name: Key }[] = [
-  { href: 'https://slobolinskyi.vercel.app', name: 'shell.links.portfolio' },
-  { href: 'https://github.com/VSlobolinskyi/PPA', name: 'shell.links.code' },
-  { href: 'https://github.com/VSlobolinskyi/PPA/blob/main/SPEC.md', name: 'shell.links.specification' },
+/** The site's links out of it. LinkedIn's name is not a text key: it reads the same in both languages. */
+export const outsideLinks = {
+  portfolio: { href: 'https://slobolinskyi.vercel.app', name: 'shell.links.portfolio' },
+  code: { href: 'https://github.com/VSlobolinskyi/PPA', name: 'shell.links.code' },
+  specification: {
+    href: 'https://github.com/VSlobolinskyi/PPA/blob/main/SPEC.md',
+    name: 'shell.links.specification',
+  },
+  linkedIn: { href: 'https://www.linkedin.com/in/vitalii-slobolinskyi-5a0973184/', name: 'LinkedIn' },
+} as const;
+
+/** The footer's links, in its order. */
+export const footerLinks: readonly { href: string; name: Key }[] = [
+  outsideLinks.portfolio,
+  outsideLinks.code,
+  outsideLinks.specification,
 ];
 
 /**
@@ -26,8 +37,9 @@ export const languageLabels: Record<Language, string> = {
   ja: '日本語',
 };
 
-/** The unit of every energy figure. It is not a text key: it reads the same in both languages. */
+/** The units of energy: the first of every figure, the second of one half-hour's. They read the same in both languages. */
 export const kwhUnit = 'kWh';
+export const whUnit = 'Wh';
 
 /** The demo's two retailers, each a tenant of the service. No API route lists them, so the page holds its own list. */
 export const retailers = [

@@ -14,6 +14,8 @@
 @use './chart';
 @use './home';
 @use './features';
+@use './how';
+@use './about';
 @use './correction';
 @use './wake';
 
@@ -119,6 +121,11 @@
 
 .not-found__back {
   gap: $spacing-02;
+}
+
+.current-invoice__none {
+  @include type.type-style('body-02');
+  margin-block-end: $spacing-05;
 }
 
 .month-stepper {

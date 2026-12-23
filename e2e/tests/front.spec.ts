@@ -58,9 +58,32 @@ async function expectFeatures(page: Page, text: Text) {
   );
 }
 
+async function expectHowItWorks(page: Page, text: Text) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('how.title'));
+  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(6);
+  // Site 2's row of the specification's worked half-hour, and the seeded invoice's total, typed by hand.
+  const shares = page.getByRole('table', { name: text('how.share.title') });
+  await expect(shares.locator('tbody tr').nth(1).getByRole('cell').last()).toHaveText('538');
+  const lines = page.getByRole('table', { name: text('how.price.title') });
+  await expect(lines.locator('tfoot tr').last().getByRole('cell')).toHaveText(/50,905$/);
+  await expect(page.getByRole('slider')).toBeVisible();
+  await expect(page.locator('.month-grid__square')).toHaveCount(1440);
+}
+
+async function expectAbout(page: Page, text: Text) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('about.title'));
+  await expect(page.getByText(text('about.built.who'))).toBeVisible();
+  await expect(page.getByRole('img', { name: text('about.tests.chart') })).toBeVisible();
+  for (const part of ['site', 'api', 'database']) {
+    await expect(page.getByRole('heading', { level: 3, name: text(`about.runs.${part}`) })).toBeVisible();
+  }
+}
+
 const pages = [
   { name: 'Home', path: '/', expectPage: expectHome },
   { name: 'Features', path: '/features', expectPage: expectFeatures },
+  { name: 'How it works', path: '/how-it-works', expectPage: expectHowItWorks },
+  { name: 'About', path: '/about', expectPage: expectAbout },
 ];
 
 for (const { name, path, expectPage } of pages) {

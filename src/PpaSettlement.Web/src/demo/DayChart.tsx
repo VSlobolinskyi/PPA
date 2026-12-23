@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChartTable } from '../chart/ChartTable';
+import { usePlotMark } from '../chart/usePlotMark';
 import { useFormats } from '../format/useFormats';
 import { kwhUnit } from '../shell/constants';
 import { EnergyLegend, energyParts } from './energy';
@@ -37,51 +38,12 @@ export interface DayChartProps {
 export function DayChart({ date, halfHours }: DayChartProps) {
   const { t } = useTranslation();
   const format = useFormats();
-  const id = useId();
-  const [marked, setMarked] = useState(Math.floor(halfHours.length / 2));
-  const [pointed, setPointed] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const shown = (pointed || focused) && !dismissed;
-
-  // Escape puts the readout away wherever the focus is, since a pointer opens it with no focus on the chart.
-  useEffect(() => {
-    if (!shown) {
-      return;
-    }
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setDismissed(true);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [shown]);
-
-  const last = halfHours.length - 1;
-  const mark = (index: number) => {
-    setMarked(Math.min(last, Math.max(0, index)));
-    setDismissed(false);
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    const step = steps[event.key];
-    if (step !== undefined && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault();
-      mark(marked + step);
-    }
-  };
-
-  /** Marks the half-hour under the pointer, at any height of the plot: a bar alone is too thin to aim at. */
-  const onPointer = (event: PointerEvent<HTMLElement>) => {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    const index = Math.min(last, Math.max(0, Math.floor(((event.clientX - left) / width) * halfHours.length)));
-    setPointed(true);
-    // A pointer that stays on the half-hour it has leaves a dismissed readout away.
-    if (index !== marked || event.type === 'pointerdown') {
-      mark(index);
-    }
-  };
+  const { marked, shown, handlers } = usePlotMark({
+    count: halfHours.length,
+    start: Math.floor(halfHours.length / 2),
+    steps,
+    along: 'x',
+  });
 
   const current = halfHours[marked]!;
   const energy = (wh: number) => `${format.kwh(wh)} ${kwhUnit}`;
@@ -106,24 +68,13 @@ export function DayChart({ date, halfHours }: DayChartProps) {
           tabIndex={0}
           aria-label={t('home.chart.label')}
           aria-valuemin={0}
-          aria-valuemax={last}
+          aria-valuemax={halfHours.length - 1}
           aria-valuenow={marked}
           aria-valuetext={[
             current.start,
             ...energyParts.map(({ name, wh }) => `${t(name)} ${energy(wh(current))}`),
           ].join(', ')}
-          onKeyDown={onKeyDown}
-          onPointerMove={onPointer}
-          onPointerDown={onPointer}
-          onPointerLeave={() => {
-            setPointed(false);
-            setDismissed(false);
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false);
-            setDismissed(false);
-          }}
+          {...handlers}
         >
           <svg viewBox={`0 0 ${halfHours.length} ${topKwh * 1000}`} preserveAspectRatio="none" aria-hidden="true">
             {levels.map((level) => (
@@ -138,7 +89,7 @@ export function DayChart({ date, halfHours }: DayChartProps) {
           {shown && (
             // Its own share of its width to the left of the mark: at either end of the day it still lies on the chart.
             <div
-              className="day-chart__readout"
+              className="chart-readout day-chart__readout"
               aria-hidden="true"
               style={{ left: `${markedPercent}%`, transform: `translateX(-${markedPercent}%)` }}
             >
@@ -166,34 +117,14 @@ export function DayChart({ date, halfHours }: DayChartProps) {
 
       <EnergyLegend />
 
-      <details className="day-chart__table">
-        <summary>{t('chart.asTable')}</summary>
-        <div className="day-chart__scroll" role="region" aria-labelledby={`${id}-table`} tabIndex={0}>
-          <table>
-            <caption id={`${id}-table`}>{t('home.chart.table', { date: format.date(date) })}</caption>
-            <thead className="site__phrases">
-              <tr>
-                <th scope="col">{t('column.halfHour')}</th>
-                {energyParts.map(({ kind, name }) => (
-                  <th key={kind} scope="col">
-                    {t(name)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {halfHours.map((halfHour) => (
-                <tr key={halfHour.start}>
-                  <th scope="row">{halfHour.start}</th>
-                  {energyParts.map(({ kind, wh }) => (
-                    <td key={kind}>{format.kwh(wh(halfHour))}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <ChartTable
+        caption={t('home.chart.table', { date: format.date(date) })}
+        columns={[t('column.halfHour'), ...energyParts.map(({ name }) => t(name))]}
+        rows={halfHours.map((halfHour) => ({
+          name: halfHour.start,
+          figures: energyParts.map(({ wh }) => format.kwh(wh(halfHour))),
+        }))}
+      />
     </div>
   );
 }

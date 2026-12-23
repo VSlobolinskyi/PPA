@@ -1,4 +1,6 @@
-// The demo's charts: a day's energy by half-hour, and what a chart of the three energies shares with it.
+// The charts: what they share (the energies' colours and legend, the readout, the table), then a day's energy by
+// half-hour and the month's half-hours.
+@use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/type';
@@ -115,7 +117,8 @@
   vector-effect: non-scaling-stroke;
 }
 
-.day-chart__readout {
+// What a chart says of its marked part, over the page.
+.chart-readout {
   @include type.type-style('body-compact-01');
   position: absolute;
   z-index: 1;
@@ -124,9 +127,12 @@
   box-shadow: 0 2px 6px $shadow;
   color: $text-secondary;
   inline-size: max-content;
-  inset-block-start: calc(100% + #{$spacing-02});
   padding: $spacing-04;
   pointer-events: none;
+}
+
+.day-chart__readout {
+  inset-block-start: calc(100% + #{$spacing-02});
 }
 
 .day-chart__readout li {
@@ -158,28 +164,28 @@
   margin-block-start: 0.875rem;
 }
 
-.day-chart__table {
+.chart-table {
   @include type.type-style('body-compact-01');
   margin-block-start: $spacing-05;
 }
 
-.day-chart__table summary {
+.chart-table summary {
   color: $link-primary;
   cursor: pointer;
   inline-size: fit-content;
   padding-block: $spacing-02;
 }
 
-.day-chart__table summary:hover {
+.chart-table summary:hover {
   text-decoration: underline;
 }
 
-.day-chart__table summary:focus-visible,
-.day-chart__scroll:focus-visible {
+.chart-table summary:focus-visible,
+.chart-table__scroll:focus-visible {
   outline: 2px solid $focus;
 }
 
-.day-chart__scroll {
+.chart-table__scroll {
   position: relative;
   border-block-end: 1px solid $border-subtle;
   margin-block-start: $spacing-03;
@@ -187,31 +193,31 @@
   overflow: auto;
 }
 
-.day-chart__scroll table {
+.chart-table__scroll table {
   font-variant-numeric: tabular-nums;
   inline-size: 100%;
 }
 
-.day-chart__scroll caption {
+.chart-table__scroll caption {
   color: $text-secondary;
   padding-block: $spacing-02 $spacing-03;
   text-align: start;
 }
 
-.day-chart__scroll th,
-.day-chart__scroll td {
+.chart-table__scroll th,
+.chart-table__scroll td {
   border-block-end: 1px solid $border-subtle;
   padding: $spacing-03 $spacing-02 $spacing-03 $spacing-04;
   text-align: end;
   vertical-align: bottom;
 }
 
-.day-chart__scroll th:first-child {
+.chart-table__scroll th:first-child {
   padding-inline-start: 0;
   text-align: start;
 }
 
-.day-chart__scroll thead th {
+.chart-table__scroll thead th {
   position: sticky;
   background: var(--page-panel);
   font-weight: 600;
@@ -219,17 +225,180 @@
   text-wrap: balance;
 }
 
+// Bars on one scale. The names' column is as wide as the longest, up to a limit where a use sets one.
+.bar-rows {
+  display: grid;
+  align-items: center;
+  column-gap: $spacing-04;
+  font-size: 0.9375rem;
+  grid-template-columns: var(--bar-rows-name, max-content) minmax(0, 1fr) max-content;
+  line-height: 1.5;
+  row-gap: $spacing-03;
+}
+
+.bar-rows__row {
+  display: contents;
+}
+
+.bar-rows__name {
+  text-wrap: balance;
+}
+
+.bar-rows__name:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.bar-rows__bar {
+  display: flex;
+  block-size: 1.25rem;
+  gap: 2px;
+}
+
+.bar-rows__part {
+  background: var(--energy, #{$border-interactive});
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+.bar-rows__figure {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+// The ground of a square without solar: no Carbon token stands back this far from a panel in both themes.
+.page {
+  --month-grid-none: #ececec;
+}
+
+.page.#{$prefix}--g100 {
+  --month-grid-none: #333;
+}
+
+.month-grid__plot {
+  @include type.type-style('label-01');
+  display: grid;
+  color: $text-secondary;
+  font-variant-numeric: tabular-nums;
+  grid-template: 16.875rem 1.5rem / 1.75rem minmax(0, 1fr);
+}
+
+.month-grid__days,
+.month-grid__hours {
+  position: relative;
+}
+
+.month-grid__days span {
+  position: absolute;
+  inset-inline-end: $spacing-03;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.month-grid__hours {
+  grid-column: 2;
+}
+
+.month-grid__hours span {
+  position: absolute;
+  inset-block-end: 0;
+  line-height: 1;
+  transform: translateX(-50%);
+}
+
+.month-grid__hours span:first-child {
+  transform: none;
+}
+
+.month-grid__hours span:last-child {
+  transform: translateX(-100%);
+}
+
+.month-grid__area {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.month-grid__area:focus-visible {
+  outline: 2px solid $focus;
+  outline-offset: 2px;
+}
+
+.month-grid__area svg {
+  display: block;
+  block-size: 100%;
+  inline-size: 100%;
+}
+
+// One hue: the ground of a square without solar, and more of the solar blue over it the more solar covered.
+.month-grid__square,
+.month-grid__step {
+  --square: color-mix(in srgb, var(--energy-solar) var(--blue), var(--month-grid-none));
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+.month-grid__square {
+  fill: var(--square);
+  stroke: var(--page-panel);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.month-grid__marked {
+  position: absolute;
+  inset-inline: 0;
+  outline: 2px solid $text-primary;
+  pointer-events: none;
+}
+
+.month-grid__readout {
+  inset-block-start: calc(100% + #{$spacing-02});
+  inset-inline-start: 0;
+  max-inline-size: 100%;
+}
+
+.month-grid__scale {
+  @include type.type-style('body-01');
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: $text-secondary;
+  gap: $spacing-02 $spacing-03;
+  margin-block-start: 0.625rem;
+}
+
+.month-grid__steps {
+  display: flex;
+  gap: 3px;
+}
+
+.month-grid__step {
+  background: var(--square);
+  block-size: 0.625rem;
+  inline-size: 1.375rem;
+}
+
 @media (max-width: 41.98rem) {
   .day-chart__plot {
     grid-template-rows: 13rem 1.5rem;
   }
 
-  .day-chart__scroll table {
+  // Every other hour, from midnight to midnight: a phone has no room for them all.
+  .month-grid__hours span:nth-child(even) {
+    display: none;
+  }
+
+  .month-grid__step {
+    inline-size: 0.625rem;
+  }
+
+  .chart-table__scroll table {
     @include type.type-style('label-01');
   }
 
-  .day-chart__scroll th,
-  .day-chart__scroll td {
+  .chart-table__scroll th,
+  .chart-table__scroll td {
     padding-inline-start: $spacing-03;
   }
 }
