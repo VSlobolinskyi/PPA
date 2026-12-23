@@ -69,10 +69,20 @@ async function expectHowItWorks(page: Page, text: Text) {
   await expect(page.locator('.month-grid__square')).toHaveCount(1440);
 }
 
+async function expectAbout(page: Page, text: Text) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('about.title'));
+  await expect(page.getByText(text('about.built.who'))).toBeVisible();
+  await expect(page.getByRole('img', { name: text('about.tests.chart') })).toBeVisible();
+  for (const part of ['site', 'api', 'database']) {
+    await expect(page.getByRole('heading', { level: 3, name: text(`about.runs.${part}`) })).toBeVisible();
+  }
+}
+
 const pages = [
   { name: 'Home', path: '/', expectPage: expectHome },
   { name: 'Features', path: '/features', expectPage: expectFeatures },
   { name: 'How it works', path: '/how-it-works', expectPage: expectHowItWorks },
+  { name: 'About', path: '/about', expectPage: expectAbout },
 ];
 
 for (const { name, path, expectPage } of pages) {

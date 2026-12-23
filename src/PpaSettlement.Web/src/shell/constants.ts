@@ -10,11 +10,22 @@ export const productName = 'PPA settlement';
 /** Who made the site. It is not a text key: the name reads the same in both languages. */
 export const authorName = 'Vitalii Slobolinskyi';
 
-/** The footer's links out of the site. */
-export const siteLinks: readonly { href: string; name: Key }[] = [
-  { href: 'https://slobolinskyi.vercel.app', name: 'shell.links.portfolio' },
-  { href: 'https://github.com/VSlobolinskyi/PPA', name: 'shell.links.code' },
-  { href: 'https://github.com/VSlobolinskyi/PPA/blob/main/SPEC.md', name: 'shell.links.specification' },
+/** The site's links out of it. LinkedIn's name is not a text key: it reads the same in both languages. */
+export const outsideLinks = {
+  portfolio: { href: 'https://slobolinskyi.vercel.app', name: 'shell.links.portfolio' },
+  code: { href: 'https://github.com/VSlobolinskyi/PPA', name: 'shell.links.code' },
+  specification: {
+    href: 'https://github.com/VSlobolinskyi/PPA/blob/main/SPEC.md',
+    name: 'shell.links.specification',
+  },
+  linkedIn: { href: 'https://www.linkedin.com/in/vitalii-slobolinskyi-5a0973184/', name: 'LinkedIn' },
+} as const;
+
+/** The footer's links, in its order. */
+export const footerLinks: readonly { href: string; name: Key }[] = [
+  outsideLinks.portfolio,
+  outsideLinks.code,
+  outsideLinks.specification,
 ];
 
 /**

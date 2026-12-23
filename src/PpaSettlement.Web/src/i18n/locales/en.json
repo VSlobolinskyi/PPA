@@ -169,7 +169,7 @@
   "currentInvoice.none.title": "No issued invoice",
   "currentInvoice.none.body": "No invoice has been issued to this customer for {{month}}.",
   "about.title": "A working model of a real problem.",
-  "about.lead": "I built this to learn how corporate solar contracts are settled in Japan, and to show how I work. The rules come from public sources: the tax agency, retailers' terms and industry reports. The data is invented.",
+  "about.lead": "I built this to learn how corporate solar contracts are settled in Japan, and to show how I work. The rules draw on public sources: the tax agency, retailers' terms and industry reports. Where those left a choice, the specification gives the reason. The data is invented.",
   "about.built.title": "How it was built",
   "about.built.who": "I made the decisions, set the rules and approved the specification. Claude Code agents wrote the code and the documents. Before it was merged, every change was reviewed by an agent that hadn't written it.",
   "about.built.specification": "The specification comes first: {{rules}} rules, each with the mistake it prevents, the test that checks it and its source or reason.",

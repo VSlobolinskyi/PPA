@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useParams } from 'react-router';
+import { AboutScreen } from '../screens/AboutScreen';
 import { CorrectionScreen } from '../screens/CorrectionScreen';
 import { CurrentInvoiceScreen } from '../screens/CurrentInvoiceScreen';
 import { CustomersScreen } from '../screens/CustomersScreen';
@@ -28,6 +29,7 @@ export function AppRoutes() {
       <Route path="/" element={<HomeScreen />} />
       <Route path="/features" element={<FeaturesScreen />} />
       <Route path="/how-it-works" element={<HowItWorksScreen />} />
+      <Route path="/about" element={<AboutScreen />} />
       <Route path="/t/:tenant" element={<TenantHome />} />
       <Route path="/t/:tenant/customers" element={<CustomersScreen />} />
       <Route path="/t/:tenant/customers/:customerId/invoices" element={<MonthInvoicesScreen />} />
