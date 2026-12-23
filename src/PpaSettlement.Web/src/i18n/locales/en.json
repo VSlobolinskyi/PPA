@@ -1,8 +1,6 @@
 {
   "shell.skipToContent": "Skip to main content",
   "shell.languageSwitch": "Language",
-  "shell.tenantTag": "Tenant",
-  "shell.synthetic": "Every name, number and meter reading on this page is synthetic.",
   "shell.nav.label": "Main",
   "shell.nav.home": "Home",
   "shell.nav.features": "Features",
@@ -209,7 +207,6 @@
   "about.madeBy.label": "Made by",
   "about.madeBy.body": "Senior software engineer in Riga, relocating to Tokyo. Back end in .NET and C#, full-stack TypeScript.",
   "customers.breadcrumb": "Breadcrumb",
-  "customers.breadcrumbStart": "Home",
   "customers.title": "Customers",
   "customers.code": "Code",
   "customers.name": "Name",

@@ -1,0 +1,20 @@
+// The three energy colours, one meaning each on every screen, in both themes. Carbon's palette holds the solar ones and
+// the light top-up; no theme token has any of them in both themes. They are for marks on a panel (`.page__panel`), whose
+// ground each contrasts with by at least 3:1; on Carbon's grey layer the light surplus does not.
+@use '@carbon/react/scss/colors';
+@use '@carbon/react/scss/config' as *;
+
+.page {
+  // Solar energy the sites used: the PPA share.
+  --energy-solar: #{colors.$blue-60};
+  // Energy the retailer topped up.
+  --energy-top-up: #{colors.$teal-50};
+  // Solar energy left over.
+  --energy-surplus: #e07400;
+}
+
+.page.#{$prefix}--g100 {
+  --energy-solar: #{colors.$blue-50};
+  --energy-top-up: #08a29e;
+  --energy-surplus: #d9730d;
+}

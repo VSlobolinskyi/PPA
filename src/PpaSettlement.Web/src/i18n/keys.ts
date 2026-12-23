@@ -7,8 +7,6 @@ export const keys = [
   // The frame: the header and the footer, on every screen.
   'shell.skipToContent',
   'shell.languageSwitch',
-  'shell.tenantTag',
-  'shell.synthetic',
   'shell.nav.label',
   'shell.nav.home',
   'shell.nav.features',
@@ -231,7 +229,6 @@ export const keys = [
 
   // A tenant's customers.
   'customers.breadcrumb',
-  'customers.breadcrumbStart',
   'customers.title',
   'customers.code',
   'customers.name',

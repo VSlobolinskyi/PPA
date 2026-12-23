@@ -166,8 +166,8 @@ describe('the document', () => {
 
     const breadcrumb = screen.getByRole('navigation', { name: 'customers.breadcrumb' });
     expect(within(breadcrumb).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['customers.breadcrumbStart', '/'],
-      ['tenant-a', '/t/tenant-a/customers'],
+      ['demo.breadcrumb', '/t/tenant-a/customers'],
+      ['retailer.a', '/t/tenant-a/customers'],
       ['Sample Buyer A (synthetic) · November 2026', `/t/tenant-a/customers/${customerId}/invoices?month=2026-11`],
     ]);
     expect(within(breadcrumb).getByText('tenant-a-202611-C01-2')).toBeTruthy();

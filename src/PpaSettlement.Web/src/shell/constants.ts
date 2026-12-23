@@ -1,10 +1,21 @@
 import type { Language } from '../i18n';
+import type { Key } from '../i18n/keys';
 
 /**
  * The product's name. It is not a text key: it stays in Latin script in both languages, as a name, not a phrase to
  * translate.
  */
 export const productName = 'PPA settlement';
+
+/** Who made the site. It is not a text key: the name reads the same in both languages. */
+export const authorName = 'Vitalii Slobolinskyi';
+
+/** The footer's links out of the site. */
+export const siteLinks: readonly { href: string; name: Key }[] = [
+  { href: 'https://slobolinskyi.vercel.app', name: 'shell.links.portfolio' },
+  { href: 'https://github.com/VSlobolinskyi/PPA', name: 'shell.links.code' },
+  { href: 'https://github.com/VSlobolinskyi/PPA/blob/main/SPEC.md', name: 'shell.links.specification' },
+];
 
 /**
  * The language switch's labels. They are not text keys: each language is labelled with its own name, so a reader finds

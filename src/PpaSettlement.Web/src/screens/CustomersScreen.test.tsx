@@ -94,17 +94,17 @@ describe('the customers screen', () => {
     expect(screen.getByRole('button', { name: 'state.error.retry' })).toBeTruthy();
   });
 
-  test('shows the tenant in the header and the breadcrumb, and the way back to the start', async () => {
+  test('the breadcrumb starts at the demo and names the retailer', async () => {
     fetchMock.mockResolvedValueOnce(answer(200, customers));
 
     renderAt('/t/tenant-a/customers');
     await screen.findByRole('table', { name: 'customers.title' });
 
-    expect(within(screen.getByRole('banner')).getByText('tenant-a')).toBeTruthy();
     const breadcrumb = screen.getByRole('navigation', { name: 'customers.breadcrumb' });
-    expect(within(breadcrumb).getByRole('link', { name: 'customers.breadcrumbStart' }).getAttribute('href')).toBe('/');
-    expect(within(breadcrumb).getByText('tenant-a')).toBeTruthy();
-    expect(screen.getByRole('contentinfo').textContent).toContain('shell.synthetic');
+    expect(within(breadcrumb).getByRole('link', { name: 'demo.breadcrumb' }).getAttribute('href')).toBe(
+      '/t/tenant-a/customers',
+    );
+    expect(within(breadcrumb).getByText('retailer.a')).toBeTruthy();
   });
 
   test('a tenant with no customers shows the table with one line saying so', async () => {

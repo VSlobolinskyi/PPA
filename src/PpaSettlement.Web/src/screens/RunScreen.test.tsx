@@ -75,13 +75,16 @@ function tileFigure(label: string): string | null | undefined {
   return screen.getByText(label, { selector: '.run__total-label' }).nextElementSibling?.textContent;
 }
 
-/** The parts of a bar after its track: where each starts and how wide it is, in percent of the bar. */
-function partsOf(bar: Element | null): { part: string | null; x: number; width: number }[] {
-  return [...bar!.querySelectorAll('rect')].slice(1).map((rect) => ({
-    part: rect.getAttribute('class'),
-    x: Number(rect.getAttribute('x')),
-    width: Number(rect.getAttribute('width')),
+/** The parts a bar draws, in order, each with its share of the bar's width in percent; the rest of the track is none. */
+function partsOf(bar: Element | null): { part: string; width: number }[] {
+  const shares = [...bar!.children].map((element) => ({
+    part: element.className,
+    grow: Number((element as HTMLElement).style.flexGrow),
   }));
+  const whole = shares.reduce((sum, { grow }) => sum + grow, 0);
+  return shares
+    .filter(({ part }) => part !== 'run__rest')
+    .map(({ part, grow }) => ({ part: part.replace('run__part run__part--', ''), width: (grow / whole) * 100 }));
 }
 
 function splitBar(): Element {
@@ -93,7 +96,7 @@ function siteRows(): HTMLElement[] {
 }
 
 function siteBars(): (Element | null)[] {
-  return siteRows().map((row) => row.querySelector('svg'));
+  return siteRows().map((row) => row.querySelector('.run__bar'));
 }
 
 describe("the month's figures", () => {
@@ -126,8 +129,8 @@ describe('the bars', () => {
 
     expect(splitBar().getAttribute('aria-label')).toBe('run.splitBar 902.982 kWh 657.018 kWh');
     expect(partsOf(splitBar())).toEqual([
-      { part: 'run__part--ppa', x: 0, width: expect.closeTo(57.883, 2) },
-      { part: 'run__part--surplus', x: expect.closeTo(57.883, 2), width: expect.closeTo(42.117, 2) },
+      { part: 'ppa', width: expect.closeTo(57.883, 2) },
+      { part: 'surplus', width: expect.closeTo(42.117, 2) },
     ]);
     expect(screen.getByText('run.rule')).toBeTruthy();
   });
@@ -147,8 +150,8 @@ describe('the bars', () => {
     await showRun();
 
     const parts = (ppa: number, topUp: number) => [
-      { part: 'run__part--ppa', x: 0, width: expect.closeTo(ppa, 2) },
-      { part: 'run__part--topup', x: expect.closeTo(ppa, 2), width: expect.closeTo(topUp, 2) },
+      { part: 'ppa', width: expect.closeTo(ppa, 2) },
+      { part: 'topup', width: expect.closeTo(topUp, 2) },
     ];
     expect(siteBars().map(partsOf)).toEqual([parts(28.83, 31.448), parts(38.696, 61.304), parts(15.549, 18.234)]);
   });
@@ -161,7 +164,7 @@ describe('the bars', () => {
     expect(within(header).getByText('run.siteBar').className).toBe('cds--visually-hidden');
   });
 
-  test('a month with no generation, and a site with no consumption, draw parts of no width', async () => {
+  test('a part of nothing is not drawn: in a month with no generation, and at a site with no consumption', async () => {
     await showRun({
       ...run,
       generationWh: 0,
@@ -173,18 +176,31 @@ describe('the bars', () => {
     });
 
     expect(tileFigure('run.allocated')).toBe('0.000 kWh');
-    expect(partsOf(splitBar()).map(({ width }) => width)).toEqual([0, 0]);
-    expect(siteBars().map((bar) => partsOf(bar).map(({ width }) => width))).toEqual([
-      [0, 0],
-      [0, 100],
+    expect(partsOf(splitBar())).toEqual([]);
+    expect(siteBars().map(partsOf)).toEqual([[], [{ part: 'topup', width: 100 }]]);
+  });
+
+  test('a part above zero is drawn however small, and the bar still adds up to its scale', async () => {
+    await showRun({
+      ...run,
+      sites: [
+        { code: 'S01', consumptionWh: 1000000, ppaWh: 999999, topUpWh: 1 },
+        { code: 'S02', consumptionWh: 2, ppaWh: 1, topUpWh: 1 },
+      ],
+    });
+
+    const smallest = { part: 'topup', width: expect.closeTo(0.0001, 6) };
+    expect(siteBars().map(partsOf)).toEqual([
+      [{ part: 'ppa', width: expect.closeTo(99.9999, 6) }, smallest],
+      [{ part: 'ppa', width: expect.closeTo(0.0001, 6) }, smallest],
     ]);
   });
 
   test('where no site consumed anything, each site has an empty bar and all the generation is surplus', async () => {
     await showRun({ ...run, surplusWh: 1560000, sites: [{ code: 'S01', consumptionWh: 0, ppaWh: 0, topUpWh: 0 }] });
 
-    expect(siteBars().map((bar) => partsOf(bar).map(({ width }) => width))).toEqual([[0, 0]]);
-    expect(partsOf(splitBar()).map(({ width }) => width)).toEqual([0, 100]);
+    expect(siteBars().map(partsOf)).toEqual([[]]);
+    expect(partsOf(splitBar())).toEqual([{ part: 'surplus', width: 100 }]);
   });
 });
 
@@ -198,8 +214,8 @@ describe('the ways to and from the run', () => {
     await showRun();
 
     expect(breadcrumbLinks()).toEqual([
-      ['customers.breadcrumbStart', '/'],
-      ['tenant-b', customersPath],
+      ['demo.breadcrumb', '/t/tenant-a/customers'],
+      ['retailer.b', customersPath],
       ['Sample Buyer B (synthetic) · November 2026', monthPath],
     ]);
   });
