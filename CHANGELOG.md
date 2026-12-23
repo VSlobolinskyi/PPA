@@ -2,6 +2,16 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v1.1.2 (2026-12-23)
+
+### Fixes
+
+- fix(domain): refuse to issue an invoice with an empty item
+
+### Documentation
+
+- docs(domain): the approval refuses an invoice with an empty item
+
 ## v1.1.1 (2026-12-23)
 
 ### Fixes

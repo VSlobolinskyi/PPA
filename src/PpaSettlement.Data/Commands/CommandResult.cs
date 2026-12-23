@@ -28,6 +28,9 @@ public enum CommandErrorCode
     /// <summary>The invoice already has an approval (rule I3).</summary>
     AlreadyApproved,
 
+    /// <summary>The draft to approve has a qualified-invoice item empty (rule I2).</summary>
+    MissingItems,
+
     /// <summary>
     /// The command lost to another command's write, and wrote nothing. SPEC.md section 2: "A command whose write loses
     /// a unique key to another command's write committed meanwhile (two reading commands taking one <c>Version</c>)
