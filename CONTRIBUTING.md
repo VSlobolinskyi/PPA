@@ -160,7 +160,8 @@ The pinned-run tests, `PinnedRunTenantA` and `PinnedRunTenantB`, compare the see
 tests' shared database with the values pinned in
 `tests/PpaSettlement.IntegrationTests/PinnedRuns/pinned-runs.json`: each run's site totals and surplus, and each
 invoice's lines, tax lines and total. A failure names each value that differs and prints the values read. A pinned
-value is changed only in a pull request that says why the numbers moved.
+value is changed only in a pull request that says why the numbers moved. Two more, in `DemoMonthTests`, hold the demo
+month's file, `src/PpaSettlement.Web/src/demo/demo-month.json`, to the same database and to those pinned values.
 
 Integration, isolation and pinned-run tests start SQL Server in a container through Testcontainers, so Docker must be
 running for them. On CI the test job runs every test project and writes the passes and failures per kind to the job's
