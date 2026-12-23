@@ -1,4 +1,5 @@
-// The demo's charts: a day's energy by half-hour, and what a chart of the three energies shares with it.
+// The charts: what they share (the energies' colours and legend, the readout, the table), then a day's energy by
+// half-hour and the month's half-hours.
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/type';
@@ -115,7 +116,8 @@
   vector-effect: non-scaling-stroke;
 }
 
-.day-chart__readout {
+// What a chart says of its marked part, over the page.
+.chart-readout {
   @include type.type-style('body-compact-01');
   position: absolute;
   z-index: 1;
@@ -124,9 +126,12 @@
   box-shadow: 0 2px 6px $shadow;
   color: $text-secondary;
   inline-size: max-content;
-  inset-block-start: calc(100% + #{$spacing-02});
   padding: $spacing-04;
   pointer-events: none;
+}
+
+.day-chart__readout {
+  inset-block-start: calc(100% + #{$spacing-02});
 }
 
 .day-chart__readout li {
@@ -158,28 +163,28 @@
   margin-block-start: 0.875rem;
 }
 
-.day-chart__table {
+.chart-table {
   @include type.type-style('body-compact-01');
   margin-block-start: $spacing-05;
 }
 
-.day-chart__table summary {
+.chart-table summary {
   color: $link-primary;
   cursor: pointer;
   inline-size: fit-content;
   padding-block: $spacing-02;
 }
 
-.day-chart__table summary:hover {
+.chart-table summary:hover {
   text-decoration: underline;
 }
 
-.day-chart__table summary:focus-visible,
-.day-chart__scroll:focus-visible {
+.chart-table summary:focus-visible,
+.chart-table__scroll:focus-visible {
   outline: 2px solid $focus;
 }
 
-.day-chart__scroll {
+.chart-table__scroll {
   position: relative;
   border-block-end: 1px solid $border-subtle;
   margin-block-start: $spacing-03;
@@ -187,31 +192,31 @@
   overflow: auto;
 }
 
-.day-chart__scroll table {
+.chart-table__scroll table {
   font-variant-numeric: tabular-nums;
   inline-size: 100%;
 }
 
-.day-chart__scroll caption {
+.chart-table__scroll caption {
   color: $text-secondary;
   padding-block: $spacing-02 $spacing-03;
   text-align: start;
 }
 
-.day-chart__scroll th,
-.day-chart__scroll td {
+.chart-table__scroll th,
+.chart-table__scroll td {
   border-block-end: 1px solid $border-subtle;
   padding: $spacing-03 $spacing-02 $spacing-03 $spacing-04;
   text-align: end;
   vertical-align: bottom;
 }
 
-.day-chart__scroll th:first-child {
+.chart-table__scroll th:first-child {
   padding-inline-start: 0;
   text-align: start;
 }
 
-.day-chart__scroll thead th {
+.chart-table__scroll thead th {
   position: sticky;
   background: var(--page-panel);
   font-weight: 600;
@@ -224,12 +229,12 @@
     grid-template-rows: 13rem 1.5rem;
   }
 
-  .day-chart__scroll table {
+  .chart-table__scroll table {
     @include type.type-style('label-01');
   }
 
-  .day-chart__scroll th,
-  .day-chart__scroll td {
+  .chart-table__scroll th,
+  .chart-table__scroll td {
     padding-inline-start: $spacing-03;
   }
 }
