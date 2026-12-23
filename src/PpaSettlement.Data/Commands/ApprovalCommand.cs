@@ -68,7 +68,10 @@ public sealed class ApprovalCommandValidator : CommandValidator<ApprovalCommand>
 /// missing, rule T2);</item>
 /// <item>its approval, else <see cref="CommandErrorCode.AlreadyApproved"/>, naming the invoice's number;</item>
 /// <item>its run, the latest of its customer's month, else <see cref="CommandErrorCode.StaleRun"/>, naming the run: the
-/// greatest <c>CreatedAtUtc</c> of the month, a run tied for it not being the latest (rule I5).</item>
+/// greatest <c>CreatedAtUtc</c> of the month, a run tied for it not being the latest (rule I5);</item>
+/// <item>its qualified items, none empty, else <see cref="CommandErrorCode.MissingItems"/>, naming each empty one (rule
+/// I2). They are read with the invoice, in one query, which under READ_COMMITTED_SNAPSHOT sees the whole draft or none
+/// of it; a draft rebuilt after that read is gone, and the insert below says so.</item>
 /// </list>
 /// Then one <c>Approval</c>: the key as its id, the invoice, the name as given and the current UTC time.
 /// <para>
@@ -77,9 +80,10 @@ public sealed class ApprovalCommandValidator : CommandValidator<ApprovalCommand>
 /// latest; the newer run makes the issued invoice one to correct (rule I5).
 /// </para>
 /// <para>
-/// The lock scope. Its reads are by key (the approval by id, the invoice by id, its approval by the invoice, the run by
-/// id, the month's runs by customer and month), and its one write inserts one <c>Approvals</c> row, locking that row
-/// and its key in the unique index on <c>InvoiceId</c>: no range lock, and no lock on another tenant's rows.
+/// The lock scope. Its reads are by key (the approval by id, the invoice by id with its tenant, its customer, its lines
+/// and its tax lines, its approval by the invoice, the run by id, the month's runs by customer and month), and its one
+/// write inserts one <c>Approvals</c> row, locking that row and its key in the unique index on <c>InvoiceId</c>: no
+/// range lock, and no lock on another tenant's rows.
 /// </para>
 /// <para>
 /// The races. Two approvals of one draft at once: both may pass the approval check, and the second insert loses the
@@ -102,11 +106,30 @@ public sealed class ApprovalCommandHandler(SettlementDbContext context, TimeProv
             return request.WriteKey;
         }
 
-        // 2. The invoice, under the tenant.
-        var invoice = await context.Invoices.AsNoTracking()
-            .Where(i => i.Id == request.InvoiceId)
-            .Select(i => new { i.Number, i.SettlementRunId })
-            .SingleOrDefaultAsync(cancellationToken);
+        // 2. The invoice, under the tenant, with what the fifth check looks at.
+        var invoice = await (
+            from i in context.Invoices.AsNoTracking()
+            join seller in context.Tenants on i.TenantId equals seller.Id
+            join buyer in context.Customers on i.CustomerId equals buyer.Id
+            where i.Id == request.InvoiceId
+            select new
+            {
+                i.Number,
+                i.SettlementRunId,
+                SellerName = seller.LegalName,
+                seller.RegistrationNumber,
+                BuyerName = buyer.Name,
+                Lines = context.InvoiceLines
+                    .Where(l => l.InvoiceId == i.Id)
+                    .Select(l => new
+                    {
+                        l.Description,
+                        l.TaxRatePercent,
+                        HasTaxLine = context.InvoiceTaxLines
+                            .Any(t => t.InvoiceId == i.Id && t.TaxRatePercent == l.TaxRatePercent),
+                    })
+                    .ToList(),
+            }).SingleOrDefaultAsync(cancellationToken);
         if (invoice is null)
         {
             return CommandError.NotFound(nameof(Invoice), request.InvoiceId);
@@ -133,7 +156,38 @@ public sealed class ApprovalCommandHandler(SettlementDbContext context, TimeProv
                 + "issued.");
         }
 
-        // 5. The approval, which issues the invoice.
+        // 5. Its qualified items (rule I2). The period is the billing month, which every invoice has.
+        var empty = new List<string>();
+        if (string.IsNullOrWhiteSpace(invoice.SellerName))
+        {
+            empty.Add("the seller's name");
+        }
+        if (string.IsNullOrWhiteSpace(invoice.RegistrationNumber))
+        {
+            empty.Add("the seller's registration number");
+        }
+        if (string.IsNullOrWhiteSpace(invoice.BuyerName))
+        {
+            empty.Add("the buyer's name");
+        }
+        if (invoice.Lines.Count == 0)
+        {
+            empty.Add("the lines");
+        }
+        if (invoice.Lines.Any(l => string.IsNullOrWhiteSpace(l.Description)))
+        {
+            empty.Add("a line's description");
+        }
+        empty.AddRange(invoice.Lines.Where(l => !l.HasTaxLine).Select(l => l.TaxRatePercent).Distinct().Order()
+            .Select(rate => string.Create(CultureInfo.InvariantCulture, $"the tax at {rate}%")));
+        if (empty.Count > 0)
+        {
+            return new CommandError(CommandErrorCode.MissingItems,
+                $"The invoice {invoice.Number} cannot be issued with a qualified item empty (rule I2); empty: "
+                + $"{string.Join(", ", empty)}.");
+        }
+
+        // 6. The approval, which issues the invoice.
         context.Approvals.Add(new Approval
         {
             Id = request.WriteKey,

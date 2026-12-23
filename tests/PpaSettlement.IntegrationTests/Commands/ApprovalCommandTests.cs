@@ -10,9 +10,9 @@ namespace PpaSettlement.IntegrationTests.Commands;
 
 /// <summary>
 /// The approval command on a seeded database (SPEC.md section 2, <c>Approval</c>, the Approval row and the commands
-/// paragraph; rules I3, I5, T2): a draft written, settled and invoiced through the commands, then issued once with who
-/// and when; a second approval, a stale or tied run and a retry after a lost commit answer; two approvals at once, an
-/// approval racing the draft's rebuild, and an approval that holds no other tenant's command.
+/// paragraph; rules I2, I3, I5, T2): a draft written, settled and invoiced through the commands, then issued once with
+/// who and when; a second approval, a stale or tied run, an empty item and a retry after a lost commit answer; two
+/// approvals at once, an approval racing the draft's rebuild, and an approval that holds no other tenant's command.
 /// </summary>
 [Trait("Kind", "integration")]
 [Collection(SqlServerCollection.Name)]
@@ -150,6 +150,76 @@ public sealed class ApprovalCommandTests(SqlServerFixture sql)
         Assert.Equal((CommandErrorCode?)CommandErrorCode.StaleRun, stale.Error?.Code);
         Assert.Contains(run.ToString(), stale.Error!.Message, StringComparison.Ordinal);
         Assert.Equal(before, await database.TableStatesAsync(cancel));
+    }
+
+    /// <summary>
+    /// Rule I2: "The approval refuses a draft with an item empty: it fails with <c>MissingItems</c>, naming each empty
+    /// item, and writes nothing." Tenant A's draft with each item emptied in turn and put back, a name of one
+    /// ideographic space among them, then with two empty at once; each approval is refused and leaves every table as it
+    /// was. With every item back, the same draft is issued, so nothing else refused it. Tenant B's draft is left with
+    /// no line. The items are emptied in the database, as the test's own data: no command writes one empty.
+    /// </summary>
+    [Fact]
+    public async Task ApprovingWithAnItemEmptyIsRefused()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.SeededAsync(sql, "apr_items", cancel);
+        var (a, b) = (Seeded.Tenant("tenant-a"), Seeded.Tenant("tenant-b"));
+        var (_, invoice) = await DraftAsync(database, a, cancel);
+        var (_, invoiceB) = await DraftAsync(database, b, cancel);
+        await using var host = new CommandHost(database);
+        await using var write = database.NewContext(a.Id);
+        var seller = await write.Tenants.AsNoTracking().SingleAsync(t => t.Id == a.Id, cancel);
+        var buyer = await write.Customers.AsNoTracking().SingleAsync(c => c.Id == a.Customer, cancel);
+        var line = await write.InvoiceLines.AsNoTracking().FirstAsync(l => l.InvoiceId == invoice, cancel);
+
+        Task<int> SellerName(string name) => write.Tenants.Where(t => t.Id == a.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.LegalName, name), cancel);
+        Task<int> Registration(string number) => write.Tenants.Where(t => t.Id == a.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RegistrationNumber, number), cancel);
+        Task<int> BuyerName(string name) => write.Customers.Where(c => c.Id == a.Customer)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, name), cancel);
+        Task<int> Description(string text) => write.InvoiceLines.Where(l => l.Id == line.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Description, text), cancel);
+        Task<int> TaxLineRate(int rate) => write.InvoiceTaxLines.Where(t => t.InvoiceId == invoice)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.TaxRatePercent, rate), cancel);
+
+        async Task RefusedAsync(Guid tenant, Guid draft, string empty)
+        {
+            var before = await database.TableStatesAsync(cancel);
+            var refused = await host.SendAsync(new ApprovalCommand(tenant, draft, Approver), cancel);
+            Assert.Equal((CommandErrorCode?)CommandErrorCode.MissingItems, refused.Error?.Code);
+            Assert.EndsWith($"empty: {empty}.", refused.Error!.Message, StringComparison.Ordinal);
+            Assert.Equal(before, await database.TableStatesAsync(cancel));
+        }
+
+        foreach (var (set, emptied, filled, named) in new (Func<string, Task<int>>, string, string, string)[]
+        {
+            (SellerName, "", seller.LegalName, "the seller's name"),
+            (Registration, " ", seller.RegistrationNumber, "the seller's registration number"),
+            (BuyerName, "\u3000", buyer.Name, "the buyer's name"),
+            (Description, "", line.Description, "a line's description"),
+        })
+        {
+            Assert.Equal(1, await set(emptied));
+            await RefusedAsync(a.Id, invoice, named);
+            Assert.Equal(1, await set(filled));
+        }
+
+        // The draft's one tax line moved to another rate, so its lines' rate has none; with the buyer's name, two items.
+        Assert.Equal(1, await TaxLineRate(line.TaxRatePercent + 1));
+        await RefusedAsync(a.Id, invoice, $"the tax at {line.TaxRatePercent}%");
+        await BuyerName("");
+        await RefusedAsync(a.Id, invoice, $"the buyer's name, the tax at {line.TaxRatePercent}%");
+        await BuyerName(buyer.Name);
+        await TaxLineRate(line.TaxRatePercent);
+
+        var issued = await host.SendAsync(new ApprovalCommand(a.Id, invoice, Approver), cancel);
+        Assert.True(issued.Succeeded, issued.ToString());
+
+        await using var writeB = database.NewContext(b.Id);
+        Assert.Equal(6, await writeB.InvoiceLines.Where(l => l.InvoiceId == invoiceB).ExecuteDeleteAsync(cancel));
+        await RefusedAsync(b.Id, invoiceB, "the lines");
     }
 
     /// <summary>

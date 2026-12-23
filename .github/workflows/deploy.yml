@@ -370,8 +370,8 @@ jobs:
         run: |
           "$RUNNER_TEMP/efbundle" --connection "Server=tcp:$SQL_FQDN,1433;Database=$DATABASE;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False"
 
-      # The invoice routes read in one statement and rest on READ_COMMITTED_SNAPSHOT, and the settlement and invoicing
-      # commands read at SNAPSHOT, which ALLOW_SNAPSHOT_ISOLATION allows. Azure SQL Database has READ_COMMITTED_SNAPSHOT
+      # The invoice routes and the approval read an invoice in one statement and rest on READ_COMMITTED_SNAPSHOT, and the
+      # settlement and invoicing commands read at SNAPSHOT, which ALLOW_SNAPSHOT_ISOLATION allows. Azure SQL Database has READ_COMMITTED_SNAPSHOT
       # on by default, and the migrations turn on ALLOW_SNAPSHOT_ISOLATION. This step reads both settings and prints
       # them, so the log shows what this database has. It only reads; changing a setting is the owner's call. It signs
       # in with the Azure CLI's Entra token for the database, masked and never printed, as the database user's script
