@@ -526,33 +526,42 @@
   background: var(--energy-surplus);
 }
 
+// The bar's own ground is its track. Its colours are data, so they are kept in print and in a high-contrast mode.
 .run__bar {
-  display: block;
+  display: flex;
+  background: $layer-accent-01;
   block-size: $spacing-05;
+  forced-color-adjust: none;
   inline-size: 100%;
+  print-color-adjust: exact;
 }
 
-// A gap of the panel's ground between a bar's parts, so they are told apart by more than their colours.
-.run__bar rect {
-  stroke: var(--page-panel);
-  stroke-width: 2px;
-  vector-effect: non-scaling-stroke;
+// A part always shows 2 px of its colour, however small its share.
+.run__part {
+  box-sizing: content-box;
+  flex: 0 1 0;
+  min-inline-size: 2px;
 }
 
-.run__part--track {
-  fill: $layer-accent-01;
+// A gap of the panel's ground between two parts, so they are told apart by more than their colours.
+.run__part + .run__part {
+  border-inline-start: 2px solid var(--page-panel);
+}
+
+.run__rest {
+  flex: 0 1 0;
 }
 
 .run__part--ppa {
-  fill: var(--energy-solar);
+  background: var(--energy-solar);
 }
 
 .run__part--topup {
-  fill: var(--energy-top-up);
+  background: var(--energy-top-up);
 }
 
 .run__part--surplus {
-  fill: var(--energy-surplus);
+  background: var(--energy-surplus);
 }
 
 .run__sites-head {
