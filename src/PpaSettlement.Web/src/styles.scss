@@ -4,33 +4,20 @@
 @use '@carbon/react' with (
   $font-path: '@ibm/plex'
 );
-@use '@carbon/react/scss/colors';
 @use '@carbon/react/scss/config' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/type';
-
-// The page fills the window, its footer at the bottom.
-.page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-.page__content {
-  flex: 1;
-}
-
-// The screens' column, under the header and in the footer.
-.page__body {
-  max-width: 48rem;
-  margin: 0 auto;
-}
-
-// A table of many columns, or a document.
-.page__body--wide {
-  max-width: 62rem;
-}
+@use './energy';
+@use './frame';
+@use './site';
+@use './chart';
+@use './home';
+@use './features';
+@use './how';
+@use './about';
+@use './correction';
+@use './wake';
 
 .page__title {
   @include type.type-style('heading-04');
@@ -39,40 +26,6 @@
 
 .page__code {
   @include type.type-style('code-01');
-}
-
-// A key too long for the header is shortened in its tag, so the language switch always has its room.
-.page__tenant {
-  flex: 0 1 auto;
-  align-self: center;
-  min-inline-size: 0;
-}
-
-// On a narrow phone the header has room for the tenant's key, not for the word before it, which a screen reader keeps.
-@media (max-width: 34.98rem) {
-  .page__tenant-word {
-    position: absolute;
-    overflow: hidden;
-    block-size: 1px;
-    clip-path: inset(50%);
-    inline-size: 1px;
-    white-space: nowrap;
-  }
-}
-
-// The product's name keeps to one line.
-.page .#{$prefix}--header__name {
-  flex: none;
-  white-space: nowrap;
-}
-
-// Below 360 px, which is also a wider window zoomed in, one line has no room for the name: it wraps between its words.
-@media (max-width: 22.48rem) {
-  .page .#{$prefix}--header__name {
-    inline-size: min-content;
-    padding-inline: $spacing-03;
-    white-space: normal;
-  }
 }
 
 // The breadcrumb's steps follow one another and wrap at any width; below 672 px Carbon gives each a line of its own.
@@ -85,46 +38,13 @@
   white-space: normal;
 }
 
-// The language switch sits at the header's right, as wide as its two labels.
-.page__language {
-  align-self: center;
-  width: auto;
-  margin-right: $spacing-03;
-}
-
-// Carbon makes each of the switch's buttons 100% wide and lets them shrink, so two buttons share the switch's width
-// equally, and a label longer than the other is cut with an ellipsis (日本語 beside EN). Each button here is as wide as
-// its own label instead. The selector matches the specificity of Carbon's rule, and comes after it.
-.page__language.#{$prefix}--content-switcher .#{$prefix}--content-switcher-btn {
-  flex: none;
-  inline-size: auto;
-}
-
-.page__footer {
-  padding: $spacing-05 $spacing-07;
-  color: $text-helper;
-}
-
-// Set on the paragraph itself: Carbon gives every `p` a type of its own, which one set on the footer does not reach.
-.page__footer > p {
-  @include type.type-style('helper-text-01');
-}
-
-// On a phone the screen keeps half the margin, so a table and a document have the room.
-@media (max-width: 41.98rem) {
-  .page__content,
-  .page__footer {
-    padding-inline: $spacing-05;
-  }
-}
-
 // A link with an arrow beside its words.
 .page__link {
   gap: $spacing-03;
 }
 
 // Where a link's words wrap, its arrow keeps its size: Carbon's link is a flex row, which would shrink the arrow too.
-.page__body .#{$prefix}--link > svg {
+.page__content .#{$prefix}--link > svg {
   flex: none;
 }
 
@@ -190,49 +110,6 @@
   pointer-events: none;
 }
 
-.start__intro {
-  @include type.type-style('body-01');
-  display: grid;
-  gap: $spacing-03;
-  max-width: 36rem;
-}
-
-.start__heading {
-  @include type.type-style('heading-02');
-  margin: $spacing-07 0 $spacing-05;
-}
-
-.start__tenants {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: $spacing-03;
-  padding: 0;
-  list-style: none;
-}
-
-.start__tenant {
-  display: grid;
-  align-content: start;
-  gap: $spacing-03;
-  height: 100%;
-  min-height: 8rem;
-}
-
-.start__tenant-name {
-  @include type.type-style('heading-compact-01');
-}
-
-.start__tenant-line {
-  @include type.type-style('label-01');
-  color: $text-secondary;
-}
-
-.start__synthetic {
-  @include type.type-style('helper-text-01');
-  margin-top: $spacing-05;
-  color: $text-helper;
-}
-
 .not-found {
   display: grid;
   gap: $spacing-03;
@@ -244,6 +121,11 @@
 
 .not-found__back {
   gap: $spacing-02;
+}
+
+.current-invoice__none {
+  @include type.type-style('body-02');
+  margin-block-end: $spacing-05;
 }
 
 .month-stepper {
@@ -280,6 +162,11 @@
   @include type.type-style('body-compact-01');
   max-width: 40rem;
   color: $text-secondary;
+}
+
+.invoices__correction {
+  justify-self: start;
+  margin-block-start: $spacing-03;
 }
 
 .invoices__table {
@@ -324,6 +211,12 @@
 
 .invoice__notice .page__link {
   margin-block-start: $spacing-03;
+}
+
+// Each of a notice's links has its own line.
+.invoice__links {
+  display: grid;
+  justify-items: start;
 }
 
 .invoice {
@@ -407,6 +300,7 @@
 }
 
 .invoice__due {
+  --#{$prefix}-layer: var(--page-panel-inset);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -541,22 +435,6 @@
   }
 }
 
-// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes. The dark ones follow
-// the system's setting, as the page's theme does.
-.run {
-  --run-ppa: #{colors.$blue-60};
-  --run-topup: #{colors.$gray-40};
-  --run-surplus: #{colors.$blue-20};
-}
-
-@media (prefers-color-scheme: dark) {
-  .run {
-    --run-ppa: #{colors.$blue-50};
-    --run-topup: #{colors.$gray-60};
-    --run-surplus: #{colors.$blue-80};
-  }
-}
-
 .run__breadcrumb {
   overflow-wrap: anywhere;
 }
@@ -624,37 +502,53 @@
 }
 
 .run__swatch--ppa {
-  background: var(--run-ppa);
+  background: var(--energy-solar);
 }
 
 .run__swatch--topup {
-  background: var(--run-topup);
+  background: var(--energy-top-up);
 }
 
 .run__swatch--surplus {
-  background: var(--run-surplus);
+  background: var(--energy-surplus);
 }
 
+// The bar's own ground is its track. Its colours are data, so they are kept in print and in a high-contrast mode.
 .run__bar {
-  display: block;
+  display: flex;
+  background: $layer-accent-01;
   block-size: $spacing-05;
+  forced-color-adjust: none;
   inline-size: 100%;
+  print-color-adjust: exact;
 }
 
-.run__part--track {
-  fill: $layer-02;
+// A part always shows 2 px of its colour, however small its share.
+.run__part {
+  box-sizing: content-box;
+  flex: 0 1 0;
+  min-inline-size: 2px;
+}
+
+// A gap of the panel's ground between two parts, so they are told apart by more than their colours.
+.run__part + .run__part {
+  border-inline-start: 2px solid var(--page-panel);
+}
+
+.run__rest {
+  flex: 0 1 0;
 }
 
 .run__part--ppa {
-  fill: var(--run-ppa);
+  background: var(--energy-solar);
 }
 
 .run__part--topup {
-  fill: var(--run-topup);
+  background: var(--energy-top-up);
 }
 
 .run__part--surplus {
-  fill: var(--run-surplus);
+  background: var(--energy-surplus);
 }
 
 .run__sites-head {

@@ -36,6 +36,8 @@ export interface PageTableProps<K extends string> {
   rows: PageRow<K>[];
   /** The one line shown in the table's body when it has no rows. */
   empty?: string;
+  /** Rows under the body that sum it up, as `tr` elements: their cells may span columns. */
+  foot?: ReactNode;
   className?: string;
   /** What stands above the table, in its container. */
   children?: ReactNode;
@@ -56,6 +58,7 @@ export function PageTable<K extends string>({
   columns,
   rows,
   empty,
+  foot,
   className,
   children,
 }: PageTableProps<K>) {
@@ -113,6 +116,7 @@ export function PageTable<K extends string>({
                   );
                 })}
               </TableBody>
+              {foot !== undefined && <tfoot>{foot}</tfoot>}
             </Table>
           </ScrollBox>
         </TableContainer>

@@ -1,23 +1,16 @@
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { currentTheme, onThemeChange } from './theme';
 
-const query = '(prefers-color-scheme: dark)';
-
-/** The reader's system setting as a media query list, or none where the browser has no `matchMedia`. */
-function darkQuery(): MediaQueryList | undefined {
-  return typeof window.matchMedia === 'function' ? window.matchMedia(query) : undefined;
-}
-
-function subscribe(onChange: () => void): () => void {
-  const list = darkQuery();
-  list?.addEventListener('change', onChange);
-  return () => list?.removeEventListener('change', onChange);
-}
-
-/** Whether the reader's system asks for a dark theme; it follows a change of the setting while the page is open. */
+/**
+ * Whether the page is dark: the reader's choice, else the system's setting, each followed while the page is open. The
+ * browser's own parts, such as its scroll bars, are told the same.
+ */
 export function useDarkScheme(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => darkQuery()?.matches ?? false,
-    () => false,
-  );
+  const theme = useSyncExternalStore(onThemeChange, currentTheme);
+
+  useLayoutEffect(() => {
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
+  return theme === 'dark';
 }

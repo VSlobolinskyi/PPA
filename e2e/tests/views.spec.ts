@@ -162,6 +162,7 @@ for (const walk of walks) {
   test(`${tenant}'s chain in ${language}, from its customers to a run and back`, async ({
     page,
     apiRequests,
+    openSite,
     paceApi,
   }) => {
     // Two languages' walks share the run's request limit, so the second may wait for its share, step by step.
@@ -237,12 +238,12 @@ for (const walk of walks) {
     };
 
     await test.step(`customers in ${language}`, async () => {
-      await page.goto('/');
+      await openSite('/');
       if (language === 'ja') {
         await page.getByRole('tab', { name: '日本語' }).click();
       }
       const [customers] = (await reading([customersPath], () =>
-        page.getByRole('link', { name: tenant }).click(),
+        page.getByRole('link', { name: text(tenant === 'tenant-a' ? 'retailer.a' : 'retailer.b') }).click(),
       )) as [Customer[]];
       expect(customers).toHaveLength(1);
       customer = customers[0]!;
@@ -292,6 +293,10 @@ for (const walk of walks) {
       await expect(page.getByRole('link', { name: text('invoice.correction.link') })).toHaveAttribute(
         'href',
         `/t/${tenant}/invoices/${first.id}`,
+      );
+      await expect(page.getByRole('link', { name: text('correction.fromInvoice') })).toHaveAttribute(
+        'href',
+        `/t/${tenant}/customers/${customer.id}/correction?month=2026-11`,
       );
 
       // The six items of a qualified invoice (SPEC.md rule I2), and the invoice's own number, date and status.
@@ -371,8 +376,8 @@ for (const walk of walks) {
       await expectNovember();
     });
 
-    // One read per view: the customers; the month with its customer's name; October and back; the invoice; the run
+    // Home's, which wakes the database, then one read per view: the customers; the month with its customer's name; October and back; the invoice; the run
     // with its customer's name; and the month again.
-    expect(await apiRequests.sent()).toHaveLength(10);
+    expect(await apiRequests.sent()).toHaveLength(11);
   });
 }

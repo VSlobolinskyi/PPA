@@ -44,7 +44,7 @@ const customersScreenText: CarbonText[] = [
     component: 'Breadcrumb',
     prop: 'aria-label',
     key: 'customers.breadcrumb',
-    read: () => screen.getByRole('navigation').getAttribute('aria-label'),
+    read: () => document.querySelector('.cds--breadcrumb')?.closest('nav')?.getAttribute('aria-label'),
   },
   ...Object.entries(tableTextKeys).map(
     ([id, key]): CarbonText => ({

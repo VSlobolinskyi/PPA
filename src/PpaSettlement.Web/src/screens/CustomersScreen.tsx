@@ -1,12 +1,12 @@
-import { Breadcrumb, BreadcrumbItem } from '@carbon/react';
 import { ArrowRight } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { isCustomerList, type CustomerItem } from '../api/customers';
 import { checkedRead } from '../api/shape';
 import { useApiRead } from '../api/useApiRead';
 import { customersPath, isTenantKey, monthInvoicesPath } from '../routes/paths';
 import { openingMonth } from '../shell/constants';
+import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable } from '../shell/PageTable';
@@ -23,7 +23,7 @@ function TenantCustomers({ tenant }: { tenant: string }) {
   const { t } = useTranslation();
   const read = checkedRead(useApiRead<unknown>(customersPath(tenant)), isCustomerList);
 
-  // A tenant the API does not know is not found: the page names it nowhere, the header's Tag included.
+  // A tenant the API does not know is not found: the page names it nowhere.
   if (read.state.kind === 'notFound') {
     return (
       <Page>
@@ -33,13 +33,8 @@ function TenantCustomers({ tenant }: { tenant: string }) {
   }
 
   return (
-    <Page tenant={tenant}>
-      <Breadcrumb aria-label={t('customers.breadcrumb')} noTrailingSlash>
-        <BreadcrumbItem>
-          <Link to="/">{t('customers.breadcrumbStart')}</Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem isCurrentPage>{tenant}</BreadcrumbItem>
-      </Breadcrumb>
+    <Page>
+      <DemoBreadcrumb tenant={tenant} />
       <h1 id="customers-title" className="page__title">
         {t('customers.title')}
       </h1>

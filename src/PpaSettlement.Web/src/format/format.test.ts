@@ -9,11 +9,32 @@ afterEach(() => {
 });
 
 describe('the formats, in English and in Japanese', () => {
+  test('a count groups its thousands', () => {
+    expect(en.count(1440)).toBe('1,440');
+    expect(ja.count(1440)).toBe('1,440');
+  });
+
+  test('an amount before rounding has 2 decimals and no unit', () => {
+    expect(en.exact(5441.432)).toBe('5,441.43');
+    expect(ja.exact(5441.432)).toBe('5,441.43');
+    expect(en.exact(1000)).toBe('1,000.00');
+    expect(ja.exact(1000)).toBe('1,000.00');
+  });
+
   test('yen has no decimals', () => {
     expect(en.yen(50905)).toBe('¥50,905');
     expect(ja.yen(50905)).toBe('￥50,905');
     expect(en.yen(0)).toBe('¥0');
     expect(ja.yen(0)).toBe('￥0');
+  });
+
+  test('a change in yen has its sign, a true minus, and none on 0', () => {
+    expect(en.yenChange(-6)).toBe('\u2212¥6');
+    expect(ja.yenChange(-6)).toBe('\u2212￥6');
+    expect(en.yenChange(1200)).toBe('+¥1,200');
+    expect(ja.yenChange(1200)).toBe('+￥1,200');
+    expect(en.yenChange(0)).toBe('¥0');
+    expect(ja.yenChange(0)).toBe('￥0');
   });
 
   test('a unit price has at least 2 decimals, and up to the 4 it can hold', () => {
@@ -51,6 +72,11 @@ describe('the formats, in English and in Japanese', () => {
   test('a billing month shows as a month and its year', () => {
     expect(en.month('2026-11')).toBe('November 2026');
     expect(ja.month('2026-11')).toBe('2026年11月');
+  });
+
+  test("a month's name stands without its year", () => {
+    expect(en.monthName('2026-11')).toBe('November');
+    expect(ja.monthName('2026-11')).toBe('11月');
   });
 
   test('a billing period shows its first and last day', () => {

@@ -1,0 +1,263 @@
+// How it works: six numbered steps down one line, each with its figures on a panel.
+@use '@carbon/react/scss/config' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+
+.how__top {
+  padding-block: 4.5rem $spacing-05;
+}
+
+.how__steps {
+  padding-block-start: 2.5rem;
+}
+
+.how__step {
+  position: relative;
+  display: grid;
+  column-gap: $spacing-07;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  padding-block-end: 3.5rem;
+}
+
+.how__step:last-child {
+  padding-block-end: 0;
+}
+
+// The line from one number to the next.
+.how__step:not(:last-child)::before {
+  position: absolute;
+  border-inline-start: 1px solid $border-subtle;
+  content: '';
+  inset-block: 2.75rem 0.25rem;
+  inset-inline-start: 1.1875rem;
+}
+
+.how__number {
+  display: grid;
+  border-radius: 50%;
+  background: $background-brand;
+  block-size: 2.5rem;
+  color: $text-on-color;
+  font-weight: 600;
+  inline-size: 2.5rem;
+  place-items: center;
+}
+
+.how__step-title {
+  align-self: center;
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.how__step-title:lang(ja),
+.how__way-title:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.how__step-body {
+  grid-column: 2;
+}
+
+.how__step-text {
+  max-width: 47.5rem;
+  color: $text-secondary;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  margin-block: $spacing-03 1.25rem;
+  text-wrap: pretty;
+}
+
+.how__panel {
+  padding: $spacing-06;
+}
+
+.how__actions {
+  margin-block-start: 0;
+}
+
+.how__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-05 3.5rem;
+}
+
+.how__figures dt {
+  @include type.type-style('body-01');
+  color: $text-secondary;
+}
+
+.how__figures dd {
+  font-size: 1.875rem;
+  font-weight: 300;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.month-grid + .how__figures {
+  margin-block-start: $spacing-06;
+}
+
+.how__ways {
+  display: grid;
+  gap: $spacing-06 3.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-end: $spacing-05;
+}
+
+.how__way-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-block-end: $spacing-03;
+}
+
+// Tables on the panel's own ground, a strong rule under their headers, which take the height of their words.
+.how__table {
+  --#{$prefix}-layer: transparent;
+  --#{$prefix}-layer-accent: transparent;
+}
+
+// Carbon keeps room above a table for a title of its own.
+.how__panel .#{$prefix}--data-table-container {
+  padding-block-start: 0;
+}
+
+.how__table thead th {
+  border-block-end: 1px solid $border-inverse;
+  block-size: auto;
+  padding-block: 0.625rem;
+  vertical-align: bottom;
+}
+
+.how__table.#{$prefix}--data-table .page__figure .#{$prefix}--table-header-label:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.how__table.#{$prefix}--data-table td,
+.how__table tfoot th {
+  border-block-end-color: $border-subtle;
+  color: $text-primary;
+}
+
+.how__table.#{$prefix}--data-table td.how__exact {
+  color: $text-secondary;
+}
+
+.how__table strong {
+  font-weight: 600;
+}
+
+// Carbon styles a table's head and body, not its foot.
+.how__table tfoot th,
+.how__table tfoot td {
+  @include type.type-style('body-compact-01');
+  border-block-end: 1px solid $border-subtle;
+  background: none; // Carbon gives every `th` the head's grey.
+  padding: $spacing-04 $spacing-05;
+  text-align: start;
+}
+
+.how__table tfoot td.page__figure {
+  text-align: end;
+}
+
+.how__table tfoot .how__sum th,
+.how__table tfoot .how__sum td {
+  font-weight: 600;
+}
+
+.how__table tfoot .how__total th,
+.how__table tfoot .how__total td {
+  font-size: 1.125rem;
+}
+
+@media (max-width: 65.98rem) {
+  .how__ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// On a phone the number stands beside its heading alone, and the step's figures take the whole width.
+@media (max-width: 41.98rem) {
+  .how__top {
+    padding-block-start: 2.25rem;
+  }
+
+  .how__steps {
+    padding-block-start: $spacing-06;
+  }
+
+  .how__step {
+    column-gap: $spacing-04;
+    padding-block-end: 2.75rem;
+  }
+
+  .how__step:not(:last-child)::before {
+    display: none;
+  }
+
+  .how__step-title {
+    font-size: 1.5rem;
+    line-height: 1.3;
+  }
+
+  .how__step-body {
+    grid-column: 1 / -1;
+  }
+
+  .how__panel {
+    padding: $spacing-05;
+  }
+
+  .how__figures {
+    display: grid;
+    column-gap: $spacing-05;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .how__figures dd {
+    font-size: 1.25rem;
+    font-weight: 400;
+  }
+
+  .how__table.#{$prefix}--data-table th,
+  .how__table.#{$prefix}--data-table td {
+    font-size: 0.8125rem;
+    padding-inline: 0.1875rem;
+  }
+
+  .how__table.#{$prefix}--data-table thead .#{$prefix}--table-header-label {
+    font-size: 0.75rem;
+  }
+
+  // A line's name and its product take two lines, so its amount, the figure the step is about, is in sight.
+  .how__invoice.#{$prefix}--data-table tbody td:nth-child(2),
+  .how__invoice.#{$prefix}--data-table tbody td:nth-child(3) {
+    white-space: normal;
+  }
+
+  // Halves of even length, so the longer Japanese name breaks between its two words; the shorter has room for one line.
+  .how__invoice tbody td:nth-child(2) {
+    min-inline-size: 4rem;
+    text-wrap: balance;
+  }
+
+  .how__invoice.#{$prefix}--data-table:lang(ja) tr:not(.how__total) > td {
+    font-size: 0.75rem;
+  }
+
+  .how__table.#{$prefix}--data-table tr > :first-child {
+    padding-inline-start: 0;
+  }
+
+  .how__table.#{$prefix}--data-table tr > :last-child {
+    padding-inline-end: 0;
+  }
+
+  .how__table.#{$prefix}--data-table .how__total > * {
+    font-size: 1rem;
+  }
+}

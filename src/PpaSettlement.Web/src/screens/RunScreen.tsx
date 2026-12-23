@@ -1,4 +1,4 @@
-import { Breadcrumb, BreadcrumbItem, Tile } from '@carbon/react';
+import { BreadcrumbItem, Tile } from '@carbon/react';
 import { ArrowLeft } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
@@ -9,6 +9,7 @@ import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
 import { customersPath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
 import { kwhUnit } from '../shell/constants';
+import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
@@ -43,14 +44,8 @@ function TenantRun({ tenant, runId }: { tenant: string; runId: string }) {
       ? customers.body.find(({ id }) => id.toLowerCase() === run.customerId.toLowerCase())
       : undefined;
   return (
-    <Page tenant={tenant} wide>
-      <Breadcrumb aria-label={t('customers.breadcrumb')} noTrailingSlash className="run__breadcrumb">
-        <BreadcrumbItem>
-          <Link to="/">{t('customers.breadcrumbStart')}</Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem>
-          <Link to={customersPath(tenant)}>{tenant}</Link>
-        </BreadcrumbItem>
+    <Page wide>
+      <DemoBreadcrumb tenant={tenant} className="run__breadcrumb">
         {run && (
           <BreadcrumbItem>
             <Link to={monthInvoicesPath(tenant, run.customerId, run.billingMonth)}>
@@ -59,7 +54,7 @@ function TenantRun({ tenant, runId }: { tenant: string; runId: string }) {
           </BreadcrumbItem>
         )}
         <BreadcrumbItem isCurrentPage>{t('run.title')}</BreadcrumbItem>
-      </Breadcrumb>
+      </DemoBreadcrumb>
       <h1 className="page__title run__title">{t('run.title')}</h1>
       <ReadStates read={read}>{(body) => <RunFigures tenant={tenant} run={body} />}</ReadStates>
     </Page>
@@ -86,7 +81,7 @@ function RunFigures({ tenant, run }: { tenant: string; run: RunItem }) {
         <EnergyTile label={t('run.surplus')} wh={run.surplusWh} />
       </div>
 
-      <Tile className="run__split">
+      <Tile className="page__panel run__split">
         <Legend
           parts={[
             { kind: 'ppa', label: t('run.allocated') },
@@ -151,29 +146,26 @@ interface BarProps {
   label?: string;
   /** The energy the bar's whole width stands for. */
   scaleWh: number;
-  /** The parts, from the left, each starting where the one before it ends. */
+  /** The parts, from the left; one of nothing is not drawn. */
   parts: { kind: PartKind; wh: number }[];
 }
 
-/** A bar drawn to scale: its parts' widths are percentages of `scaleWh`. */
+/**
+ * A bar drawn to scale: its parts and the rest of its track share its width as their energies share `scaleWh`. The
+ * styles give a part above zero a least width, which the others make room for, so the bar never outgrows its track.
+ */
 function Bar({ label, scaleWh, parts }: BarProps) {
-  // Where the whole is nothing, so is each part: a width of 0, not the NaN of 0 / 0.
-  const percent = (wh: number) => (scaleWh > 0 ? (wh / scaleWh) * 100 : 0);
+  const drawn = parts.filter(({ wh }) => wh > 0);
+  const restWh = Math.max(0, scaleWh - drawn.reduce((sum, { wh }) => sum + wh, 0));
   const text = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
 
   return (
-    <svg className="run__bar" viewBox="0 0 100 10" preserveAspectRatio="none" {...text}>
-      <rect className="run__part--track" width={100} height={10} />
-      {parts.map(({ kind, wh }, index) => (
-        <rect
-          key={kind}
-          className={`run__part--${kind}`}
-          x={percent(parts.slice(0, index).reduce((sum, part) => sum + part.wh, 0))}
-          width={percent(wh)}
-          height={10}
-        />
+    <div className="run__bar" {...text}>
+      {drawn.map(({ kind, wh }) => (
+        <span key={kind} className={`run__part run__part--${kind}`} style={{ flexGrow: wh }} />
       ))}
-    </svg>
+      {restWh > 0 && <span className="run__rest" style={{ flexGrow: restWh }} />}
+    </div>
   );
 }
 
@@ -207,29 +199,31 @@ function SitesTable({ sites }: { sites: RunSiteItem[] }) {
   );
 
   return (
-    <PageTable
-      labelledBy="run-sites"
-      className="run__sites"
-      columns={[
-        { key: 'site', header: t('invoice.site'), className: 'page__whole' },
-        { key: 'consumption', header: t('run.consumption'), className: 'page__figure' },
-        { key: 'ppaShare', header: t('run.ppaShare'), className: 'page__figure' },
-        { key: 'topUp', header: t('run.topUp'), className: 'page__figure' },
-        { key: 'bar', header: t('run.siteBar'), headerHidden: true, className: 'run__bar-cell' },
-      ]}
-      rows={rows}
-    >
-      <div className="run__sites-head">
-        <h2 id="run-sites" className="run__sites-title">
-          {t('run.bySite')}
-        </h2>
-        <Legend
-          parts={[
-            { kind: 'ppa', label: t('invoice.kindPpa') },
-            { kind: 'topup', label: t('invoice.kindTopUp') },
-          ]}
-        />
-      </div>
-    </PageTable>
+    <div className="page__panel">
+      <PageTable
+        labelledBy="run-sites"
+        className="run__sites"
+        columns={[
+          { key: 'site', header: t('invoice.site'), className: 'page__whole' },
+          { key: 'consumption', header: t('run.consumption'), className: 'page__figure' },
+          { key: 'ppaShare', header: t('run.ppaShare'), className: 'page__figure' },
+          { key: 'topUp', header: t('run.topUp'), className: 'page__figure' },
+          { key: 'bar', header: t('run.siteBar'), headerHidden: true, className: 'run__bar-cell' },
+        ]}
+        rows={rows}
+      >
+        <div className="run__sites-head">
+          <h2 id="run-sites" className="run__sites-title">
+            {t('run.bySite')}
+          </h2>
+          <Legend
+            parts={[
+              { kind: 'ppa', label: t('invoice.kindPpa') },
+              { kind: 'topup', label: t('invoice.kindTopUp') },
+            ]}
+          />
+        </div>
+      </PageTable>
+    </div>
   );
 }

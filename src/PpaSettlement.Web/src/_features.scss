@@ -1,0 +1,350 @@
+// Features: each claim beside its evidence, the table of what goes wrong, and the closing band.
+@use '@carbon/react/scss/config' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+
+.features__top {
+  padding-block: 4.5rem $spacing-05;
+}
+
+.features__claim {
+  display: grid;
+  align-items: center;
+  border-block-end: 1px solid $border-subtle;
+  gap: 4.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  padding-block: 2.75rem;
+}
+
+.features__claim:last-child {
+  border-block-end: 0;
+}
+
+.features__claim:nth-child(even) {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+// Every other claim has its evidence at the left; a screen reader still meets the claim first.
+.features__claim:nth-child(even) .features__evidence {
+  order: -1;
+}
+
+.features__claim-title {
+  font-size: 1.875rem;
+  font-weight: 400;
+  line-height: 1.25;
+  margin-block-end: 0.875rem;
+  text-wrap: balance;
+}
+
+.features__claim-text {
+  color: $text-secondary;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.features__claim-title:lang(ja),
+.features__closing-title:lang(ja),
+.features__trace span:lang(ja),
+.features__items:lang(ja),
+.features__apart:lang(ja),
+.features__terms th:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.features__claim-text:lang(ja),
+.features__hint:lang(ja),
+.features__problems tbody td:lang(ja) {
+  text-wrap: balance;
+}
+
+.features__evidence {
+  padding: $spacing-06;
+}
+
+.features__hint {
+  @include type.type-style('body-01');
+  color: $text-secondary;
+  margin-block-start: $spacing-05;
+  text-wrap: pretty;
+}
+
+// The steps down from a total, along one line.
+.features__trace {
+  border-inline-start: 2px solid $border-interactive;
+  margin-inline-start: 0.3125rem;
+}
+
+.features__trace li {
+  position: relative;
+  display: grid;
+  align-items: baseline;
+  gap: $spacing-05;
+  grid-template-columns: 9.375rem 1fr;
+  padding: $spacing-04 0 $spacing-04 1.25rem;
+}
+
+.features__trace li::before {
+  position: absolute;
+  border-radius: 50%;
+  background: $border-interactive;
+  block-size: 0.625rem;
+  content: '';
+  inline-size: 0.625rem;
+  inset-block-start: 1.25rem;
+  inset-inline-start: -6px;
+}
+
+.features__trace strong {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.features__trace span {
+  color: $text-secondary;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+// The page's tables stand on its own ground, a strong rule under their headers, which take the height of their words.
+.features__terms,
+.features__problems {
+  --#{$prefix}-layer: transparent;
+  --#{$prefix}-layer-accent: transparent;
+}
+
+.features__terms thead th,
+.features__problems thead th {
+  border-block-end: 1px solid $border-inverse;
+  block-size: auto;
+  padding-block: 0.625rem;
+  vertical-align: bottom;
+}
+
+.features__terms thead th .#{$prefix}--table-header-label {
+  text-wrap: balance;
+}
+
+// A Japanese header here wraps between its phrases, so the three columns fit a phone.
+.features__terms.#{$prefix}--data-table .page__figure .#{$prefix}--table-header-label {
+  word-break: inherit;
+}
+
+.features__terms td:first-child {
+  white-space: nowrap;
+}
+
+.features__terms .features__terms-surplus td {
+  border-block-start: 1px solid $border-inverse;
+  color: $text-primary;
+  font-weight: 600;
+}
+
+// The two totals stand on one line, also where one label takes two.
+.features__chain {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.75rem;
+}
+
+.features__chain > svg {
+  align-self: center;
+  flex: none;
+  fill: $icon-secondary;
+}
+
+.features__total {
+  font-size: 2.25rem;
+  font-weight: 300;
+  line-height: 1.2;
+  margin-block: $spacing-02 $spacing-03;
+}
+
+.features__total--old {
+  color: $text-secondary;
+}
+
+.features__total s {
+  text-decoration-thickness: 1px;
+}
+
+.features__facts dd,
+.features__items span {
+  text-wrap: balance;
+}
+
+// Carbon gives a tag a margin of its own.
+.features__chain .#{$prefix}--tag,
+.features__status .#{$prefix}--tag {
+  margin: 0;
+}
+
+.features__facts {
+  display: grid;
+  gap: 0.875rem;
+  grid-template-columns: 8.125rem 1fr;
+  line-height: 1.5;
+}
+
+.features__facts dt {
+  color: $text-secondary;
+}
+
+.features__status {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+}
+
+.features__items {
+  display: grid;
+  gap: 0.875rem $spacing-06;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  line-height: 1.5;
+}
+
+.features__items li {
+  display: grid;
+  gap: $spacing-03;
+  grid-template-columns: auto 1fr;
+}
+
+.features__items svg {
+  fill: $link-primary;
+  margin-block-start: 0.125rem;
+}
+
+// Two boxes with a wall between them.
+.features__apart {
+  position: relative;
+  display: grid;
+  gap: 1.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  line-height: 1.5;
+}
+
+.features__apart::before {
+  position: absolute;
+  border-inline-start: 2px solid $border-interactive;
+  content: '';
+  inset-block: -$spacing-03;
+  inset-inline-start: calc(50% - 1px);
+}
+
+.features__apart li {
+  background: var(--page-panel-inset);
+  padding: 1.25rem;
+}
+
+.features__problems td,
+.features__problems th {
+  inline-size: 50%;
+}
+
+.features__problems tbody td {
+  font-size: 1rem;
+  line-height: 1.5;
+  padding-block: $spacing-05;
+  text-wrap: pretty;
+}
+
+.features__problems tbody td:last-child {
+  color: $text-primary;
+}
+
+.features__closing {
+  margin-block-start: 4.5rem;
+  padding-block: $spacing-09;
+}
+
+.features__closing .page__column {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-05 $spacing-07;
+}
+
+.features__closing .site__actions {
+  margin-block-start: 0;
+}
+
+.features__closing-title {
+  font-size: 2.125rem;
+  font-weight: 300;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+@media (max-width: 65.98rem) {
+  .features__claim,
+  .features__claim:nth-child(even) {
+    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .features__claim:nth-child(even) .features__evidence {
+    order: 0;
+  }
+}
+
+@media (max-width: 41.98rem) {
+  .features__top {
+    padding-block-start: 2.25rem;
+  }
+
+  .features__claim-title {
+    font-size: 1.625rem;
+  }
+
+  .features__evidence {
+    padding: $spacing-05;
+  }
+
+  .features__trace li {
+    gap: 0.125rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .features__chain {
+    gap: 0.875rem;
+  }
+
+  .features__total {
+    font-size: 1.625rem;
+  }
+
+  .features__facts {
+    column-gap: $spacing-03;
+    font-size: 0.9375rem;
+    grid-template-columns: auto 1fr;
+  }
+
+  .features__items {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .features__apart {
+    gap: 1.25rem;
+  }
+
+  .features__apart li {
+    padding: $spacing-05;
+  }
+
+  .features__terms td,
+  .features__terms th,
+  .features__problems tbody td,
+  .features__problems th {
+    padding-inline: $spacing-03;
+  }
+
+  .features__problems tbody td {
+    font-size: 0.875rem;
+  }
+}

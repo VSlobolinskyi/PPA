@@ -1,28 +1,41 @@
 # PPA settlement
 
-A multi-tenant corporate-PPA settlement service: it allocates a solar plant's half-hourly output across a buyer's
-sites, prices it, adds Japanese consumption tax and issues immutable invoices. A simplified learning model built from
-public sources, with synthetic data; not a production billing system.
+A multi-tenant settlement service for corporate PPAs (power purchase agreements): it allocates a solar plant's
+half-hourly output across a buyer's sites, prices it, adds Japanese consumption tax and issues immutable invoices. A
+simplified learning model built from public sources, with synthetic data; not a production billing system.
 
-Status: complete. Every rule in `SPEC.md` is built, and each names the tests that check it, all of them in this
+**Live:** the site, **https://ambitious-dune-0d7bcff00.6.azurestaticapps.net**. Four pages, Home, Features, How it works
+and About, explain the service on one settled month, and "Open the demo" leads to that month's records, read from the
+live API. In English and Japanese, light and dark.
+
+**Status:** complete. Every rule in `SPEC.md` is built, and each names the tests that check it, all of them in this
 repository. For each tenant, the service settles a month, drafts the invoice and issues it on approval. An issued
-invoice is corrected by a new one, which leaves the first unchanged. The results are read through a read-only API and a
-page in English and Japanese, both live.
+invoice is corrected by a new one, which leaves the first unchanged. Claude Code agents wrote the code and the
+documents from the owner's decisions ("How it is built", below).
 
-Live: the page, **https://ambitious-dune-0d7bcff00.6.azurestaticapps.net**, in English and Japanese, deployed from
-`main`. For each of two tenants, `tenant-a` and `tenant-b`, it shows the customers, a customer's invoices of a month,
-an invoice, and the settlement run the invoice prices, each read from the API's own route, the four named below. The
-API answers at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, also deployed from `main`. Its database holds
-the seed's chain for each tenant: November 2026's invoice, issued and then superseded by its issued correction, with
-the run each one prices. Its routes walk it: `/t/tenant-a/customers`, then a customer's
-`/t/tenant-a/customers/{id}/invoices?month=2026-11`, an invoice's `/t/tenant-a/invoices/{id}` and its run's
-`/t/tenant-a/runs/{id}`, each id from the answer before; `/health` reads no database. Each client address may send
-the data routes 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5). The free database
-pauses when idle: after about 20 idle minutes, measured on 2026-12-16, while its configured delay reads 60. A data
-request ends that pause. While the database resumes, a data route retries for at most 20 seconds, then answers 503 with
-`Retry-After: 30` (`SPEC.md` rule R4), and the same request about a minute later answers 200. A different pause comes
-if the month's free allowance runs out: the database then stays paused until the next calendar month, no request
-ends it, and the data routes answer the same 503 (`docs/deployment.md`, "The cold start").
+## The live demo and its API
+
+There are two retailers, each a tenant: `tenant-a` and `tenant-b`. For each, the demo opens on its customers (a customer
+is the buyer above), then a customer's invoices of a month, what a correction changed, an invoice, and the settlement
+run behind it: one calculation of a customer's month from its meter readings. For each retailer, the database holds
+November 2026's invoice, the correction that replaced it, and the run behind each. The first invoice's content is as
+it was issued; only its status now reads superseded.
+
+The API is at **https://app-ppa-4l2dy2vkzm4ok.azurewebsites.net**, deployed from `main` like the site. Its routes answer
+GET with JSON and need no key. Each id comes from the answer before, and `tenant-b` works the same way:
+
+- `/t/tenant-a/customers`
+- `/t/tenant-a/customers/{id}/invoices?month=2026-11`
+- `/t/tenant-a/invoices/{id}`
+- `/t/tenant-a/runs/{id}`
+
+Each client address may send these 30 requests in each 60 seconds; past that they answer 429 (`SPEC.md` rule R5).
+
+The free database pauses after about 20 idle minutes, and the next request to these routes wakes it, in about a minute.
+Until then they answer 503 with `Retry-After: 30`, each after trying for up to 20 seconds (rule R4), so a caller who
+waits as told may need a second try; the demo's screens wait and send again by themselves. A visit that opens on one of
+the four pages sends such a request only to wake the database for the demo: the pages' own figures are built into the
+site. If the month's free allowance runs out, the 503 lasts until next month (`docs/deployment.md`, "The cold start").
 
 ## What it is, and what it is not
 
@@ -80,12 +93,12 @@ one tax rate, flat prices, corrections only as full reissues, no sign-in, synthe
 | Path | What it holds |
 |---|---|
 | `src/PpaSettlement.Core` | Domain types and rules: the JST half-hour and billing-month time model, the energy allocation rules (`Energy/`), the money rules of `SPEC.md` section 5 (`Money/`), enumerations |
-| `src/PpaSettlement.Data` | The EF Core model (`Entities/`, one file per entity, and `SettlementDbContext.cs`), the four commands (`Commands/`), the reference-data seed and the seed's chain through the commands (`Seeding/`), the query for a run's per-site totals (`Queries/`), and how a connection waits for the free database to wake (`Resilience/`) |
+| `src/PpaSettlement.Data` | The EF Core model (`Entities/`, one file per entity, and `SettlementDbContext.cs`), the four commands (`Commands/`), the reference-data seed and the seed's chain through the commands, the text of the demo month's file (`Seeding/`), the query for a run's per-site totals (`Queries/`), and how a connection waits for the free database to wake (`Resilience/`) |
 | `src/PpaSettlement.Migrations` | The EF Core migrations, the model snapshot, the design-time factory the EF tools use, and `migrations.sql`, the committed idempotent SQL of every migration |
 | `src/PpaSettlement.Api` | The read-only HTTP API: one folder per route under `Features/` (the tenant routes, `/health`, `/robots.txt`), and under `Infrastructure/` the tenant from the route, the request pipeline and problem details, the telemetry and the Key Vault check |
-| `src/PpaSettlement.Seed` | The seed job's console entry point |
+| `src/PpaSettlement.Seed` | The seed job's console entry point, which also writes the demo month's file from a seeded database |
 | `src/PpaSettlement.Move` | The database move's copy job: every table copied to a new, empty database in foreign-key order, in one transaction, then each table's row count and SHA-256 compared on both sides |
-| `src/PpaSettlement.Web` | The page, its own Node project beside the .NET projects, with its own `package.json`, lock file (`package-lock.json`) and `.nvmrc`: Vite, React and TypeScript with Carbon React, and in `src/api/` the one way it reads the API, which waits out a 503 or a 429 and sends again by itself |
+| `src/PpaSettlement.Web` | The page, which is the whole site, its four front pages and the demo: its own Node project beside the .NET projects, with its own `package.json`, lock file (`package-lock.json`) and `.nvmrc`: Vite, React and TypeScript with Carbon React. In `src/screens/` its screens; in `src/demo/` the demo month's figures (`demo-month.json`, written by the seed job's console, never by hand) and the charts drawn from them; in `src/api/` the one way it reads the API, which waits out a 503 or a 429 and sends again by itself |
 | `tests/PpaSettlement.Tests` | Tests without a database, in a folder per area |
 | `tests/PpaSettlement.IntegrationTests` | Tests against SQL Server in a container, in a folder per area, with the fixtures they share in `Fixtures/` |
 | `tests/PpaSettlement.Testing` | The class library both test projects reference: the test kinds and their check, the `SPEC.md` section 2 parser, and the database faults the wake-up tests inject |
@@ -173,11 +186,15 @@ exist gets, and no changed row. `CONTRIBUTING.md`, "Testing", maps each kind to 
 
 The page's unit tests are Vitest's, run by `npm test` in `src/PpaSettlement.Web`, outside section 10's kinds, which are
 the service's. They stub `fetch` and run the waits on fake timers: a 503 waited out and sent again by itself, a 429's
-wait, a 404, and an error that is not sent again.
+wait, a 404, and an error that is not sent again. They check the front pages' figures and charts against the demo
+month's file, which a pinned-run test compares with the seeded database, and that a visit wakes the database with one
+read.
 
 The end-to-end tests are Playwright's, run by `npm run e2e` in `e2e/`, outside section 10's kinds too. They open the
 built page in Chromium, in English and in Japanese, against the API on a SQL Server in a container that the migrations
 and the seed job have filled. They walk each tenant's chain, from its customers to a month's invoices, the correction
 and its run, and compare its energy and yen figures with ones typed by hand; they also check that no view of the
 chain is wider than a 360-pixel screen, and, with an answer the test makes up, the waits of a 503 and a 429 and an
-error's retry.
+error's retry. They open the four front pages too: each is whole with the API out of reach, in both languages and at
+360 pixels, and sends the API nothing but the read that wakes the database; the ways between them and into the demo
+work, and so do the theme switch and the notice shown while the database wakes.
