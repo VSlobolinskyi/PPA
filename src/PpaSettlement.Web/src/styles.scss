@@ -10,6 +10,7 @@
 @use '@carbon/react/scss/type';
 @use './energy';
 @use './frame';
+@use './correction';
 
 .page__title {
   @include type.type-style('heading-04');

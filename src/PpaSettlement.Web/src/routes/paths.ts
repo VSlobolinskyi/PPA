@@ -49,6 +49,11 @@ export function monthInvoicesPath(tenant: string, customerId: string, month: str
   return `/t/${tenant}/customers/${customerId}/invoices?month=${month}`;
 }
 
+/** What the correction of a customer's billing month changed. A screen of the page's own: the API has no such route. */
+export function correctionPath(tenant: string, customerId: string, month: string): string {
+  return `/t/${tenant}/customers/${customerId}/correction?month=${month}`;
+}
+
 /** One invoice. The API's own route reads the same, so this is also the read's path. */
 export function invoicePath(tenant: string, invoiceId: string): string {
   return `/t/${tenant}/invoices/${invoiceId}`;
