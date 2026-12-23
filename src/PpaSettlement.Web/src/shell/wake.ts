@@ -6,8 +6,8 @@ import { monthlyPauseAfterSeconds } from '../screens/ReadStates';
 export interface Visit {
   /** `started` and not `ended` is a read lost to a reload: it is sent again. */
   read: 'unsent' | 'started' | 'ended';
-  /** Whether the reader closed the notice. */
-  closed: boolean;
+  /** Whether the notice is over for the visit: the reader closed it, or has opened a demo screen. */
+  quiet: boolean;
 }
 
 /** Where a visit is kept: for as long as its tab is open, reloads included. */
@@ -16,9 +16,9 @@ export const visitStorageKey = 'ppa-settlement.wake';
 /** The visit so far, if the browser's storage holds one and can be read at all. */
 export function storedVisit(): Visit | undefined {
   try {
-    const [read, closed] = (window.sessionStorage.getItem(visitStorageKey) ?? '').split(' ');
+    const [read, notice] = (window.sessionStorage.getItem(visitStorageKey) ?? '').split(' ');
     return read === 'unsent' || read === 'started' || read === 'ended'
-      ? { read, closed: closed === 'closed' }
+      ? { read, quiet: notice === 'quiet' }
       : undefined;
   } catch {
     return undefined; // Storage blocked: the visit is known until the page is reloaded.
@@ -26,9 +26,9 @@ export function storedVisit(): Visit | undefined {
 }
 
 /** Keeps the visit for a reload, where the browser's storage allows it. */
-export function storeVisit({ read, closed }: Visit): void {
+export function storeVisit({ read, quiet }: Visit): void {
   try {
-    window.sessionStorage.setItem(visitStorageKey, `${read} ${closed ? 'closed' : 'open'}`);
+    window.sessionStorage.setItem(visitStorageKey, `${read} ${quiet ? 'quiet' : 'open'}`);
   } catch {
     // Storage blocked: the visit holds in memory, until a reload.
   }

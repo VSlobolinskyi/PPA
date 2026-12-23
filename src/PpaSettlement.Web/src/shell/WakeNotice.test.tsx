@@ -253,29 +253,41 @@ describe('the notice', () => {
     expectNoNotice();
   });
 
-  test('is not shown on a demo screen, and is not announced a second time after it', async () => {
-    fetchMock.mockResolvedValueOnce(asleep()).mockResolvedValueOnce(awake());
+  test('once a demo screen has opened, does not come back, waking or ready, while the read goes on', async () => {
+    fetchMock.mockResolvedValueOnce(asleep()).mockResolvedValueOnce(asleep()).mockResolvedValueOnce(awake());
     await load('/');
-    expect(status().getAttribute('aria-live')).toBeNull();
+    await advance(35);
+    expect(status().textContent).toBe(waking);
 
     await open('/t/tenant-a/customers');
     expectNoNotice();
+    await advance(5);
+    await open('/');
+    expectNoNotice();
 
-    await open('/features');
-    expect(status().textContent).toBe(waking);
-    expect(status().getAttribute('aria-live')).toBe('off');
-
-    await advance(30);
-    expect(status().textContent).toBe(ready);
-    expect(status().getAttribute('aria-live')).toBeNull();
+    await advance(20);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expectNoNotice();
   });
 
-  test('does not say that the demo is ready once a demo screen has opened', async () => {
-    fetchMock.mockResolvedValueOnce(asleep()).mockResolvedValueOnce(awake());
+  test('once a demo screen has opened, does not come back after a reload either', async () => {
+    fetchMock.mockImplementation(async () => asleep());
     await load('/');
     await open('/t/tenant-a/customers');
-    await advance(30);
+
+    await load('/');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expectNoNotice();
+  });
+
+  test('saying that the demo is ready, goes when a demo screen opens', async () => {
+    fetchMock.mockResolvedValueOnce(asleep()).mockResolvedValueOnce(awake());
+    await load('/');
+    await advance(30);
+    expect(status().textContent).toBe(ready);
+
+    await open('/t/tenant-a/customers');
+    expectNoNotice();
     await open('/');
     expectNoNotice();
   });
