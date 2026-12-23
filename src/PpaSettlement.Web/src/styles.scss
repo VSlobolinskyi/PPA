@@ -17,6 +17,7 @@
 @use './how';
 @use './about';
 @use './correction';
+@use './wake';
 
 .page__title {
   @include type.type-style('heading-04');
