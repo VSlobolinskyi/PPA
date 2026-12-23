@@ -250,7 +250,8 @@ such invoice (`NotFound`), and an invoicing command whose draft was approved cor
   of each integration test fixture. It writes the reference data (tenants, customers, plants, contracts, sites, fixed
   ratios) directly, then runs the four commands: a month of readings for each tenant, its settlement, invoice and
   approval, then one corrected reading and the correction's run, invoice and approval (rule I5). On a database that
-  already holds a tenant it stops without writing.
+  already holds a tenant it stops without writing. Given a file's path, it seeds nothing: it reads a seeded database
+  and writes the demo month's file, the figures of that month the page shows without asking the API.
 - **The public deployment** is the service running on its public URL. It exposes these read routes only, all `GET`:
   the data routes `/t/{key}/customers`; `/t/{key}/customers/{id}/invoices?month=yyyy-MM`; `/t/{key}/invoices/{id}`
   (the items of rule I2: seller name and registration number, period, buyer name, and the issue date once issued; with
@@ -835,7 +836,9 @@ Numbers that are wrong often fail silently: a total off by one yen looks like a 
 - **One pinned run per chain:** for each tenant, the seed job's full chain (readings, run, invoice, approval,
   correction) with its outputs pinned in a checked-in JSON file beside the pinned-run tests: each site's month totals
   (consumption, PPA and top-up Wh), the surplus, and every invoice's lines, tax lines and total. A pinned value is
-  changed only in a pull request that says why the numbers moved.
+  changed only in a pull request that says why the numbers moved. The demo month's file,
+  `src/PpaSettlement.Web/src/demo/demo-month.json`, is pinned too: a pinned-run test compares the whole of it with the
+  seeded database.
 - **The records in section 2 are checked against the EF Core model** (rule R3), and **each command writes only its own
   records** (rule R2).
 - **The time model is explicit** (section 3), and tests build instants in UTC, never from the machine's local time.
