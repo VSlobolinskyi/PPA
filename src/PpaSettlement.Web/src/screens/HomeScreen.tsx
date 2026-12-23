@@ -105,7 +105,7 @@ export function HomeScreen() {
 
       <Band className="site__section">
         <h2 className="site__heading">{t('home.why.title')}</h2>
-        <ul className="site__cards">
+        <ul className="site__cards site__cards--three">
           {reasons.map(({ title, body }) => (
             <li key={title} className="site__card">
               <h3 className="site__card-title">{title}</h3>

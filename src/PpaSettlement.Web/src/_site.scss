@@ -133,8 +133,13 @@
 }
 
 @media (max-width: 65.98rem) {
+  .site__cards--three,
   .site__cards--four {
     grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site__cards--four {
     grid-template-columns: 1fr 1fr;
   }
 }

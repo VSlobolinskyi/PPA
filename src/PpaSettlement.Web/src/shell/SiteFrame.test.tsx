@@ -1,7 +1,9 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { currentPath, renderAt, showTestText } from '../test/page';
+import { MemoryRouter } from 'react-router';
+import { renderAt, showTestText } from '../test/page';
+import { SiteHeader } from './SiteHeader';
 
 const pages = [
   ['shell.nav.home', '/'],
@@ -102,12 +104,18 @@ describe('the menu', () => {
     expect(closed()).toBe(true);
   });
 
-  test('a followed link closes it, where the screen stays the same one too', async () => {
-    await openAt('/features');
+  test('a followed link closes it, where the header stays on screen too', async () => {
+    // The header with no screen under it, so it is the same header before and after, whichever pages have screens.
+    render(
+      <MemoryRouter initialEntries={['/features']}>
+        <SiteHeader />
+      </MemoryRouter>,
+    );
+    await userEvent.click(button('shell.menu.open'));
 
     await userEvent.click(within(menuNav()).getByRole('link', { name: 'shell.nav.about' }));
 
-    expect(currentPath()).toBe('/about');
+    expect(marked(screen.getByRole('navigation', { name: 'shell.nav.label' }))).toEqual(['shell.nav.about']);
     expect(closed()).toBe(true);
     expect(document.activeElement).toBe(button('shell.menu.open'));
   });

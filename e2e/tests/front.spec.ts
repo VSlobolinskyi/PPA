@@ -38,7 +38,29 @@ async function expectHome(page: Page, text: Text) {
   }
 }
 
-const pages = [{ name: 'Home', path: '/', expectPage: expectHome }];
+async function expectFeatures(page: Page, text: Text) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('features.title'));
+  for (const claim of ['trace', 'terms', 'corrections', 'approval', 'qualified', 'separate']) {
+    await expect(page.getByRole('heading', { level: 2, name: text(`features.${claim}.title`) })).toBeVisible();
+  }
+  // Both retailers' month, typed from the seed's numbers.
+  const months = page.getByRole('table', { name: text('features.terms.title') });
+  await expect(months.locator('tbody tr').last().getByRole('cell')).toHaveText([
+    text('run.surplus'),
+    '608.662',
+    '657.018',
+  ]);
+  await expect(page.getByRole('table', { name: text('features.problems.title') }).locator('tbody tr')).toHaveCount(5);
+  await expect(page.getByRole('main').getByRole('link', { name: text('shell.openDemo') })).toHaveAttribute(
+    'href',
+    '/t/tenant-a/customers',
+  );
+}
+
+const pages = [
+  { name: 'Home', path: '/', expectPage: expectHome },
+  { name: 'Features', path: '/features', expectPage: expectFeatures },
+];
 
 for (const { name, path, expectPage } of pages) {
   test(`${name} is whole with the API out of reach, in both languages and on a phone`, async ({ page }) => {
