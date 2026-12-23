@@ -1,7 +1,7 @@
-import { Breadcrumb, BreadcrumbItem, Button } from '@carbon/react';
+import { BreadcrumbItem, Button } from '@carbon/react';
 import { ChevronLeft, ChevronRight } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { isCustomerList } from '../api/customers';
 import { isCustomerInvoiceList, type CustomerInvoiceItem } from '../api/invoices';
 import { checkedRead } from '../api/shape';
@@ -9,6 +9,7 @@ import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
 import { customersPath, invoicePath, isBillingMonth, isGuid, isTenantKey, monthInvoicesPath, stepMonth } from '../routes/paths';
 import { openingMonth } from '../shell/constants';
+import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
@@ -54,16 +55,10 @@ function MonthInvoices({ tenant, customerId, month }: MonthInvoicesProps) {
   }
 
   return (
-    <Page tenant={tenant} wide>
-      <Breadcrumb aria-label={t('customers.breadcrumb')} noTrailingSlash>
-        <BreadcrumbItem>
-          <Link to="/">{t('customers.breadcrumbStart')}</Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem>
-          <Link to={customersPath(tenant)}>{tenant}</Link>
-        </BreadcrumbItem>
+    <Page wide>
+      <DemoBreadcrumb tenant={tenant}>
         <BreadcrumbItem isCurrentPage>{title}</BreadcrumbItem>
-      </Breadcrumb>
+      </DemoBreadcrumb>
       <h1 className="page__title">{title}</h1>
       <MonthStepper month={month} />
       <ReadStates read={read}>

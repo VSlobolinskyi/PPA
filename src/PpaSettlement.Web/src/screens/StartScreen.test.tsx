@@ -25,7 +25,7 @@ describe('the start screen', () => {
     expect(screen.getByText('start.introTenants')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'start.chooseTenant' })).toBeTruthy();
 
-    const links = within(screen.getByRole('list')).getAllByRole('link');
+    const links = within(screen.getByRole('main')).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/t/tenant-a/customers', '/t/tenant-b/customers']);
     expect(within(links[0]!).getByText('tenant-a')).toBeTruthy();
     expect(within(links[0]!).getByText('start.tenantA')).toBeTruthy();
@@ -34,19 +34,11 @@ describe('the start screen', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('carries the line on synthetic data in its text, and has no footer', () => {
-    const { container } = renderAt('/');
-
-    expect(screen.getAllByText('shell.synthetic')).toHaveLength(1);
-    expect(container.querySelector('footer')).toBeNull();
-  });
-
-  test('has the header with the product name, no tenant, and the language switch', () => {
+  test('has the header with the product name and the language switch', () => {
     renderAt('/');
 
     const banner = screen.getByRole('banner');
     expect(within(banner).getByRole('link', { name: 'PPA settlement' }).getAttribute('href')).toBe('/');
-    expect(within(banner).queryByText('shell.tenantTag')).toBeNull();
     expect(within(banner).getByRole('tab', { name: 'EN' })).toBeTruthy();
     expect(within(banner).getByRole('tab', { name: '日本語' })).toBeTruthy();
   });

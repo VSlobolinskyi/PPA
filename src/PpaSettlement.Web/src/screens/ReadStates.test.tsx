@@ -138,18 +138,18 @@ describe('the states of a read', () => {
     expect(within(table()!).getByText('C01')).toBeTruthy();
   });
 
-  test('not found: a tenant the API answers 404 shows not found, its name gone from the header', async () => {
+  test('not found: a tenant the API answers 404 shows not found, its name gone from the page', async () => {
     fetchMock.mockResolvedValueOnce(answer(404, { title: 'Not Found', status: 404 }));
 
     renderAt('/t/tenant-z/customers');
-    expect(within(screen.getByRole('banner')).getByText('tenant-z')).toBeTruthy();
+    const breadcrumb = { name: 'customers.breadcrumb' };
+    expect(within(screen.getByRole('navigation', breadcrumb)).getByText('tenant-z')).toBeTruthy();
     await advance(0);
 
     expect(screen.getByRole('heading', { level: 1, name: 'notFound.title' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'notFound.back' }).getAttribute('href')).toBe('/');
     expect(screen.queryByText('tenant-z')).toBeNull();
-    expect(screen.queryByText('shell.tenantTag')).toBeNull();
-    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('navigation', breadcrumb)).toBeNull();
 
     await advance(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);

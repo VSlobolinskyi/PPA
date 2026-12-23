@@ -1,8 +1,6 @@
 {
   "shell.skipToContent": "メインコンテンツへスキップ",
   "shell.languageSwitch": "表示言語",
-  "shell.tenantTag": "テナント",
-  "shell.synthetic": "このページの名称、数値、計量値はすべて架空のものです。",
   "shell.nav.label": "メイン",
   "shell.nav.home": "トップ",
   "shell.nav.features": "機能と特長",
@@ -209,7 +207,6 @@
   "about.madeBy.label": "制作者",
   "about.madeBy.body": "シニアソフトウェアエンジニア。リガ在住、東京へ移住予定。.NETとC#によるバックエンド開発と、TypeScriptによるフルスタック開発を手がけています。",
   "customers.breadcrumb": "パンくずリスト",
-  "customers.breadcrumbStart": "トップ",
   "customers.title": "需要家一覧",
   "customers.code": "需要家コード",
   "customers.name": "需要家名",

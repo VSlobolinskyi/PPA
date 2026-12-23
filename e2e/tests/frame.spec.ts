@@ -55,7 +55,7 @@ async function answerOnce(page: Page, status: number): Promise<() => void> {
 async function expectStart(page: Page, text: (key: string) => string) {
   await expect(page.getByRole('banner', { name: 'PPA settlement' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('start.title'));
-  await expect(page.getByRole('listitem').getByRole('link')).toHaveText([
+  await expect(page.getByRole('main').getByRole('listitem').getByRole('link')).toHaveText([
     `tenant-a${text('start.tenantA')}`,
     `tenant-b${text('start.tenantB')}`,
   ]);
@@ -116,6 +116,31 @@ for (const tenant of tenants) {
     await expectCustomers(page, await answer);
   });
 }
+
+test('on a phone the pages fold into a menu, which Escape closes and a followed link too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const banner = page.getByRole('banner');
+  const about = banner.getByRole('link', { name: en('shell.nav.about') });
+  const menu = banner.getByRole('button', { name: en('shell.menu.open') });
+  await expect(about).toBeHidden();
+
+  await menu.click();
+  await expect(about).toBeVisible();
+  await expect(banner.getByRole('link', { name: en('shell.nav.home') })).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(about).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  await menu.click();
+  await about.click();
+  await expect(page).toHaveURL('/about');
+  await expect(about).toBeHidden();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(about).toHaveAttribute('aria-current', 'page');
+  await expect(menu).toBeHidden();
+});
 
 test('an unknown path shows not found', async ({ page }) => {
   await page.goto('/no-such-page');

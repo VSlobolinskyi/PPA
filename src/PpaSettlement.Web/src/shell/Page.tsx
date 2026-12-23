@@ -1,58 +1,31 @@
-import { Content, Header, HeaderGlobalBar, HeaderName, SkipToContent, Tag, Theme } from '@carbon/react';
+import { Content, Theme } from '@carbon/react';
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
-import { productName } from './constants';
-import { LanguageSwitch } from './LanguageSwitch';
-import { ThemeSwitch } from './ThemeSwitch';
+import { SiteFooter } from './SiteFooter';
+import { SiteHeader } from './SiteHeader';
 import { useDarkScheme } from './useDarkScheme';
 
 export interface PageProps {
-  /** The tenant whose screen this is, shown as a Tag in the header; none on the start screen and on not found. */
-  tenant?: string;
-  /** Whether the line on synthetic data closes the screen; the start screen carries that line in its own text. */
-  footer?: boolean;
   /** Whether the screen takes the wide column, for a table of many columns or a document. */
   wide?: boolean;
   children: ReactNode;
 }
 
 /**
- * One screen's frame: the UI Shell header with the product's name, the tenant, the language switch and the theme
- * switch; the screen's content; and the footer. The theme is the reader's choice, else the system's setting: Carbon's
- * White in light, and its g100 in dark.
+ * One screen's frame: the site's header, the screen's content, and the site's footer. The theme is the reader's choice,
+ * else the system's setting: Carbon's White in light, and its g100 in dark.
  */
-export function Page({ tenant, footer = true, wide = false, children }: PageProps) {
-  const { t } = useTranslation();
+export function Page({ wide = false, children }: PageProps) {
   const dark = useDarkScheme();
-  const body = wide ? 'page__body page__body--wide' : 'page__body';
 
   return (
     <Theme theme={dark ? 'g100' : 'white'} className="page">
-        <Header aria-label={productName}>
-          <SkipToContent href="#main-content">{t('shell.skipToContent')}</SkipToContent>
-          <HeaderName as={Link} to="/" prefix="">
-            {productName}
-          </HeaderName>
-          {tenant !== undefined && (
-            <Tag className="page__tenant" type="gray" size="sm">
-              <span className="page__tenant-word">{t('shell.tenantTag')}</span>{' '}
-              <span className="page__code">{tenant}</span>
-            </Tag>
-          )}
-          <HeaderGlobalBar>
-            <LanguageSwitch />
-            <ThemeSwitch />
-          </HeaderGlobalBar>
-        </Header>
+      <SiteHeader />
       <Content id="main-content" className="page__content">
-        <div className={body}>{children}</div>
+        <div className="page__column">
+          <div className={wide ? 'page__body page__body--wide' : 'page__body'}>{children}</div>
+        </div>
       </Content>
-      {footer && (
-        <footer className="page__footer">
-          <p className={body}>{t('shell.synthetic')}</p>
-        </footer>
-      )}
+      <SiteFooter />
     </Theme>
   );
 }

@@ -11,28 +11,6 @@
 @use './energy';
 @use './frame';
 
-// The page fills the window, its footer at the bottom.
-.page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-.page__content {
-  flex: 1;
-}
-
-// The screens' column, under the header and in the footer.
-.page__body {
-  max-width: 48rem;
-  margin: 0 auto;
-}
-
-// A table of many columns, or a document.
-.page__body--wide {
-  max-width: 62rem;
-}
-
 .page__title {
   @include type.type-style('heading-04');
   margin: $spacing-05 0;
@@ -40,40 +18,6 @@
 
 .page__code {
   @include type.type-style('code-01');
-}
-
-// A key too long for the header is shortened in its tag, so the language switch always has its room.
-.page__tenant {
-  flex: 0 1 auto;
-  align-self: center;
-  min-inline-size: 0;
-}
-
-// On a narrow phone the header has room for the tenant's key, not for the word before it, which a screen reader keeps.
-@media (max-width: 34.98rem) {
-  .page__tenant-word {
-    position: absolute;
-    overflow: hidden;
-    block-size: 1px;
-    clip-path: inset(50%);
-    inline-size: 1px;
-    white-space: nowrap;
-  }
-}
-
-// The product's name keeps to one line.
-.page .#{$prefix}--header__name {
-  flex: none;
-  white-space: nowrap;
-}
-
-// Below 360 px, which is also a wider window zoomed in, one line has no room for the name: it wraps between its words.
-@media (max-width: 22.48rem) {
-  .page .#{$prefix}--header__name {
-    inline-size: min-content;
-    padding-inline: $spacing-03;
-    white-space: normal;
-  }
 }
 
 // The breadcrumb's steps follow one another and wrap at any width; below 672 px Carbon gives each a line of its own.
@@ -84,39 +28,6 @@
 
 .page__body .#{$prefix}--breadcrumb .#{$prefix}--link {
   white-space: normal;
-}
-
-// The language switch sits at the header's right, as wide as its two labels.
-.page__language {
-  align-self: center;
-  width: auto;
-  margin-right: $spacing-03;
-}
-
-// Carbon makes each of the switch's buttons 100% wide and lets them shrink, so two buttons share the switch's width
-// equally, and a label longer than the other is cut with an ellipsis (日本語 beside EN). Each button here is as wide as
-// its own label instead. The selector matches the specificity of Carbon's rule, and comes after it.
-.page__language.#{$prefix}--content-switcher .#{$prefix}--content-switcher-btn {
-  flex: none;
-  inline-size: auto;
-}
-
-.page__footer {
-  padding: $spacing-05 $spacing-07;
-  color: $text-helper;
-}
-
-// Set on the paragraph itself: Carbon gives every `p` a type of its own, which one set on the footer does not reach.
-.page__footer > p {
-  @include type.type-style('helper-text-01');
-}
-
-// On a phone the screen keeps half the margin, so a table and a document have the room.
-@media (max-width: 41.98rem) {
-  .page__content,
-  .page__footer {
-    padding-inline: $spacing-05;
-  }
 }
 
 // A link with an arrow beside its words.
@@ -226,12 +137,6 @@
 .start__tenant-line {
   @include type.type-style('label-01');
   color: $text-secondary;
-}
-
-.start__synthetic {
-  @include type.type-style('helper-text-01');
-  margin-top: $spacing-05;
-  color: $text-helper;
 }
 
 .not-found {

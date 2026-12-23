@@ -1,4 +1,4 @@
-import { Breadcrumb, BreadcrumbItem, Tile } from '@carbon/react';
+import { BreadcrumbItem, Tile } from '@carbon/react';
 import { ArrowLeft } from '@carbon/react/icons';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
@@ -9,6 +9,7 @@ import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
 import { customersPath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
 import { kwhUnit } from '../shell/constants';
+import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
@@ -43,14 +44,8 @@ function TenantRun({ tenant, runId }: { tenant: string; runId: string }) {
       ? customers.body.find(({ id }) => id.toLowerCase() === run.customerId.toLowerCase())
       : undefined;
   return (
-    <Page tenant={tenant} wide>
-      <Breadcrumb aria-label={t('customers.breadcrumb')} noTrailingSlash className="run__breadcrumb">
-        <BreadcrumbItem>
-          <Link to="/">{t('customers.breadcrumbStart')}</Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem>
-          <Link to={customersPath(tenant)}>{tenant}</Link>
-        </BreadcrumbItem>
+    <Page wide>
+      <DemoBreadcrumb tenant={tenant} className="run__breadcrumb">
         {run && (
           <BreadcrumbItem>
             <Link to={monthInvoicesPath(tenant, run.customerId, run.billingMonth)}>
@@ -59,7 +54,7 @@ function TenantRun({ tenant, runId }: { tenant: string; runId: string }) {
           </BreadcrumbItem>
         )}
         <BreadcrumbItem isCurrentPage>{t('run.title')}</BreadcrumbItem>
-      </Breadcrumb>
+      </DemoBreadcrumb>
       <h1 className="page__title run__title">{t('run.title')}</h1>
       <ReadStates read={read}>{(body) => <RunFigures tenant={tenant} run={body} />}</ReadStates>
     </Page>

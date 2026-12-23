@@ -193,8 +193,8 @@ describe("a customer's invoices of a month", () => {
     await screen.findByRole('heading', { level: 1, name: 'Sample Buyer A (synthetic)' });
 
     const breadcrumb = screen.getByRole('navigation', { name: 'customers.breadcrumb' });
-    expect(within(breadcrumb).getByRole('link', { name: 'customers.breadcrumbStart' }).getAttribute('href')).toBe('/');
-    expect(within(breadcrumb).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('/t/tenant-a/customers');
+    expect(within(breadcrumb).getByRole('link', { name: 'demo.breadcrumb' })).toBeTruthy();
+    expect(within(breadcrumb).getByRole('link', { name: 'retailer.a' }).getAttribute('href')).toBe('/t/tenant-a/customers');
     expect(within(breadcrumb).getByText('Sample Buyer A (synthetic)')).toBeTruthy();
   });
 

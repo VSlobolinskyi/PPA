@@ -1,4 +1,4 @@
-import { Breadcrumb, BreadcrumbItem, Callout, Tile } from '@carbon/react';
+import { BreadcrumbItem, Callout, Tile } from '@carbon/react';
 import { ArrowLeft, ArrowRight } from '@carbon/react/icons';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,8 @@ import { checkedRead } from '../api/shape';
 import { useApiRead } from '../api/useApiRead';
 import { useFormats } from '../format/useFormats';
 import type { Key } from '../i18n/keys';
-import { customersPath, invoicePath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
+import { invoicePath, isGuid, isTenantKey, monthInvoicesPath, runPath } from '../routes/paths';
+import { DemoBreadcrumb } from '../shell/DemoBreadcrumb';
 import { Page } from '../shell/Page';
 import { PageLink } from '../shell/PageLink';
 import { PageTable, type PageRow } from '../shell/PageTable';
@@ -27,7 +28,6 @@ export function InvoiceScreen() {
 }
 
 function TenantInvoice({ tenant, invoiceId }: { tenant: string; invoiceId: string }) {
-  const { t } = useTranslation();
   const format = useFormats();
   const read = checkedRead(useApiRead<unknown>(invoicePath(tenant, invoiceId)), isInvoice);
 
@@ -41,14 +41,8 @@ function TenantInvoice({ tenant, invoiceId }: { tenant: string; invoiceId: strin
 
   const invoice = read.state.kind === 'ok' ? read.state.body : undefined;
   return (
-    <Page tenant={tenant} wide>
-      <Breadcrumb aria-label={t('customers.breadcrumb')} noTrailingSlash className="invoice__breadcrumb">
-        <BreadcrumbItem>
-          <Link to="/">{t('customers.breadcrumbStart')}</Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem>
-          <Link to={customersPath(tenant)}>{tenant}</Link>
-        </BreadcrumbItem>
+    <Page wide>
+      <DemoBreadcrumb tenant={tenant} className="invoice__breadcrumb">
         {invoice && (
           <BreadcrumbItem>
             <Link to={monthInvoicesPath(tenant, invoice.customerId, invoice.billingMonth)}>
@@ -57,7 +51,7 @@ function TenantInvoice({ tenant, invoiceId }: { tenant: string; invoiceId: strin
           </BreadcrumbItem>
         )}
         {invoice && <BreadcrumbItem isCurrentPage>{invoice.number}</BreadcrumbItem>}
-      </Breadcrumb>
+      </DemoBreadcrumb>
       <ReadStates read={read}>
         {(body) => (
           <>

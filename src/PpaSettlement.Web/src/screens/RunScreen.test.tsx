@@ -198,8 +198,8 @@ describe('the ways to and from the run', () => {
     await showRun();
 
     expect(breadcrumbLinks()).toEqual([
-      ['customers.breadcrumbStart', '/'],
-      ['tenant-b', customersPath],
+      ['demo.breadcrumb', '/t/tenant-a/customers'],
+      ['retailer.b', customersPath],
       ['Sample Buyer B (synthetic) · November 2026', monthPath],
     ]);
   });

@@ -20,7 +20,7 @@ export function StartScreen() {
   const { t } = useTranslation();
 
   return (
-    <Page footer={false}>
+    <Page>
       <h1 className="page__title">{t('start.title')}</h1>
       <div className="start__intro">
         <p>{t('start.introService')}</p>
@@ -34,7 +34,6 @@ export function StartScreen() {
           </li>
         ))}
       </ul>
-      <p className="start__synthetic">{t('shell.synthetic')}</p>
     </Page>
   );
 }
