@@ -2,9 +2,9 @@ import type { Page, Response } from '@playwright/test';
 import { expect, pageText, test } from '../fixtures.ts';
 import { apiOrigin, pageOrigin } from '../run.ts';
 
-// The page's frame: the start, a tenant's customers, the language switch, and what a screen shows while a read waits,
-// finds nothing or fails. Every expected text is read from the page's own payloads, and every expected row from the
-// page's own response, never by a second request.
+// The page's frame: the start, a tenant's customers, the language and theme switches, and what a screen shows while a
+// read waits, finds nothing or fails. Every expected text is read from the page's own payloads, and every expected row
+// from the page's own response, never by a second request.
 
 const en = pageText('en');
 const ja = pageText('ja');
@@ -80,6 +80,32 @@ test('the language chosen holds across a reload', async ({ page }) => {
 
   await page.reload();
   await expectStart(page, ja);
+});
+
+/** The ground of each theme, as Carbon sets it. */
+const grounds = { light: 'rgb(244, 244, 244)', dark: 'rgb(22, 22, 22)' };
+
+/** Asserts the theme on screen: the page's own ground, and the scheme the browser's scroll bars follow. */
+async function expectTheme(page: Page, theme: 'light' | 'dark') {
+  await expect(page.locator('.page')).toHaveCSS('background-color', grounds[theme]);
+  await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
+}
+
+test('the theme is the system’s until the reader presses the switch, whose choice holds across a reload', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await expectTheme(page, 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expectTheme(page, 'light');
+
+  await page.getByRole('button', { name: en('shell.theme.toDark') }).click();
+  await expectTheme(page, 'dark');
+
+  await page.reload();
+  await expectTheme(page, 'dark');
+  await expect(page.getByRole('button', { name: en('shell.theme.toLight') })).toBeVisible();
 });
 
 for (const tenant of tenants) {

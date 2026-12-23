@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { productName } from './constants';
 import { LanguageSwitch } from './LanguageSwitch';
+import { ThemeSwitch } from './ThemeSwitch';
 import { useDarkScheme } from './useDarkScheme';
 
 export interface PageProps {
@@ -17,9 +18,9 @@ export interface PageProps {
 }
 
 /**
- * One screen's frame: the UI Shell header with the product's name, the tenant and the language switch; the screen's
- * content; and the footer. The theme follows the reader's system setting, with no toggle: in light, the content is
- * Carbon's g10 under a White header, and in dark both are g100.
+ * One screen's frame: the UI Shell header with the product's name, the tenant, the language switch and the theme
+ * switch; the screen's content; and the footer. The theme is the reader's choice, else the system's setting: in light,
+ * the content is Carbon's g10 under a White header, and in dark both are g100.
  */
 export function Page({ tenant, footer = true, wide = false, children }: PageProps) {
   const { t } = useTranslation();
@@ -42,6 +43,7 @@ export function Page({ tenant, footer = true, wide = false, children }: PageProp
           )}
           <HeaderGlobalBar>
             <LanguageSwitch />
+            <ThemeSwitch />
           </HeaderGlobalBar>
         </Header>
       </Theme>

@@ -541,20 +541,17 @@
   }
 }
 
-// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes. The dark ones follow
-// the system's setting, as the page's theme does.
+// The colours of the bars' parts, from Carbon's palette: no theme token has them in both themes.
 .run {
   --run-ppa: #{colors.$blue-60};
   --run-topup: #{colors.$gray-40};
   --run-surplus: #{colors.$blue-20};
 }
 
-@media (prefers-color-scheme: dark) {
-  .run {
-    --run-ppa: #{colors.$blue-50};
-    --run-topup: #{colors.$gray-60};
-    --run-surplus: #{colors.$blue-80};
-  }
+.#{$prefix}--g100 .run {
+  --run-ppa: #{colors.$blue-50};
+  --run-topup: #{colors.$gray-60};
+  --run-surplus: #{colors.$blue-80};
 }
 
 .run__breadcrumb {
