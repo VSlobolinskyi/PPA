@@ -2,6 +2,12 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v1.1.1 (2026-12-23)
+
+### Fixes
+
+- fix(web): give the site a browser tab icon
+
 ## v1.1.0 (2026-12-23)
 
 ### Features
