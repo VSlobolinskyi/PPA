@@ -49,6 +49,14 @@ export function monthInvoicesPath(tenant: string, customerId: string, month: str
   return `/t/${tenant}/customers/${customerId}/invoices?month=${month}`;
 }
 
+/**
+ * The way to a customer's current invoice of a month, for a link that does not know its id. A screen of the page's own,
+ * which goes on to the invoice: the API has no such route.
+ */
+export function currentInvoicePath(tenant: string, customerId: string, month: string): string {
+  return `/t/${tenant}/customers/${customerId}/current-invoice?month=${month}`;
+}
+
 /** What the correction of a customer's billing month changed. A screen of the page's own: the API has no such route. */
 export function correctionPath(tenant: string, customerId: string, month: string): string {
   return `/t/${tenant}/customers/${customerId}/correction?month=${month}`;

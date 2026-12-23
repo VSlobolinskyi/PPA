@@ -35,7 +35,7 @@ export interface HalfHour extends Energies {
   start: string;
 }
 
-const halfHoursInDay = 48;
+export const halfHoursInDay = 48;
 
 /** The half-hour of a row of the file: what the plant made, what the sites used, and the solar they were given. */
 export function halfHourOf(row: readonly number[], index: number): HalfHour {
@@ -84,6 +84,8 @@ export const billingMonth = file.billingMonth;
 
 /** The month of the customer whose contract shares by demand, with its current invoice. */
 export const byDemand = {
+  /** Whose customer it is, as the demo's paths name the retailer. */
+  tenant: 'tenant-a',
   ...file['tenant-a'],
   invoice: { ...file['tenant-a'].invoice, lines: linesOf(file['tenant-a'].invoice.lines) },
 };
@@ -101,6 +103,9 @@ export const readingCount = halfHours.length * (1 + byDemand.sites.length);
 export function halfHoursOfDay(day: number): readonly HalfHour[] {
   return halfHours.slice((day - 1) * halfHoursInDay, day * halfHoursInDay);
 }
+
+/** How many days the month has. */
+export const dayCount = halfHours.length / halfHoursInDay;
 
 /** One day of the month as a date, `yyyy-MM-dd`. */
 export function dateOf(day: number): string {

@@ -26,8 +26,9 @@ export const languageLabels: Record<Language, string> = {
   ja: '日本語',
 };
 
-/** The unit of every energy figure. It is not a text key: it reads the same in both languages. */
+/** The units of energy: the first of every figure, the second of one half-hour's. They read the same in both languages. */
 export const kwhUnit = 'kWh';
+export const whUnit = 'Wh';
 
 /** The demo's two retailers, each a tenant of the service. No API route lists them, so the page holds its own list. */
 export const retailers = [

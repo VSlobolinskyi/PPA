@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import type { Key } from '../i18n/keys';
-import type { HalfHour } from './month';
+import type { Energies } from './month';
 
 /** One of the three energies that every chart tells apart by the same colour and name. */
 export interface EnergyPart {
   /** Ends the class that sets its colour: `energy--solar`. */
   kind: 'solar' | 'top-up' | 'surplus';
   name: Key;
-  wh: (halfHour: HalfHour) => number;
+  wh: (energies: Energies) => number;
 }
 
 /** The three energies, in the order a chart stacks them, from its baseline up. */
