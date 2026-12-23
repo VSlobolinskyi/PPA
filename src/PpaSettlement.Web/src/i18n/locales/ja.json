@@ -265,6 +265,7 @@
   "correction.title": "修正による変更点",
   "correction.solarFell": "{{site}}へのPPA供給分が{{energy}}減り、同じ量だけ余剰電力量が増えました。対象月の精算をやり直し、2通目の請求書を発行して1通目と差し替えました。",
   "correction.general": "対象月の精算をやり直し、新しい請求書を発行して前の請求書と差し替えました。下の表では、変更のあった明細に印を付けています。",
+  "correction.noLines": "対象月の精算をやり直し、新しい請求書を発行して前の請求書と差し替えました。なお、明細に変更はありません。",
   "correction.difference": "合計の差額",
   "correction.breakdown": "電気料金 {{energy}}、消費税 {{tax}}",
   "correction.before": "修正前（kWh）",

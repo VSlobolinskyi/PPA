@@ -139,7 +139,9 @@ function Correction({ tenant, pair }: { tenant: string; pair: Pair }) {
     { invoice: before, surplusWh: beforeRun.surplusWh },
     { invoice: after, surplusWh: afterRun.surplusWh },
   );
-  const { solarFell, energyYen, taxYen, totalYen } = comparison;
+  const { lines, solarFell, energyYen, taxYen, totalYen } = comparison;
+  // A correction can move the surplus alone, which no invoice line holds.
+  const otherwise = lines.some(({ changed }) => changed) ? 'correction.general' : 'correction.noLines';
   // Where energy and tax moved opposite ways, plain amounts would not add up to the difference above them.
   const partYen = (yen: number) => (energyYen * taxYen < 0 ? format.yenChange(yen) : format.yen(Math.abs(yen)));
 
@@ -151,7 +153,7 @@ function Correction({ tenant, pair }: { tenant: string; pair: Pair }) {
               site: siteName(solarFell.siteCode),
               energy: `${format.kwh(solarFell.energyWh)} ${kwhUnit}`,
             })
-          : t('correction.general')}
+          : t(otherwise)}
       </p>
 
       <div className="correction__totals">

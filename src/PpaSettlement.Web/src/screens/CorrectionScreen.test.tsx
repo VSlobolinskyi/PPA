@@ -146,6 +146,19 @@ describe('any other change', () => {
     expect(rows().map(isMarked)).toEqual([false, false, false, true, false, false, true, false]);
   });
 
+  test('a surplus that moved alone says the lines are the same, marks none, and differs by a plain ¥0', async () => {
+    const { lines, taxLines, totalYen } = firstInvoice;
+    answerPair(firstInvoice, { ...secondInvoice, lines, taxLines, totalYen });
+    await showComparison();
+
+    expect(screen.getByText('correction.noLines')).toBeTruthy();
+    expect(screen.queryByText('correction.general')).toBeNull();
+    expect(rows().some(isMarked)).toBe(false);
+    expect(rows().map((row) => row.lastElementChild?.textContent)).toEqual([...Array<string>(7).fill('–'), '¥0']);
+    expect(screen.getByText('correction.difference').nextElementSibling?.textContent).toBe('¥0');
+    expect(screen.getByText('correction.breakdown ¥0 ¥0')).toBeTruthy();
+  });
+
   test('a line on one side only shows dashes on the other', async () => {
     answerPair(firstInvoice, { ...secondInvoice, lines: [...firstInvoice.lines.slice(1), line('M-7', 'Ppa', 1000, 18)] });
     await showComparison();
