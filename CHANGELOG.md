@@ -2,6 +2,22 @@
 
 Each release's work pull requests, grouped by type, newest release first (`CONTRIBUTING.md`, "Versions").
 
+## v1.1.0 (2026-12-23)
+
+### Features
+
+- feat(web): the texts of the site's pages, in English and Japanese
+- feat(data): write the demo month's file from the seed job
+- feat(web): the site's header, footer, menu and theme switch
+- feat(web): show what a correction changed, side by side
+- feat(web): Home and Features in place of the start screen
+- feat(web): wake the demo's database when a visit opens the site
+- feat(web): How it works, and About
+
+### Documentation
+
+- docs(docs): describe the site, and what a visit costs
+
 ## v1.0.0 (2026-12-22)
 
 ### Fixes
