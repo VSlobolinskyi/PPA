@@ -53,9 +53,7 @@ public static class DemoMonth
         var approver = await context.Approvals.AsNoTracking()
             .Where(a => a.InvoiceId == invoice.Id).Select(a => a.ApprovedBy).SingleAsync(cancellationToken);
         var corrected = await context.Invoices.AsNoTracking()
-                .SingleOrDefaultAsync(i => i.Id == invoice.CorrectsInvoiceId, cancellationToken)
-            ?? throw new DemoMonthUnavailableException(
-                $"{TenantA}'s current invoice of {month} corrects no other; its seed did not finish");
+            .SingleAsync(i => i.Id == invoice.CorrectsInvoiceId, cancellationToken);
         var codes = sitesA.ToDictionary(s => s.SiteId, s => s.Code);
         var lines = (await context.InvoiceLines.AsNoTracking()
                 .Where(l => l.InvoiceId == invoice.Id).ToListAsync(cancellationToken))
@@ -122,8 +120,8 @@ public static class DemoMonth
 
     /// <summary>
     /// The seeded customer of the tenant <paramref name="key"/> and its current invoice of <paramref name="month"/>:
-    /// the issued one that no other issued invoice corrects (rule I5). It leaves <paramref name="context"/> on that
-    /// tenant.
+    /// the issued one that no other issued invoice corrects (rule I5). The seed's finished chain ends with a correction,
+    /// so a current invoice that corrects no other is refused. It leaves <paramref name="context"/> on that tenant.
     /// </summary>
     private static async Task<(Guid CustomerId, Invoice Invoice)> CurrentInvoiceAsync(
         SettlementDbContext context, string key, BillingMonth month, CancellationToken cancellationToken)
@@ -140,6 +138,11 @@ public static class DemoMonth
                     c.CorrectsInvoiceId == i.Id && context.Approvals.Any(a => a.InvoiceId == c.Id)))
                 .SingleOrDefaultAsync(cancellationToken)
             ?? throw new DemoMonthUnavailableException($"{key} has no issued invoice of {month}; its seed did not finish");
+        if (invoice.CorrectsInvoiceId is null)
+        {
+            throw new DemoMonthUnavailableException(
+                $"{key}'s current invoice of {month} corrects no other; its seed did not finish");
+        }
         return (customer, invoice);
     }
 
