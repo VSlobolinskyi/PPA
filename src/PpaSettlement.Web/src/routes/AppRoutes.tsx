@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useParams } from 'react-router';
+import { CorrectionScreen } from '../screens/CorrectionScreen';
 import { CustomersScreen } from '../screens/CustomersScreen';
 import { InvoiceScreen } from '../screens/InvoiceScreen';
 import { MonthInvoicesScreen } from '../screens/MonthInvoicesScreen';
@@ -23,6 +24,7 @@ export function AppRoutes() {
       <Route path="/t/:tenant" element={<TenantHome />} />
       <Route path="/t/:tenant/customers" element={<CustomersScreen />} />
       <Route path="/t/:tenant/customers/:customerId/invoices" element={<MonthInvoicesScreen />} />
+      <Route path="/t/:tenant/customers/:customerId/correction" element={<CorrectionScreen />} />
       <Route path="/t/:tenant/invoices/:invoiceId" element={<InvoiceScreen />} />
       <Route path="/t/:tenant/runs/:runId" element={<RunScreen />} />
       <Route path="*" element={<NotFoundScreen />} />

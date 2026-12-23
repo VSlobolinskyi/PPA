@@ -295,6 +295,7 @@ export const keys = [
   'correction.title',
   'correction.solarFell',
   'correction.general',
+  'correction.noLines',
   'correction.difference',
   'correction.breakdown',
   'correction.before',

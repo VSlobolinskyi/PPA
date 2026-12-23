@@ -10,6 +10,7 @@
 @use '@carbon/react/scss/type';
 @use './energy';
 @use './frame';
+@use './correction';
 
 .page__title {
   @include type.type-style('heading-04');
@@ -188,6 +189,11 @@
   color: $text-secondary;
 }
 
+.invoices__correction {
+  justify-self: start;
+  margin-block-start: $spacing-03;
+}
+
 .invoices__table {
   min-width: 42rem;
 }
@@ -230,6 +236,12 @@
 
 .invoice__notice .page__link {
   margin-block-start: $spacing-03;
+}
+
+// Each of a notice's links has its own line.
+.invoice__links {
+  display: grid;
+  justify-items: start;
 }
 
 .invoice {
