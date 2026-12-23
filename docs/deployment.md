@@ -20,8 +20,9 @@ prices. A customer's id comes from `/t/{key}/customers`, and an invoice's and a 
 
 This page gives the resources and what each costs, the telemetry, the health check and the data routes' per-address
 limit, the vault's demonstration value and how to check it, what the
-owner set up once, what a deploy runs, how the database is moved to a new one, and three measurements of the live
-service, each with its date. The template is `infra/` (`AGENTS.md`, "Layout").
+owner set up once, what a deploy runs, how the database is moved to a new one, three measurements of the live
+service, each with its date, and an estimate of what waking the database costs ("The database", under "The cold
+start"). The template is `infra/` (`AGENTS.md`, "Layout").
 
 ## The resources and what each costs
 
@@ -905,6 +906,32 @@ reads 60 is not documented there.
 This idle pause ends at the next data request. The other pause, when the month's free allowance runs out, lasts until
 "the allowance resets at the start of the next calendar month" (the same page, which names no time zone for it), and
 no request ends it. What a data route answers in that pause, and what a deploy meets then, are not measured.
+
+**What a visit sends.** A visit, here one browser tab's session, that opens on Home, Features, How it works or About
+sends one read of `/t/tenant-a/customers`, once its tab is visible, so the database is waking before the reader opens
+the demo. Only a 503 has it sent again, each time 30 seconds after the 503 before it, at most seven for one page load
+(`src/PpaSettlement.Web/src/shell/wake.ts`); a reload before it is over starts it again. A visit that opens on one of
+the demo's screens does not send it: that screen's own read wakes the database.
+
+**What a wake costs, an estimate, not a measurement:** the month's free allowance covers **about 120 separate wakes a
+month, roughly four a day**, at best. The inputs:
+
+- **The rate.** Serverless compute is billed each second as "maximum (minimum vCores, vCores used, minimum memory GB
+  \* 1/3, memory GB used \* 1/3)"
+  ([billing](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-billing)). For two vCores at
+  most, this database's size, the minimums are 0.5 vCores and 2.05 GB
+  ([resource limits](https://learn.microsoft.com/en-us/azure/azure-sql/database/resource-limits-vcore-single-databases)).
+  `infra/modules/sql.bicep` sets no minimum, and 0.5 vCores is Microsoft's documented default
+  ([serverless overview](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview)), not a
+  value read from this database. All three pages were updated 2026-10-19 and read 2026-12-23. Awake and idle, then, it
+  bills the larger of 0.5 and 2.05 / 3 = 0.683: about 0.683 vCore-seconds a second.
+- **The time.** About 20 idle minutes before the pause, as measured above: 1,200 seconds.
+- **One wake:** 0.683 × 1,200 = about 820 vCore-seconds.
+- **The month:** 100,000 / 820 = about 122.
+
+It is a best case: it counts neither the resume, nor the minutes a reader spends in the demo, nor any second that uses
+more than the minimum, nor the deploys, which wake the database too. Visits less than about 20 minutes apart share one
+wake, which lasts until 20 minutes after the last of them.
 
 The first data request while the database is paused starts the resume. That took one minute the first time it was
 measured (12:22:40 to 12:23:40) and 30 seconds the second (12:46:36 to 12:47:06), both on 2026-12-16. A data route
